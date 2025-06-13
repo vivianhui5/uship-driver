@@ -6,6 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { updateOrderStatus } from '../services/orderService';
 import { startLiveLocationSharing, stopLiveLocationSharing, pauseLiveLocationSharing, resumeLiveLocationSharing } from '../services/locationService';
 import { sendCompleteMessage, createOrFindConversation } from '../services/messagingService';
+import LiveLocationTracker from './LiveLocationTracker';
 
 const OrderCard = ({ 
   order, 
@@ -262,22 +263,6 @@ const OrderCard = ({
       {/* Location Sharing Controls */}
       {order.status === 'on-the-way' && (
         <View style={styles.locationControls}>
-          <View style={styles.locationStatus}>
-            <Ionicons 
-              name={locationSharingActive ? "location" : "location-outline"} 
-              size={16} 
-              color={locationSharingActive ? "#28a745" : "#666"} 
-            />
-            <Text style={[styles.locationStatusText, locationSharingActive && styles.locationActiveText]}>
-              {locationSharingPaused 
-                ? 'Location sharing paused' 
-                : locationSharingActive 
-                  ? 'Live location sharing active' 
-                  : 'Location sharing inactive'
-              }
-            </Text>
-          </View>
-
           <View style={styles.locationButtons}>
             {locationSharingActive && (
               <TouchableOpacity
@@ -297,15 +282,18 @@ const OrderCard = ({
                 </Text>
               </TouchableOpacity>
             )}
-
-            <TouchableOpacity
-              style={[styles.locationButton, styles.stopButton]}
-              onPress={onStopLocationSharing}
-            >
-              <Ionicons name="stop-outline" size={16} color="#fff" />
-              <Text style={styles.locationButtonText}>Stop Sharing</Text>
-            </TouchableOpacity>
           </View>
+
+          {locationSharingActive && (
+            <View style={styles.locationTrackerContainer}>
+              <LiveLocationTracker
+                orderId={order.id}
+                destinationCoords={order.destinationCoords}
+                compact={true}
+                isPaused={locationSharingPaused}
+              />
+            </View>
+          )}
         </View>
       )}
 
@@ -495,23 +483,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#e1e8ed',
   },
-  locationStatus: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  locationStatusText: {
-    fontSize: 14,
-    color: '#666',
-    marginLeft: 4,
-  },
-  locationActiveText: {
-    color: '#28a745',
-    fontWeight: '600',
-  },
   locationButtons: {
     flexDirection: 'row',
-    justifyContent: 'flex-end',
+    justifyContent: 'center',
     gap: 8,
   },
   locationButton: {
@@ -526,14 +500,17 @@ const styles = StyleSheet.create({
   resumeButton: {
     backgroundColor: '#28a745',
   },
-  stopButton: {
-    backgroundColor: '#dc3545',
-  },
   locationButtonText: {
     color: '#fff',
     fontSize: 14,
     fontWeight: '600',
     marginLeft: 4,
+  },
+  locationTrackerContainer: {
+    marginTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: '#e1e8ed',
+    paddingTop: 12,
   },
   coordinateText: {
     fontSize: 12,

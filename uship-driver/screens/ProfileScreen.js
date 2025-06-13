@@ -11,7 +11,8 @@ import {
   KeyboardAvoidingView,
   Platform,
   ActivityIndicator,
-  Linking
+  Linking,
+  RefreshControl
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -36,6 +37,7 @@ export default function ProfileScreen({ currentUser, onLogout, updateUser, navig
   const [loadingBalance, setLoadingBalance] = useState(false);
   const [processingPayout, setProcessingPayout] = useState(false);
   const [updatingBankAccount, setUpdatingBankAccount] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
     if (currentUser?.id) {
@@ -207,14 +209,49 @@ export default function ProfileScreen({ currentUser, onLogout, updateUser, navig
     }
   };
 
+  const onRefresh = React.useCallback(async () => {
+    console.log('🔄 Refreshing profile data...');
+    setRefreshing(true);
+    try {
+      await loadBalance();
+      console.log('✅ Profile data refreshed');
+    } catch (error) {
+      console.error('❌ Error refreshing profile:', error);
+    } finally {
+      setRefreshing(false);
+    }
+  }, []);
+
   return (
     <View style={styles.container}>
       <View style={styles.header}>
         <Text style={styles.title}>Profile</Text>
         <Text style={styles.subtitle}>Manage your account settings</Text>
+        <TouchableOpacity 
+          style={styles.refreshButton}
+          onPress={onRefresh}
+          disabled={refreshing}
+        >
+          <Ionicons 
+            name="refresh" 
+            size={24} 
+            color="#007AFF" 
+            style={[refreshing && styles.refreshingIcon]} 
+          />
+        </TouchableOpacity>
       </View>
 
-      <ScrollView style={styles.content}>
+      <ScrollView 
+        style={styles.content}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            colors={['#007AFF']}
+            tintColor="#007AFF"
+          />
+        }
+      >
         {/* Profile Info Section */}
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
@@ -418,6 +455,9 @@ const styles = StyleSheet.create({
     backgroundColor: '#fff',
     borderBottomWidth: 1,
     borderBottomColor: '#e1e8ed',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
   },
   title: {
     fontSize: 24,
@@ -632,5 +672,11 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
     marginLeft: 8,
+  },
+  refreshButton: {
+    padding: 8,
+  },
+  refreshingIcon: {
+    opacity: 0.5,
   },
 }); 

@@ -4,12 +4,12 @@ import { Ionicons } from '@expo/vector-icons';
 import { subscribeToDriverLocation, getEstimatedArrivalTime, calculateDistance } from '../services/locationService';
 import { onSnapshot } from 'firebase/firestore';
 
-export default function LiveLocationTracker({ orderId, destinationCoords, onClose, compact = false }) {
+export default function LiveLocationTracker({ orderId, destinationCoords, onClose, compact = false, isPaused = false }) {
   const [driverLocation, setDriverLocation] = useState(null);
   const [lastUpdate, setLastUpdate] = useState(null);
   const [eta, setEta] = useState(null);
   const [isActive, setIsActive] = useState(false);
-  const [isPaused, setIsPaused] = useState(false);
+  const [error, setError] = useState(null);
 
   useEffect(() => {
     if (!orderId) {
@@ -29,7 +29,6 @@ export default function LiveLocationTracker({ orderId, destinationCoords, onClos
         setDriverLocation(location);
         setLastUpdate(new Date());
         setIsActive(true);
-        setIsPaused(paused);
         
         // Calculate ETA from driver location to real destination coordinates
         if (destinationCoords && (destinationCoords.latitude || destinationCoords.lat) && (destinationCoords.longitude || destinationCoords.lon)) {
@@ -66,7 +65,6 @@ export default function LiveLocationTracker({ orderId, destinationCoords, onClos
     setDriverLocation(dummyDriverLocation);
     setLastUpdate(new Date());
     setIsActive(true);
-    setIsPaused(false);
     
     // Always calculate ETA from driver location (dummy or real) to real destination coordinates
     if (destinationCoords && (destinationCoords.latitude || destinationCoords.lat) && (destinationCoords.longitude || destinationCoords.lon)) {
@@ -131,22 +129,18 @@ export default function LiveLocationTracker({ orderId, destinationCoords, onClos
     );
   };
 
-  if (!isActive && !driverLocation) {
+  if (error) {
     return (
-      <View style={compact ? styles.compactContainer : styles.container}>
-        <View style={styles.header}>
-          <Ionicons name="location-outline" size={24} color="#666" />
-          <Text style={styles.title}>Live Location Tracking</Text>
-          {onClose && (
-            <TouchableOpacity onPress={onClose} style={styles.closeButton}>
-              <Ionicons name="close" size={24} color="#666" />
-            </TouchableOpacity>
-          )}
-        </View>
-        <View style={styles.inactiveContainer}>
-          <Text style={styles.inactiveText}>Location tracking not active</Text>
-          <Text style={styles.inactiveSubtext}>The driver hasn't started sharing their location yet</Text>
-        </View>
+      <View style={[compact ? styles.compactContainer : styles.container, styles.errorContainer]}>
+        <Text style={styles.errorText}>Error: {error}</Text>
+      </View>
+    );
+  }
+
+  if (!driverLocation) {
+    return (
+      <View style={[compact ? styles.compactContainer : styles.container, styles.loadingContainer]}>
+        <Text style={styles.loadingText}>Loading location...</Text>
       </View>
     );
   }
@@ -154,7 +148,7 @@ export default function LiveLocationTracker({ orderId, destinationCoords, onClos
   return (
     <View style={compact ? styles.compactContainer : styles.container}>
       <View style={styles.header}>
-        <Ionicons name="location" size={24} color="#28a745" />
+        <Ionicons name="location-outline" size={24} color="#666" />
         <Text style={styles.title}>Live Location Tracking</Text>
         {onClose && (
           <TouchableOpacity onPress={onClose} style={styles.closeButton}>
@@ -182,12 +176,28 @@ export default function LiveLocationTracker({ orderId, destinationCoords, onClos
         <View style={styles.locationInfo}>
           <View style={styles.coordinatesContainer}>
             <Text style={styles.coordinatesLabel}>Driver Location:</Text>
-            <Text style={styles.coordinatesText}>
-              {driverLocation.latitude.toFixed(6)}, {driverLocation.longitude.toFixed(6)}
-            </Text>
+            <View style={styles.coordinatesGrid}>
+              <View style={styles.coordinateRow}>
+                <Text style={styles.coordinateLabel}>Latitude:</Text>
+                <Text style={styles.coordinateValue}>
+                  {driverLocation.latitude.toFixed(8)}°
+                </Text>
+              </View>
+              <View style={styles.coordinateRow}>
+                <Text style={styles.coordinateLabel}>Longitude:</Text>
+                <Text style={styles.coordinateValue}>
+                  {driverLocation.longitude.toFixed(8)}°
+                </Text>
+              </View>
+            </View>
             {driverLocation.accuracy && (
               <Text style={styles.accuracyText}>
                 Accuracy: ±{Math.round(driverLocation.accuracy)}m
+              </Text>
+            )}
+            {driverLocation.heading !== undefined && (
+              <Text style={styles.headingText}>
+                Heading: {Math.round(driverLocation.heading)}°
               </Text>
             )}
           </View>
@@ -212,7 +222,7 @@ export default function LiveLocationTracker({ orderId, destinationCoords, onClos
         <View style={styles.etaContainer}>
           <Ionicons name="time-outline" size={20} color="#FF9500" />
           <View style={styles.etaInfo}>
-            <Text style={styles.etaText}>
+            <Text style={styles.etaText} numberOfLines={2}>
               Estimated arrival: {formatETA(eta.estimatedMinutes)}
             </Text>
             <Text style={styles.distanceText}>
@@ -300,10 +310,28 @@ const styles = StyleSheet.create({
     color: '#333',
     marginBottom: 2,
   },
-  coordinatesText: {
+  coordinatesGrid: {
+    backgroundColor: '#f0f0f0',
+    padding: 8,
+    borderRadius: 6,
+    marginTop: 4,
+  },
+  coordinateRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 4,
+  },
+  coordinateLabel: {
     fontSize: 14,
     color: '#666',
+    fontWeight: '500',
+  },
+  coordinateValue: {
+    fontSize: 14,
+    color: '#333',
     fontFamily: 'monospace',
+    fontWeight: '600',
   },
   accuracyText: {
     fontSize: 12,
@@ -337,7 +365,7 @@ const styles = StyleSheet.create({
   },
   etaContainer: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     backgroundColor: '#fff3cd',
     padding: 12,
     borderRadius: 8,
@@ -346,15 +374,18 @@ const styles = StyleSheet.create({
   },
   etaInfo: {
     marginLeft: 8,
+    flex: 1,
   },
   etaText: {
-    fontSize: 16,
+    fontSize: 14,
     fontWeight: 'bold',
     color: '#FF9500',
+    flexWrap: 'wrap',
   },
   distanceText: {
-    fontSize: 14,
+    fontSize: 12,
     color: '#666',
+    marginTop: 2,
   },
   inactiveContainer: {
     alignItems: 'center',
@@ -375,11 +406,38 @@ const styles = StyleSheet.create({
     color: '#FF9500',
     textAlign: 'center',
   },
+  headingText: {
+    fontSize: 12,
+    color: '#666',
+    marginTop: 4,
+    fontStyle: 'italic',
+  },
   compactContainer: {
     backgroundColor: '#fff',
     borderRadius: 8,
     padding: 12,
     borderWidth: 1,
     borderColor: '#e1e5e9',
+  },
+  errorContainer: {
+    alignItems: 'center',
+    padding: 20,
+  },
+  errorText: {
+    fontSize: 16,
+    color: '#666',
+    marginBottom: 4,
+  },
+  loadingContainer: {
+    alignItems: 'center',
+    padding: 20,
+  },
+  loadingText: {
+    fontSize: 16,
+    color: '#666',
+  },
+  pausedText: {
+    color: '#FF9500',
+    fontStyle: 'italic',
   },
 }); 

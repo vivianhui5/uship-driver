@@ -1,5 +1,8 @@
 {
   "name": "uship-driver",
   "version": "1.0.0",
-  "description": "UShip Driver App - Package Delivery Platform"
-} 
+  "description": "UShip Driver App - Package Delivery Platform",
+  "dependencies": {
+    "react-native-maps": "^1.24.3"
+  }
+}
