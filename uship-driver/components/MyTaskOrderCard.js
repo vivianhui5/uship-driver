@@ -144,7 +144,8 @@ const MyTaskOrderCard = ({
               // Update order status immediately
               await updateOrderStatus(order.id, newStatus, currentUser.id);
               await sendOrderUpdateMessage(notificationMessage);
-              onStatusUpdate?.();
+              // Update the order status in the parent component
+              onStatusUpdate?.(order.id, newStatus);
             } else {
               if (order.status === 'on-the-way' && locationSharingActive) {
                 // Stop location sharing in the background
@@ -158,7 +159,8 @@ const MyTaskOrderCard = ({
               // Update order status immediately
               await updateOrderStatus(order.id, newStatus, currentUser.id);
               await sendOrderUpdateMessage(notificationMessage);
-              onStatusUpdate?.();
+              // Update the order status in the parent component
+              onStatusUpdate?.(order.id, newStatus);
             }
           } catch (error) {
             console.error('Error updating order status:', error);

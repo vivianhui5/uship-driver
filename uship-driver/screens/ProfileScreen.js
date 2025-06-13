@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   View, 
   Text, 
@@ -9,11 +9,13 @@ import {
   Modal,
   TextInput,
   KeyboardAvoidingView,
-  Platform
+  Platform,
+  ActivityIndicator
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import PaymentMethodsModal from '../components/PaymentMethodsModal';
+import StripeConnectSetup from '../components/StripeConnectSetup';
+import { getConnectAccountBalance } from '../services/paymentService';
 
 export default function ProfileScreen({ currentUser, onLogout, updateUser, navigation }) {
   // Edit profile modal states
@@ -26,8 +28,29 @@ export default function ProfileScreen({ currentUser, onLogout, updateUser, navig
     role: ''
   });
 
-  // Payment methods modal state
-  const [showPaymentMethodsModal, setShowPaymentMethodsModal] = useState(false);
+  // Stripe Connect modal state
+  const [showStripeConnectModal, setShowStripeConnectModal] = useState(false);
+
+  const [balance, setBalance] = useState(null);
+  const [loadingBalance, setLoadingBalance] = useState(false);
+
+  useEffect(() => {
+    if (currentUser?.id) {
+      loadBalance();
+    }
+  }, [currentUser]);
+
+  const loadBalance = async () => {
+    try {
+      setLoadingBalance(true);
+      const balanceData = await getConnectAccountBalance(currentUser.id);
+      setBalance(balanceData);
+    } catch (error) {
+      console.error('Error loading balance:', error);
+    } finally {
+      setLoadingBalance(false);
+    }
+  };
 
   const handleEditProfile = () => {
     setProfileForm({
@@ -73,7 +96,7 @@ export default function ProfileScreen({ currentUser, onLogout, updateUser, navig
       updateUser(updatedUser);
 
       Alert.alert('Success', 'Profile updated successfully');
-              setShowEditProfileModal(false);
+      setShowEditProfileModal(false);
     } catch (error) {
       console.error('Error updating profile:', error);
       Alert.alert('Error', 'Failed to update profile');
@@ -92,16 +115,12 @@ export default function ProfileScreen({ currentUser, onLogout, updateUser, navig
     });
   };
 
-  const handleOpenPaymentMethods = () => {
-    setShowPaymentMethodsModal(true);
-  };
-    
-    return (
+  return (
     <View style={styles.container}>
       <View style={styles.header}>
         <Text style={styles.title}>Profile</Text>
         <Text style={styles.subtitle}>Manage your account settings</Text>
-        </View>
+      </View>
 
       <ScrollView style={styles.content}>
         {/* Profile Info Section */}
@@ -109,66 +128,93 @@ export default function ProfileScreen({ currentUser, onLogout, updateUser, navig
           <View style={styles.sectionHeader}>
             <Ionicons name="person-outline" size={24} color="#007AFF" />
             <Text style={styles.sectionTitle}>Profile Information</Text>
-        </View>
+          </View>
 
           <View style={styles.profileInfo}>
             <View style={styles.infoRow}>
               <Text style={styles.infoLabel}>Username</Text>
               <Text style={styles.infoValue}>{currentUser?.username || 'Not set'}</Text>
-        </View>
-        
+            </View>
+            
             <View style={styles.infoRow}>
               <Text style={styles.infoLabel}>Email</Text>
               <Text style={styles.infoValue}>{currentUser?.email || 'Not set'}</Text>
-        </View>
-        
+            </View>
+            
             <View style={styles.infoRow}>
               <Text style={styles.infoLabel}>Phone</Text>
               <Text style={styles.infoValue}>{currentUser?.phoneNumber || 'Not set'}</Text>
-        </View>
+            </View>
 
             <View style={styles.infoRow}>
               <Text style={styles.infoLabel}>Role</Text>
               <Text style={styles.infoValue}>{currentUser?.role || 'Driver'}</Text>
-        </View>
-                </View>
+            </View>
+          </View>
                 
-                    <TouchableOpacity
+          <TouchableOpacity
             style={styles.editButton}
-          onPress={handleEditProfile}
-        >
+            onPress={handleEditProfile}
+          >
             <Ionicons name="pencil" size={20} color="#fff" />
             <Text style={styles.editButtonText}>Edit Profile</Text>
-        </TouchableOpacity>
-      </View>
+          </TouchableOpacity>
+        </View>
 
-        {/* Payment Methods Section */}
+        {/* Payment Setup Section */}
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
-            <Ionicons name="card-outline" size={24} color="#007AFF" />
-            <Text style={styles.sectionTitle}>Payment Methods</Text>
+            <Ionicons name="wallet-outline" size={24} color="#007AFF" />
+            <Text style={styles.sectionTitle}>Payment Setup</Text>
+          </View>
+          
+          {loadingBalance ? (
+            <View style={styles.balanceContainer}>
+              <ActivityIndicator color="#007AFF" />
             </View>
-            
-              <TouchableOpacity
+          ) : balance ? (
+            <View style={styles.balanceContainer}>
+              <View style={styles.balanceRow}>
+                <Text style={styles.balanceLabel}>Available Balance</Text>
+                <Text style={styles.balanceAmount}>
+                  ${balance.available.toFixed(2)} {balance.currency.toUpperCase()}
+                </Text>
+              </View>
+              <View style={styles.balanceRow}>
+                <Text style={styles.balanceLabel}>Pending Balance</Text>
+                <Text style={styles.balanceAmount}>
+                  ${balance.pending.toFixed(2)} {balance.currency.toUpperCase()}
+                </Text>
+              </View>
+            </View>
+          ) : (
+            <Text style={styles.setupPrompt}>
+              Please set up your payment account to receive payments
+            </Text>
+          )}
+          
+          <TouchableOpacity
             style={styles.paymentButton}
-            onPress={handleOpenPaymentMethods}
-              >
-            <Ionicons name="wallet-outline" size={20} color="#fff" />
-            <Text style={styles.paymentButtonText}>Manage Payment Methods</Text>
-              </TouchableOpacity>
-            </View>
+            onPress={() => setShowStripeConnectModal(true)}
+          >
+            <Ionicons name="card-outline" size={20} color="#fff" />
+            <Text style={styles.paymentButtonText}>
+              {balance ? 'Manage Payment Account' : 'Set Up Payment Account'}
+            </Text>
+          </TouchableOpacity>
+        </View>
 
         {/* Logout Section */}
         <View style={styles.section}>
-            <TouchableOpacity
+          <TouchableOpacity
             style={styles.logoutButton}
             onPress={onLogout}
-            >
+          >
             <Ionicons name="log-out-outline" size={20} color="#dc3545" />
             <Text style={styles.logoutButtonText}>Logout</Text>
-            </TouchableOpacity>
-          </View>
-          </ScrollView>
+          </TouchableOpacity>
+        </View>
+      </ScrollView>
 
       {/* Edit Profile Modal */}
       <Modal
@@ -185,43 +231,43 @@ export default function ProfileScreen({ currentUser, onLogout, updateUser, navig
               <Text style={styles.modalTitle}>Edit Profile</Text>
               <TouchableOpacity onPress={closeEditProfileModal}>
                 <Ionicons name="close" size={24} color="#666" />
-            </TouchableOpacity>
-          </View>
+              </TouchableOpacity>
+            </View>
 
             <View style={styles.formGroup}>
               <Text style={styles.label}>Username</Text>
-                <TextInput
+              <TextInput
                 style={styles.input}
-                  value={profileForm.username}
+                value={profileForm.username}
                 onChangeText={(text) => setProfileForm({ ...profileForm, username: text })}
                 placeholder="Enter username"
-                />
-              </View>
+              />
+            </View>
 
             <View style={styles.formGroup}>
               <Text style={styles.label}>Email</Text>
-                <TextInput
+              <TextInput
                 style={styles.input}
-                  value={profileForm.email}
+                value={profileForm.email}
                 onChangeText={(text) => setProfileForm({ ...profileForm, email: text })}
                 placeholder="Enter email"
-                  keyboardType="email-address"
-                  autoCapitalize="none"
-                />
-              </View>
+                keyboardType="email-address"
+                autoCapitalize="none"
+              />
+            </View>
 
             <View style={styles.formGroup}>
               <Text style={styles.label}>Phone Number</Text>
-                <TextInput
+              <TextInput
                 style={styles.input}
-                  value={profileForm.phoneNumber}
+                value={profileForm.phoneNumber}
                 onChangeText={(text) => setProfileForm({ ...profileForm, phoneNumber: text })}
                 placeholder="Enter phone number"
-                  keyboardType="phone-pad"
-                />
-              </View>
+                keyboardType="phone-pad"
+              />
+            </View>
 
-                  <TouchableOpacity
+            <TouchableOpacity
               style={[styles.saveButton, editingProfile && styles.saveButtonDisabled]}
               onPress={handleSaveProfile}
               disabled={editingProfile}
@@ -236,10 +282,10 @@ export default function ProfileScreen({ currentUser, onLogout, updateUser, navig
         </KeyboardAvoidingView>
       </Modal>
 
-      {/* Payment Methods Modal */}
-      <PaymentMethodsModal
-        visible={showPaymentMethodsModal}
-        onClose={() => setShowPaymentMethodsModal(false)}
+      {/* Stripe Connect Setup Modal */}
+      <StripeConnectSetup
+        visible={showStripeConnectModal}
+        onClose={() => setShowStripeConnectModal(false)}
         currentUser={currentUser}
       />
     </View>
@@ -404,5 +450,32 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontSize: 16,
     fontWeight: '600',
+  },
+  balanceContainer: {
+    backgroundColor: '#f8f9fa',
+    borderRadius: 8,
+    padding: 16,
+    marginBottom: 16,
+  },
+  balanceRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  balanceLabel: {
+    fontSize: 16,
+    color: '#666',
+  },
+  balanceAmount: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#333',
+  },
+  setupPrompt: {
+    fontSize: 16,
+    color: '#666',
+    textAlign: 'center',
+    marginBottom: 16,
   },
 }); 

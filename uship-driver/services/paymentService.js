@@ -1,277 +1,101 @@
 import { db } from '../config/firebase';
-import { doc, setDoc, getDoc, updateDoc, collection, query, where, getDocs } from 'firebase/firestore';
+import { doc, setDoc, getDoc } from 'firebase/firestore';
 
 // Stripe configuration
-const STRIPE_PUBLISHABLE_KEY = 'pk_test_51RYzKlQSsXeshODw7k95HZ9anpc9YpldTnbhjndz0nihRDB6GPj9EDeVYuyL5MQ7p0WyNQDUVSpMX4iuSV7Uzxla00vJ5OVib0'; // Replace with your actual publishable key
-const STRIPE_SECRET_KEY = 'REDACTED'; // Replace with your actual secret key
+const STRIPE_PUBLISHABLE_KEY = 'pk_test_51RYzKlQSsXeshODw7k95HZ9anpc9YpldTnbhjndz0nihRDB6GPj9EDeVYuyL5MQ7p0WyNQDUVSpMX4iuSV7Uzxla00vJ5OVib0';
+const STRIPE_SECRET_KEY = 'REDACTED';
 
 // Helper function to make Stripe API calls
 const stripeAPICall = async (endpoint, method = 'POST', data = {}) => {
-  console.log('🔵 STRIPE API CALL STARTING');
-  console.log('🔵 Endpoint:', endpoint);
-  console.log('🔵 Method:', method);
-  console.log('🔵 Data being sent:', data);
-  
   const url = `https://api.stripe.com/v1/${endpoint}`;
-  console.log('🔵 Full URL:', url);
   
+  // Extract stripe_account from data if it exists
+  const { stripe_account, ...requestData } = data;
+  
+  // Validate stripe_account if it's required
+  if (endpoint.startsWith('accounts/') && !stripe_account) {
+    throw new Error('Stripe account ID is required for account operations');
+  }
+
   const options = {
     method,
     headers: {
       'Authorization': `Bearer ${STRIPE_SECRET_KEY}`,
-      'Content-Type': 'application/x-www-form-urlencoded',
-    },
+      'Content-Type': 'application/x-www-form-urlencoded'
+    }
   };
 
-  if (method === 'POST' && Object.keys(data).length > 0) {
-    const formData = new URLSearchParams();
-    Object.keys(data).forEach(key => {
-      if (typeof data[key] === 'object' && data[key] !== null) {
-        Object.keys(data[key]).forEach(subKey => {
-          formData.append(`${key}[${subKey}]`, data[key][subKey]);
-        });
-      } else {
-        formData.append(key, data[key]);
-      }
-    });
-    options.body = formData.toString();
-    console.log('🔵 Form data being sent:', formData.toString());
+  // Only add Stripe-Account header if we have a valid account ID
+  if (stripe_account) {
+    options.headers['Stripe-Account'] = stripe_account;
   }
 
-  console.log('🔵 Request options:', {
-    method: options.method,
-    headers: {
-      'Authorization': `Bearer sk_test_...${STRIPE_SECRET_KEY.slice(-10)}`,
-      'Content-Type': options.headers['Content-Type']
-    },
-    bodyLength: options.body ? options.body.length : 0
-  });
+  if (method === 'POST' && Object.keys(requestData).length > 0) {
+    const formData = new URLSearchParams();
+    
+    // Helper function to recursively add nested objects to formData
+    const addToFormData = (obj, prefix = '') => {
+      Object.keys(obj).forEach(key => {
+        const value = obj[key];
+        const formKey = prefix ? `${prefix}[${key}]` : key;
+        
+        if (value && typeof value === 'object' && !Array.isArray(value)) {
+          addToFormData(value, formKey);
+        } else if (value !== undefined && value !== null) {
+          formData.append(formKey, value.toString());
+        }
+      });
+    };
+
+    addToFormData(requestData);
+    options.body = formData.toString();
+  }
 
   try {
-    console.log('🟦 Making fetch request to Stripe...');
+    console.log('Making Stripe API call:', {
+      endpoint,
+      method,
+      headers: options.headers,
+      body: options.body,
+      stripeAccount: stripe_account
+    });
+
     const response = await fetch(url, options);
-    
-    console.log('🔵 Response status:', response.status);
-    console.log('🔵 Response ok:', response.ok);
-    
     const responseData = await response.json();
-    console.log('🔵 Response data:', responseData);
 
     if (!response.ok) {
-      console.error('🔴 Stripe API error response:', responseData);
+      console.error('Stripe API Error:', {
+        status: response.status,
+        statusText: response.statusText,
+        error: responseData.error,
+        requestData: requestData,
+        endpoint,
+        stripeAccount: stripe_account
+      });
       throw new Error(responseData.error?.message || 'Stripe API error');
     }
 
-    console.log('🟢 Stripe API call successful!');
+    console.log('Stripe API Success:', {
+      endpoint,
+      response: responseData,
+      stripeAccount: stripe_account
+    });
     return responseData;
-    
-  } catch (fetchError) {
-    console.error('🔴 Fetch error:', fetchError);
-    throw fetchError;
-  }
-};
-
-// Mock Stripe API calls (replace with actual Stripe API calls in production)
-const mockStripeAPI = {
-  customers: {
-    create: async (customerData) => {
-      try {
-        // Use real Stripe API for customers
-        return await stripeAPICall('customers', 'POST', customerData);
-      } catch (error) {
-        console.log('Using mock customer for development:', error.message);
-        // Fallback to mock if API fails
-        return {
-          id: `cus_${Math.random().toString(36).substr(2, 9)}`,
-          email: customerData.email,
-          name: customerData.name,
-          phone: customerData.phone,
-          created: Date.now()
-        };
-      }
-    },
-    retrieve: async (customerId) => {
-      try {
-        // Use real Stripe API for customer retrieval
-        return await stripeAPICall(`customers/${customerId}`, 'GET');
-      } catch (error) {
-        console.log('Using mock customer retrieval for development:', error.message);
-        // Fallback to mock if API fails
-        return {
-          id: customerId,
-          email: 'user@example.com',
-          name: 'Test User'
-        };
-      }
-    }
-  },
-  accounts: {
-    create: async (accountData) => {
-      // Mock Stripe Connect account creation
-      return {
-        id: `acct_${Math.random().toString(36).substr(2, 9)}`,
-        type: accountData.type || 'express',
-        country: accountData.country || 'US',
-        email: accountData.email,
-        capabilities: {
-          card_payments: { status: 'inactive' },
-          transfers: { status: 'inactive' }
-        },
-        requirements: {
-          currently_due: ['external_account', 'individual.first_name', 'individual.last_name'],
-          eventually_due: ['external_account', 'individual.first_name', 'individual.last_name'],
-          past_due: [],
-          pending_verification: []
-        },
-        charges_enabled: false,
-        payouts_enabled: false,
-        details_submitted: false
-      };
-    },
-    retrieve: async (accountId) => {
-      // Mock account retrieval
-      return {
-        id: accountId,
-        type: 'express',
-        charges_enabled: true,
-        payouts_enabled: true,
-        details_submitted: true,
-        capabilities: {
-          card_payments: { status: 'active' },
-          transfers: { status: 'active' }
-        },
-        requirements: {
-          currently_due: [],
-          eventually_due: [],
-          past_due: [],
-          pending_verification: []
-        }
-      };
-    }
-  },
-  accountLinks: {
-    create: async (linkData) => {
-      // Mock account link creation for onboarding
-      return {
-        object: 'account_link',
-        created: Date.now(),
-        expires_at: Date.now() + (30 * 60 * 1000), // 30 minutes from now
-        url: `https://connect.stripe.com/express/onboarding/${linkData.account}?state=${Math.random().toString(36).substr(2, 9)}`
-      };
-    }
-  },
-  setupIntents: {
-    create: async (setupIntentData) => {
-      try {
-        // Use real Stripe API for setup intents
-        return await stripeAPICall('setup_intents', 'POST', setupIntentData);
-      } catch (error) {
-        console.log('Stripe API error for setup intent:', error.message);
-        // Return a more descriptive error for debugging
-        throw new Error(`Failed to create setup intent: ${error.message}`);
-      }
-    }
-  },
-  paymentMethods: {
-    list: async (params) => {
-      try {
-        // Use real Stripe API for payment methods
-        const queryParams = new URLSearchParams(params).toString();
-        return await stripeAPICall(`payment_methods?${queryParams}`, 'GET');
-      } catch (error) {
-        console.log('Using mock payment methods for development:', error.message);
-        // Fallback to mock if API fails
-        return {
-          data: [
-            {
-              id: `pm_${Math.random().toString(36).substr(2, 9)}`,
-              type: 'card',
-              card: {
-                brand: 'visa',
-                last4: '4242',
-                exp_month: 12,
-                exp_year: 2025
-              },
-              created: Date.now()
-            }
-          ]
-        };
-      }
-    },
-    detach: async (paymentMethodId) => {
-      try {
-        // Use real Stripe API for payment method deletion
-        return await stripeAPICall(`payment_methods/${paymentMethodId}/detach`, 'POST');
-      } catch (error) {
-        console.log('Using mock payment method deletion for development:', error.message);
-        // Fallback to mock if API fails
-        return {
-          id: paymentMethodId,
-          object: 'payment_method'
-        };
-      }
-    }
-  },
-  transfers: {
-    create: async (transferData) => {
-      // Mock transfer creation for paying drivers
-      return {
-        id: `tr_${Math.random().toString(36).substr(2, 9)}`,
-        amount: transferData.amount,
-        currency: transferData.currency || 'usd',
-        destination: transferData.destination,
-        metadata: transferData.metadata || {}
-      };
-    }
-  }
-};
-
-/**
- * Complete payment account setup - creates both customer and Connect account
- */
-export const setupCompletePaymentAccount = async (driverId, driverInfo) => {
-  try {
-    console.log('Setting up complete payment account for driver:', driverId);
-    
-    const driverRef = doc(db, 'drivers', driverId);
-    const driverDoc = await getDoc(driverRef);
-    
-    let customerId = null;
-    let connectAccountId = null;
-    
-    // Step 1: Create/get Stripe Customer for paying
-    customerId = await createOrGetStripeCustomer(driverId, driverInfo);
-    console.log('Customer setup complete:', customerId);
-    
-    // Step 2: Create/get Connect Account for receiving payments
-    if (driverDoc.exists() && driverDoc.data().stripeConnectAccountId) {
-      connectAccountId = driverDoc.data().stripeConnectAccountId;
-      console.log('Existing Connect account found:', connectAccountId);
-    } else {
-      connectAccountId = await createConnectAccount(driverId, driverInfo);
-      console.log('New Connect account created:', connectAccountId);
-    }
-    
-    // Step 3: Update driver document with payment info
-    await setDoc(driverRef, {
-      stripeCustomerId: customerId,
-      stripeConnectAccountId: connectAccountId,
-      stripeAccountStatus: 'pending',
-      updatedAt: new Date().toISOString()
-    }, { merge: true });
-    
-    return {
-      customerId,
-      connectAccountId
-    };
   } catch (error) {
-    console.error('Error setting up complete payment account:', error);
+    console.error('Stripe API Error Details:', {
+      message: error.message,
+      endpoint,
+      requestData: requestData,
+      requestBody: options.body,
+      headers: options.headers,
+      stripeAccount: stripe_account
+    });
     throw error;
   }
 };
 
 /**
- * Create Stripe Connect account for users to receive payments
+ * Create a Stripe Connect account for a driver
  */
 export const createConnectAccount = async (driverId, driverInfo) => {
   try {
@@ -283,41 +107,51 @@ export const createConnectAccount = async (driverId, driverInfo) => {
     }
     
     const driverData = driverDoc.data();
+    console.log('Driver data:', JSON.stringify(driverData, null, 2));
       
     // Create Stripe Connect account
-      const account = await mockStripeAPI.accounts.create({
-        type: 'express',
+    const accountData = {
       country: 'US',
       email: driverData.email,
-      business_type: 'individual',
-        capabilities: {
-          card_payments: { requested: true },
-          transfers: { requested: true }
+      controller: {
+        fees: {
+          payer: 'application'
         },
-      business_profile: {
-        name: driverData.username,
-        url: 'https://uship.com'
+        losses: {
+          payments: 'application'
+        },
+        stripe_dashboard: {
+          type: 'express'
         }
-      });
+      }
+    };
+
+    console.log('Creating Stripe account with data:', JSON.stringify(accountData, null, 2));
+    const account = await stripeAPICall('accounts', 'POST', accountData);
       
     // Update driver document with Connect account ID
     await setDoc(driverRef, {
-        stripeConnectAccountId: account.id,
+      stripeConnectAccountId: account.id,
       stripeAccountStatus: 'pending',
       updatedAt: new Date().toISOString()
     }, { merge: true });
       
-      return account.id;
+    return account.id;
   } catch (error) {
-    console.error('Error creating Connect account:', error);
+    console.error('Error creating Connect account:', {
+      error: error.message,
+      stack: error.stack,
+      driverId,
+      driverInfo
+    });
     throw error;
   }
 };
 
 /**
- * Create onboarding link for Stripe Connect account setup
+ * Create onboarding link for Connect account
  */
-export const createConnectOnboardingLink = async (driverId, driverInfo) => {
+export const createConnectOnboardingLink = async (driverId) => {
   try {
     const driverRef = doc(db, 'drivers', driverId);
     const driverDoc = await getDoc(driverRef);
@@ -332,225 +166,25 @@ export const createConnectOnboardingLink = async (driverId, driverInfo) => {
       throw new Error('No Stripe Connect account found');
     }
     
-    // Create onboarding link
-    const accountLink = await mockStripeAPI.accountLinks.create({
+    // Create account link for onboarding
+    const accountLink = await stripeAPICall('account_links', 'POST', {
       account: driverData.stripeConnectAccountId,
       refresh_url: 'https://uship.com/reauth',
       return_url: 'https://uship.com/return',
-        type: 'account_onboarding'
-      });
-      
-    return accountLink.url;
-  } catch (error) {
-    console.error('Error creating Connect onboarding link:', error);
-    throw error;
-  }
-};
-
-/**
- * Check Connect account status
- */
-export const getConnectAccountStatus = async (driverId) => {
-  try {
-    const driverRef = doc(db, 'drivers', driverId);
-    const driverDoc = await getDoc(driverRef);
-    
-    if (!driverDoc.exists()) {
-      throw new Error('Driver not found');
-    }
-    
-    const driverData = driverDoc.data();
-    
-    if (!driverData.stripeConnectAccountId) {
-      return {
-        status: 'not_setup',
-        message: 'No Stripe Connect account found'
-      };
-    }
-    
-    // Get account details from Stripe
-    const account = await mockStripeAPI.accounts.retrieve(driverData.stripeConnectAccountId);
-    
-    // Update driver document with latest status
-    await setDoc(driverRef, {
-      stripeAccountStatus: account.charges_enabled ? 'active' : 'pending',
-      updatedAt: new Date().toISOString()
-    }, { merge: true });
+      type: 'account_onboarding',
+      collect: 'currently_due'
+    });
     
     return {
-      status: account.charges_enabled ? 'active' : 'pending',
-      account: {
-        id: account.id,
-        charges_enabled: account.charges_enabled,
-        payouts_enabled: account.payouts_enabled,
-        details_submitted: account.details_submitted,
-        requirements: account.requirements
-      }
+      url: accountLink.url,
+      expires_at: accountLink.expires_at
     };
   } catch (error) {
-    console.error('Error getting Connect account status:', error);
-    throw error;
-  }
-};
-
-/**
- * Transfer payment to driver's Connect account
- */
-export const transferToDriver = async (driverId, amount, orderId, metadata = {}) => {
-  try {
-    const driverRef = doc(db, 'drivers', driverId);
-    const driverDoc = await getDoc(driverRef);
-    
-    if (!driverDoc.exists()) {
-      throw new Error('Driver not found');
-    }
-    
-    const driverData = driverDoc.data();
-      
-    if (!driverData.stripeConnectAccountId) {
-      throw new Error('Driver has no Stripe Connect account');
-    }
-    
-    // Create transfer to driver's Connect account
-      const transfer = await mockStripeAPI.transfers.create({
-      amount: amount * 100, // Convert to cents
-        currency: 'usd',
-      destination: driverData.stripeConnectAccountId,
-        metadata: {
-        orderId,
-        driverId,
-          ...metadata
-        }
-      });
-      
-      return transfer;
-  } catch (error) {
-    console.error('Error transferring to driver:', error);
-    throw error;
-  }
-};
-
-/**
- * Create or retrieve a Stripe customer for the user
- */
-export const createOrGetStripeCustomer = async (driverId, driverInfo) => {
-  try {
-    const driverRef = doc(db, 'drivers', driverId);
-    const driverDoc = await getDoc(driverRef);
-    
-    if (!driverDoc.exists()) {
-      throw new Error('Driver not found');
-    }
-    
-    const driverData = driverDoc.data();
-    
-    // If driver already has a Stripe customer ID, return it
-    if (driverData.stripeCustomerId) {
-      return driverData.stripeCustomerId;
-    }
-    
-    // Create new Stripe customer
-    const customer = await mockStripeAPI.customers.create({
-      email: driverData.email,
-      name: driverData.username,
-      phone: driverData.phoneNumber,
-      metadata: {
-        driverId
-      }
+    console.error('Error creating onboarding link:', {
+      error: error.message,
+      stack: error.stack,
+      driverId
     });
-    
-    // Save customer ID to driver document
-    await setDoc(driverRef, {
-      stripeCustomerId: customer.id,
-      updatedAt: new Date().toISOString()
-    }, { merge: true });
-    
-    return customer.id;
-  } catch (error) {
-    console.error('Error creating/getting Stripe customer:', error);
-    throw error;
-  }
-};
-
-/**
- * Create a setup intent for adding a new payment method
- */
-export const createSetupIntent = async (driverId, driverInfo) => {
-  try {
-    const customerId = await createOrGetStripeCustomer(driverId, driverInfo);
-    
-    const setupIntent = await mockStripeAPI.setupIntents.create({
-      customer: customerId,
-      payment_method_types: ['card']
-    });
-    
-    return setupIntent;
-  } catch (error) {
-    console.error('Error creating setup intent:', error);
-    throw error;
-  }
-};
-
-/**
- * Get all payment methods for a user
- */
-export const getDriverPaymentMethods = async (driverId) => {
-  try {
-    const driverRef = doc(db, 'drivers', driverId);
-    const driverDoc = await getDoc(driverRef);
-    
-    if (!driverDoc.exists()) {
-      throw new Error('Driver not found');
-    }
-    
-    const driverData = driverDoc.data();
-    
-    if (!driverData.stripeCustomerId) {
-      return [];
-    }
-    
-    const paymentMethods = await mockStripeAPI.paymentMethods.list({
-      customer: driverData.stripeCustomerId,
-      type: 'card'
-    });
-    
-    return paymentMethods.data;
-  } catch (error) {
-    console.error('Error getting driver payment methods:', error);
-    throw error;
-  }
-};
-
-/**
- * Delete a payment method
- */
-export const deletePaymentMethod = async (paymentMethodId) => {
-  try {
-    await mockStripeAPI.paymentMethods.detach(paymentMethodId);
-    return true;
-  } catch (error) {
-    console.error('Error deleting payment method:', error);
-    throw error;
-  }
-};
-
-/**
- * Create a payment intent for processing payments
- */
-export const createPaymentIntent = async (amount, currency, customerId, paymentMethodId = null) => {
-  try {
-    const paymentIntent = await stripeAPICall('payment_intents', 'POST', {
-      amount: amount * 100, // Convert to cents
-      currency,
-      customer: customerId,
-      payment_method: paymentMethodId,
-      confirm: !!paymentMethodId,
-      off_session: !!paymentMethodId
-    });
-    
-    return paymentIntent;
-  } catch (error) {
-    console.error('Error creating payment intent:', error);
     throw error;
   }
 };
@@ -565,31 +199,64 @@ export const getStripeConfig = () => {
 };
 
 /**
- * Clear stored payment data for a user (useful for testing/debugging)
+ * Get Stripe Connect account status
  */
-export const clearDriverPaymentData = async (driverId) => {
+export const getConnectAccountStatus = async (driverId) => {
   try {
+    console.log('Getting Connect account status for driver:', driverId);
     const driverRef = doc(db, 'drivers', driverId);
+    const driverDoc = await getDoc(driverRef);
     
-    await setDoc(driverRef, {
-      stripeCustomerId: null,
-      stripeConnectAccountId: null,
-      stripeAccountStatus: null,
-      updatedAt: new Date().toISOString()
-    }, { merge: true });
+    if (!driverDoc.exists()) {
+      console.log('Driver document not found');
+      throw new Error('Driver not found');
+    }
     
-    return true;
+    const driverData = driverDoc.data();
+    console.log('Driver data from Firestore:', JSON.stringify(driverData, null, 2));
+    
+    if (!driverData.stripeConnectAccountId) {
+      console.log('No Stripe Connect account ID found');
+      return {
+        isConnected: false,
+        status: 'not_connected'
+      };
+    }
+    
+    // Get account details from Stripe
+    console.log('Fetching Stripe account details for:', driverData.stripeConnectAccountId);
+    const account = await stripeAPICall(`accounts/${driverData.stripeConnectAccountId}`, 'GET', {
+      stripe_account: driverData.stripeConnectAccountId
+    });
+    console.log('Stripe account response:', JSON.stringify(account, null, 2));
+    
+    const status = {
+      isConnected: true,
+      status: account.charges_enabled ? 'enabled' : 'pending',
+      accountId: account.id,
+      payoutsEnabled: account.payouts_enabled,
+      detailsSubmitted: account.details_submitted,
+      chargesEnabled: account.charges_enabled
+    };
+    
+    console.log('Processed account status:', JSON.stringify(status, null, 2));
+    return status;
   } catch (error) {
-    console.error('Error clearing driver payment data:', error);
+    console.error('Error getting Connect account status:', {
+      error: error.message,
+      stack: error.stack,
+      driverId
+    });
     throw error;
   }
 };
 
 /**
- * Check if user has complete payment setup (both customer and Connect account)
+ * Get Stripe Connect account balance
  */
-export const hasCompletePaymentSetup = async (driverId) => {
+export const getConnectAccountBalance = async (driverId) => {
   try {
+    console.log('Getting balance for driver:', driverId);
     const driverRef = doc(db, 'drivers', driverId);
     const driverDoc = await getDoc(driverRef);
     
@@ -599,330 +266,118 @@ export const hasCompletePaymentSetup = async (driverId) => {
     
     const driverData = driverDoc.data();
     
+    if (!driverData.stripeConnectAccountId) {
+      return {
+        available: 0,
+        pending: 0,
+        currency: 'usd'
+      };
+    }
+    
+    // Get balance from Stripe for the specific connected account
+    const balance = await stripeAPICall(`balance`, 'GET', {
+      stripe_account: driverData.stripeConnectAccountId
+    });
+    console.log('Stripe balance response:', JSON.stringify(balance, null, 2));
+    
+    // Process balance data
+    const available = balance.available.reduce((sum, bal) => sum + bal.amount, 0) / 100;
+    const pending = balance.pending.reduce((sum, bal) => sum + bal.amount, 0) / 100;
+    
     return {
-      hasCustomerId: !!driverData.stripeCustomerId,
-      hasConnectAccount: !!driverData.stripeConnectAccountId,
-      accountStatus: driverData.stripeAccountStatus || 'not_setup',
-      isComplete: driverData.stripeAccountStatus === 'active'
+      available,
+      pending,
+      currency: balance.available[0]?.currency || 'usd'
     };
   } catch (error) {
-    console.error('Error checking payment setup:', error);
+    console.error('Error getting Connect account balance:', {
+      error: error.message,
+      stack: error.stack,
+      driverId,
+      accountId: driverData?.stripeConnectAccountId
+    });
     throw error;
   }
 };
 
 /**
- * Test Stripe API connection and credentials
+ * Transfer funds to a driver's connected account when an order is delivered
  */
-export const testStripeConnection = async () => {
+export const transferFundsToDriver = async (driverId, amount, orderId) => {
+  let driverData = null;
   try {
-    console.log('🔵 TESTING Stripe API connection...');
-    console.log('🔵 Using secret key ending in:', STRIPE_SECRET_KEY.slice(-10));
-    
-    // Try a simple API call to test connection
-    const result = await stripeAPICall('balance', 'GET');
-    
-    console.log('🟢 Stripe API connection test SUCCESSFUL!');
-    console.log('🟢 Account balance:', result);
-    return { success: true, balance: result };
-    
-  } catch (error) {
-    console.error('🔴 Stripe API connection test FAILED:', error.message);
-    return { success: false, error: error.message };
-  }
-};
-
-/**
- * Check Connect account capabilities and explain status
- */
-export const explainConnectAccountCapabilities = async (userId) => {
-  try {
-    const status = await getConnectAccountStatus(userId);
-    
-    const explanation = {
-      hasAccount: status.hasAccount,
-      canReceivePayments: status.charges_enabled && status.payouts_enabled,
-      chargesEnabled: status.charges_enabled,
-      payoutsEnabled: status.payouts_enabled,
-      detailsSubmitted: status.details_submitted,
-      needsOnboarding: status.requiresOnboarding,
-      message: '',
-      nextSteps: []
-    };
-    
-    if (!status.hasAccount) {
-      explanation.message = 'No Connect account found. Create one first.';
-      explanation.nextSteps = ['Create a Connect account', 'Complete Stripe onboarding'];
-    } else if (status.charges_enabled && status.payouts_enabled) {
-      explanation.message = '✅ Fully enabled! Can send and receive payments.';
-      explanation.nextSteps = ['Ready to use!'];
-    } else if (!status.details_submitted) {
-      explanation.message = '⚠️ Onboarding not completed. Charges and payouts disabled.';
-      explanation.nextSteps = [
-        'Complete Stripe Connect onboarding',
-        'Verify your identity',
-        'Add banking details',
-        'Submit required documents'
-      ];
-    } else {
-      explanation.message = '⏳ Verification in progress. Some capabilities may be pending.';
-      explanation.nextSteps = [
-        'Wait for Stripe verification to complete',
-        'Check for any missing requirements',
-        'Contact support if verification takes too long'
-      ];
-    }
-    
-    return explanation;
-    
-  } catch (error) {
-    return {
-      hasAccount: false,
-      canReceivePayments: false,
-      chargesEnabled: false,
-      payoutsEnabled: false,
-      detailsSubmitted: false,
-      needsOnboarding: true,
-      message: `Error checking status: ${error.message}`,
-      nextSteps: ['Fix connection issue', 'Try again']
-    };
-  }
-};
-
-/**
- * Comprehensive diagnostic function for Stripe Connect issues
- */
-export const diagnoseStripeConnectIssues = async (userId, userInfo) => {
-  const results = {
-    steps: [],
-    issues: [],
-    recommendations: []
-  };
-
-  try {
-    // Step 1: Test basic Stripe API connection
-    results.steps.push('🔵 Testing basic Stripe API connection...');
-    console.log('🔵 Step 1: Testing basic Stripe API connection...');
-    
-    try {
-      const balance = await stripeAPICall('balance', 'GET');
-      results.steps.push('✅ Stripe API connection: SUCCESS');
-      console.log('✅ Stripe API connection working!');
-    } catch (error) {
-      results.steps.push(`❌ Stripe API connection: FAILED - ${error.message}`);
-      results.issues.push('Stripe API credentials are invalid or network issue');
-      results.recommendations.push('Check STRIPE_SECRET_KEY in paymentService.js');
-      results.recommendations.push('Verify internet connection');
-      console.error('❌ Stripe API connection failed:', error.message);
-      return results; // Exit early if basic connection fails
+    // Input validation
+    if (!driverId || !amount || !orderId) {
+      throw new Error('Missing required parameters: driverId, amount, or orderId');
     }
 
-    // Step 2: Test Connect account creation
-    results.steps.push('🔵 Testing Connect account creation...');
-    console.log('🔵 Step 2: Testing Connect account creation...');
-    
-    try {
-      const accountData = {
-        type: 'express',
-        country: 'US',
-        email: userInfo.email,
-        'capabilities[card_payments][requested]': true,
-        'capabilities[transfers][requested]': true,
-        business_type: 'individual',
-        'metadata[userId]': userId,
-        'metadata[test]': 'diagnostic'
-      };
-
-      const account = await stripeAPICall('accounts', 'POST', accountData);
-      results.steps.push(`✅ Connect account creation: SUCCESS - ${account.id}`);
-      console.log('✅ Connect account created successfully:', account.id);
-
-      // Step 3: Test onboarding link creation
-      results.steps.push('🔵 Testing onboarding link creation...');
-      console.log('🔵 Step 3: Testing onboarding link creation...');
-
-      try {
-        const linkData = {
-          account: account.id,
-          refresh_url: 'https://example.com/stripe-refresh',
-          return_url: 'https://example.com/stripe-return',
-          type: 'account_onboarding'
-        };
-
-        const accountLink = await stripeAPICall('account_links', 'POST', linkData);
-        results.steps.push(`✅ Onboarding link creation: SUCCESS`);
-        results.steps.push(`🔗 URL: ${accountLink.url}`);
-        console.log('✅ Onboarding link created successfully:', accountLink.url);
-
-        // Clean up test account
-        results.steps.push('🔵 Cleaning up test account...');
-        // Note: We can't delete accounts via API, but we can note it's a test
-        
-        results.steps.push('🎉 ALL TESTS PASSED! Stripe Connect is working correctly.');
-        
-      } catch (linkError) {
-        results.steps.push(`❌ Onboarding link creation: FAILED - ${linkError.message}`);
-        results.issues.push('Cannot create onboarding links');
-        results.recommendations.push('Check account_links API permissions');
-        console.error('❌ Onboarding link creation failed:', linkError.message);
-      }
-
-    } catch (accountError) {
-      results.steps.push(`❌ Connect account creation: FAILED - ${accountError.message}`);
-      results.issues.push('Cannot create Connect accounts');
-      results.recommendations.push('Check Connect API permissions in Stripe dashboard');
-      results.recommendations.push('Ensure Connect is enabled for your Stripe account');
-      console.error('❌ Connect account creation failed:', accountError.message);
+    if (typeof amount !== 'number' || amount <= 0) {
+      throw new Error('Invalid amount: must be a positive number');
     }
 
-  } catch (error) {
-    results.steps.push(`❌ Diagnostic failed: ${error.message}`);
-    results.issues.push('Unexpected error during diagnosis');
-    console.error('❌ Diagnostic error:', error);
-  }
-
-  // Summary
-  console.log('\n🔍 DIAGNOSTIC SUMMARY:');
-  results.steps.forEach(step => console.log(step));
-  
-  if (results.issues.length > 0) {
-    console.log('\n⚠️ ISSUES FOUND:');
-    results.issues.forEach(issue => console.log(`  • ${issue}`));
+    console.log('Starting transfer to driver:', { driverId, amount, orderId });
     
-    console.log('\n💡 RECOMMENDATIONS:');
-    results.recommendations.forEach(rec => console.log(`  • ${rec}`));
-  }
-
-  return results;
-};
-
-/**
- * Check Stripe platform account balance and funds
- */
-export const checkStripeBalance = async () => {
-  try {
-    console.log('💳 Checking Stripe platform account balance...');
+    // Get driver data
+    const driverRef = doc(db, 'drivers', driverId);
+    const driverDoc = await getDoc(driverRef);
     
-    const balance = await stripeAPICall('balance', 'GET');
-    
-    console.log('💰 STRIPE PLATFORM ACCOUNT BALANCE:');
-    console.log('==========================================');
-    
-    // Available balance (ready to use)
-    console.log('📊 AVAILABLE BALANCE:');
-    balance.available.forEach(balanceItem => {
-      const amount = balanceItem.amount / 100;
-      console.log(`   ${balanceItem.currency.toUpperCase()}: $${amount.toFixed(2)}`);
-    });
-    
-    // Pending balance (processing)
-    console.log('⏳ PENDING BALANCE:');
-    balance.pending.forEach(balanceItem => {
-      const amount = balanceItem.amount / 100;
-      console.log(`   ${balanceItem.currency.toUpperCase()}: $${amount.toFixed(2)}`);
-    });
-    
-    // Calculate total USD available
-    const usdAvailable = balance.available.find(b => b.currency === 'usd');
-    const availableUSD = usdAvailable ? usdAvailable.amount / 100 : 0;
-    
-    console.log('==========================================');
-    console.log(`💵 TOTAL USD AVAILABLE FOR TRANSFERS: $${availableUSD.toFixed(2)}`);
-    console.log('==========================================');
-    
-    // Provide guidance based on balance
-    if (availableUSD < 10) {
-      console.log('⚠️  LOW BALANCE WARNING:');
-      console.log('   Your Stripe account has very little available balance.');
-      console.log('   You need funds in your platform account to make transfers.');
-      console.log('');
-      console.log('💡 TO ADD TEST FUNDS:');
-      console.log('   1. Use the test card: 4000000000000077');
-      console.log('   2. Create a few test charges to build up balance');
-      console.log('   3. Or add funds directly in Stripe Dashboard → Balance');
-    } else {
-      console.log(`✅ SUFFICIENT BALANCE: You have $${availableUSD.toFixed(2)} available for transfers`);
+    if (!driverDoc.exists()) {
+      throw new Error('Driver not found');
     }
     
-    return {
-      available: balance.available,
-      pending: balance.pending,
-      availableUSD: availableUSD,
-      sufficientFunds: availableUSD >= 10
-    };
+    driverData = driverDoc.data();
     
-  } catch (error) {
-    console.error('❌ Failed to check Stripe balance:', error.message);
-    throw new Error(`Failed to check account balance: ${error.message}`);
-  }
-};
+    // Validate driver data
+    if (!driverData.stripeConnectAccountId) {
+      throw new Error('Driver has no Stripe Connect account');
+    }
 
-/**
- * Create a test charge to add funds to your Stripe account balance
- */
-export const addTestFunds = async (amount = 50) => {
-  try {
-    console.log(`💳 Adding $${amount} test funds to Stripe account...`);
+    // Verify the Stripe account exists and is enabled
+    const accountStatus = await getConnectAccountStatus(driverId);
+    console.log('Stripe account status:', accountStatus);
     
-    // Create a test charge using the special test card that adds to balance
-    const charge = await stripeAPICall('charges', 'POST', {
-      amount: Math.round(amount * 100), // Convert to cents
+    if (!accountStatus.isConnected || accountStatus.status !== 'enabled') {
+      throw new Error('Driver\'s Stripe account is not properly set up');
+    }
+
+    // Convert amount to cents for Stripe
+    const amountInCents = Math.round(amount * 100);
+    
+    // Create transfer from platform to connected account
+    const transfer = await stripeAPICall('transfers', 'POST', {
+      amount: amountInCents,
       currency: 'usd',
-      source: 'tok_bypassPending', // Special token that bypasses pending and adds immediately
-      description: `Test funds for UShip transfers - $${amount}`,
+      destination: driverData.stripeConnectAccountId,
+      description: `Payment for order ${orderId}`,
       metadata: {
-        purpose: 'test_funds',
-        app: 'uship'
+        orderId: orderId,
+        driverId: driverId
       }
+      // Note: We don't include stripe_account here because we want to use the platform's key
+    });
+
+    console.log('Transfer successful:', {
+      transferId: transfer.id,
+      amount: amountInCents,
+      destination: driverData.stripeConnectAccountId,
+      orderId
     });
     
-    console.log(`✅ Test charge created: ${charge.id}`);
-    console.log(`💰 Added $${amount} to your Stripe account balance`);
-    
-    // Check new balance
-    const newBalance = await checkStripeBalance();
-    
-    return {
-      chargeId: charge.id,
-      amount: amount,
-      newBalance: newBalance.availableUSD
-    };
-    
+    return transfer;
   } catch (error) {
-    console.error('❌ Failed to add test funds:', error.message);
-    
-    // Try alternative method with payment intent
-    try {
-      console.log('💳 Trying alternative method to add test funds...');
-      
-      const paymentIntent = await stripeAPICall('payment_intents', 'POST', {
-        amount: Math.round(amount * 100),
-        currency: 'usd',
-        payment_method_data: {
-          type: 'card',
-          card: {
-            token: 'tok_visa' // Alternative test token
-          }
-        },
-        confirm: true,
-        description: `Test funds for UShip - $${amount}`,
-        metadata: {
-          purpose: 'test_funds',
-          app: 'uship'
-        }
-      });
-      
-      console.log(`✅ Payment intent created: ${paymentIntent.id}`);
-      console.log(`💰 Added $${amount} to your account (via payment intent)`);
-      
-      return {
-        paymentIntentId: paymentIntent.id,
-        amount: amount
-      };
-      
-    } catch (altError) {
-      console.error('❌ Alternative method also failed:', altError.message);
-      throw new Error(`Failed to add test funds: ${error.message}. You may need to add funds manually in your Stripe Dashboard.`);
-    }
+    // Enhanced error logging
+    console.error('Error transferring funds to driver:', {
+      error: error.message,
+      stack: error.stack,
+      driverId,
+      amount,
+      orderId,
+      driverData: driverData ? {
+        stripeConnectAccountId: driverData.stripeConnectAccountId,
+        stripeAccountStatus: driverData.stripeAccountStatus,
+        email: driverData.email
+      } : null
+    });
+    throw error;
   }
 }; 

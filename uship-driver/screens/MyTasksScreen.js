@@ -15,6 +15,7 @@ import MyTaskOrderCard from '../components/MyTaskOrderCard';
 import { getDriverActiveOrders, updateOrderStatus } from '../services/orderService';
 import { startLiveLocationSharing, stopLiveLocationSharing, pauseLiveLocationSharing, resumeLiveLocationSharing } from '../services/locationService';
 import { sendCompleteMessage, createOrFindConversation } from '../services/messagingService';
+import { transferFundsToDriver } from '../services/paymentService';
 
 export default function MyTasksScreen() {
   const navigation = useNavigation();
@@ -147,6 +148,95 @@ export default function MyTasksScreen() {
     }
   };
 
+  const handleOrderStatusUpdate = async (orderId, newStatus) => {
+    try {
+      console.log('🔄 Starting order status update:', {
+        orderId,
+        newStatus,
+        currentUser: currentUser?.id,
+        acceptedOrdersCount: acceptedOrders?.length
+      });
+
+      // Find the order first and log its details
+      const order = acceptedOrders.find(o => o.id === orderId);
+      console.log('📦 Found order:', {
+        orderId,
+        orderExists: !!order,
+        orderDetails: order ? {
+          id: order.id,
+          status: order.status,
+          price: order.price,
+          bidPrice: order.bidPrice,
+          driverId: order.driverId
+        } : null
+      });
+
+      if (!order) {
+        throw new Error('Order not found in accepted orders');
+      }
+
+      // Update order status
+      console.log('📝 Calling updateOrderStatus...');
+      await updateOrderStatus(orderId, newStatus, currentUser.id);
+      console.log('✅ Order status updated successfully');
+      
+      // If order is marked as delivered, transfer funds to driver
+      if (newStatus === 'delivered') {
+        console.log('💰 Processing delivery payment...');
+        
+        // Get the correct price (bidPrice or price)
+        const transferAmount = order.bidPrice || order.price;
+        
+        if (!transferAmount) {
+          console.error('❌ No valid price found for transfer:', {
+            orderId,
+            bidPrice: order.bidPrice,
+            price: order.price
+          });
+          throw new Error('No valid price found for transfer');
+        }
+
+        try {
+          console.log('💸 Initiating transfer:', {
+            driverId: currentUser.id,
+            amount: transferAmount,
+            orderId: order.id
+          });
+          
+          await transferFundsToDriver(currentUser.id, transferAmount, orderId);
+          console.log('✅ Funds transferred successfully for order:', orderId);
+        } catch (transferError) {
+          console.error('❌ Error transferring funds:', {
+            error: transferError.message,
+            stack: transferError.stack,
+            orderId,
+            driverId: currentUser.id,
+            amount: transferAmount
+          });
+          Alert.alert(
+            'Payment Error',
+            'The order was marked as delivered, but there was an error processing the payment. Please contact support.'
+          );
+        }
+      }
+      
+      // Reload orders to reflect the new status
+      console.log('🔄 Reloading orders...');
+      await loadAcceptedOrders();
+      console.log('✅ Orders reloaded successfully');
+    } catch (error) {
+      console.error('❌ Error updating order status:', {
+        error: error.message,
+        stack: error.stack,
+        orderId,
+        newStatus,
+        currentUser: currentUser?.id,
+        acceptedOrdersCount: acceptedOrders?.length
+      });
+      Alert.alert('Error', 'Failed to update order status');
+    }
+  };
+
   const onRefresh = () => {
     setRefreshing(true);
     loadAcceptedOrders();
@@ -157,7 +247,7 @@ export default function MyTasksScreen() {
       order={order}
       currentUser={currentUser}
       onChatPress={handleOpenChat}
-      onStatusUpdate={loadAcceptedOrders}
+      onStatusUpdate={handleOrderStatusUpdate}
       showDistance={true}
     />
   );

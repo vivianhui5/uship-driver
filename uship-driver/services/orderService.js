@@ -12,7 +12,6 @@ import {
   limit,
   serverTimestamp
 } from 'firebase/firestore';
-import { transferToDriver } from './paymentService';
 
 /**
  * Get all orders
@@ -21,17 +20,13 @@ import { transferToDriver } from './paymentService';
 export const getAllOrders = async () => {
   try {
     const ordersRef = collection(db, 'orders');
-    const querySnapshot = await getDocs(ordersRef);
-    const orders = [];
+    const q = query(ordersRef, where('status', '==', 'pending'));
+    const querySnapshot = await getDocs(q);
     
-    querySnapshot.forEach((doc) => {
-      orders.push({
-        id: doc.id,
-        ...doc.data(),
-      });
-    });
-    
-    return orders;
+    return querySnapshot.docs.map(doc => ({
+      id: doc.id,
+      ...doc.data()
+    }));
   } catch (error) {
     console.error('Error getting orders:', error);
     throw error;
@@ -203,43 +198,32 @@ export const updateOrdersPickupTime = async (orderIds, pickupTime, userId) => {
  */
 export const acceptOrder = async (orderId, driverId) => {
   try {
-    // Verify driver exists
-    const driverDoc = await getDoc(doc(db, 'drivers', driverId));
-    if (!driverDoc.exists()) {
-      throw new Error('Driver not found');
-    }
-
-    // Get order
     const orderRef = doc(db, 'orders', orderId);
     const orderDoc = await getDoc(orderRef);
     
     if (!orderDoc.exists()) {
       throw new Error('Order not found');
     }
-
+    
     const orderData = orderDoc.data();
+    
     if (orderData.status !== 'pending') {
       throw new Error('Order is no longer available');
     }
-
-    // Update order with driver info
+    
     await updateDoc(orderRef, {
+      driverId,
       status: 'accepted',
-      driverId: driverId,
-      driverName: driverDoc.data().username,
-      driverPhone: driverDoc.data().phoneNumber,
-      acceptedAt: serverTimestamp(),
-      updatedAt: serverTimestamp()
+      acceptedAt: serverTimestamp()
     });
-
-    // Update driver's availability
-    await updateDoc(doc(db, 'drivers', driverId), {
-      isAvailable: false,
-      currentOrderId: orderId,
-      updatedAt: serverTimestamp()
-    });
-
-    return true;
+    
+    return {
+      id: orderId,
+      ...orderData,
+      driverId,
+      status: 'accepted',
+      acceptedAt: new Date()
+    };
   } catch (error) {
     console.error('Error accepting order:', error);
     throw error;
@@ -472,15 +456,34 @@ export const getOrderPaymentStatus = async (orderId) => {
 
 export const updateOrderStatus = async (orderId, status, driverId) => {
   try {
+    console.log('🔄 Starting order status update:', {
+      orderId,
+      status,
+      driverId
+    });
+
     const orderRef = doc(db, 'orders', orderId);
+    console.log('📝 Fetching order document...');
     const orderDoc = await getDoc(orderRef);
     
     if (!orderDoc.exists()) {
+      console.error('❌ Order not found:', orderId);
       throw new Error('Order not found');
     }
 
     const orderData = orderDoc.data();
+    console.log('📦 Order data:', {
+      id: orderId,
+      status: orderData.status,
+      driverId: orderData.driverId,
+      requestedDriverId: driverId
+    });
+
     if (orderData.driverId !== driverId) {
+      console.error('❌ Unauthorized update attempt:', {
+        orderDriverId: orderData.driverId,
+        requestingDriverId: driverId
+      });
       throw new Error('Unauthorized to update this order');
     }
 
@@ -496,20 +499,30 @@ export const updateOrderStatus = async (orderId, status, driverId) => {
       updates.actualDeliveryTime = serverTimestamp();
     }
 
+    console.log('📝 Updating order with:', updates);
     await updateDoc(orderRef, updates);
+    console.log('✅ Order updated successfully');
 
     // If order is completed, update driver availability
     if (status === 'delivered' || status === 'cancelled') {
+      console.log('🔄 Updating driver availability...');
       await updateDoc(doc(db, 'drivers', driverId), {
         isAvailable: true,
         currentOrderId: null,
         updatedAt: serverTimestamp()
       });
+      console.log('✅ Driver availability updated');
     }
 
     return true;
   } catch (error) {
-    console.error('Error updating order status:', error);
+    console.error('❌ Error updating order status:', {
+      error: error.message,
+      stack: error.stack,
+      orderId,
+      status,
+      driverId
+    });
     throw error;
   }
 };
@@ -612,32 +625,21 @@ export const getDriverCompletedOrders = async (driverId) => {
   }
 };
 
+/**
+ * Get order details
+ */
 export const getOrderDetails = async (orderId) => {
   try {
-    const orderDoc = await getDoc(doc(db, 'orders', orderId));
+    const orderRef = doc(db, 'orders', orderId);
+    const orderDoc = await getDoc(orderRef);
     
     if (!orderDoc.exists()) {
       throw new Error('Order not found');
     }
-
-    const orderData = orderDoc.data();
-
-    // Get customer details
-    const customerDoc = await getDoc(doc(db, 'customers', orderData.customerId));
-    const customerData = customerDoc.exists() ? customerDoc.data() : null;
-
-    // Get driver details if assigned
-    let driverData = null;
-    if (orderData.driverId) {
-      const driverDoc = await getDoc(doc(db, 'drivers', orderData.driverId));
-      driverData = driverDoc.exists() ? driverDoc.data() : null;
-    }
-
+    
     return {
-      id: orderDoc.id,
-      ...orderData,
-      customer: customerData,
-      driver: driverData
+      id: orderId,
+      ...orderDoc.data()
     };
   } catch (error) {
     console.error('Error getting order details:', error);
