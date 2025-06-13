@@ -15,10 +15,12 @@
     "ios": {
       "supportsTablet": true,
       "infoPlist": {
-        "NSLocationWhenInUseUsageDescription": "UShip needs location access to provide live delivery tracking to customers.",
-        "NSLocationAlwaysAndWhenInUseUsageDescription": "UShip needs location access to provide live delivery tracking to customers even when the app is in the background.",
-        "NSLocationAlwaysUsageDescription": "UShip needs location access to provide live delivery tracking to customers even when the app is in the background.",
-        "UIBackgroundModes": ["location"]
+        "NSLocationWhenInUseUsageDescription": "Allow UShip to use your location to track deliveries.",
+        "NSLocationAlwaysUsageDescription": "Allow UShip to use your location to track deliveries.",
+        "UIBackgroundModes": [
+          "location",
+          "fetch"
+        ]
       }
     },
     "android": {
@@ -28,9 +30,8 @@
       },
       "edgeToEdgeEnabled": true,
       "permissions": [
-        "ACCESS_FINE_LOCATION",
         "ACCESS_COARSE_LOCATION",
-        "ACCESS_BACKGROUND_LOCATION"
+        "ACCESS_FINE_LOCATION"
       ]
     },
     "web": {
@@ -40,13 +41,10 @@
       [
         "expo-location",
         {
-          "locationAlwaysAndWhenInUsePermission": "Allow UShip to use your location to provide live delivery tracking to customers.",
-          "locationAlwaysPermission": "Allow UShip to use your location to provide live delivery tracking to customers.",
-          "locationWhenInUsePermission": "Allow UShip to use your location to provide live delivery tracking to customers.",
-          "isIosBackgroundLocationEnabled": true,
-          "isAndroidBackgroundLocationEnabled": true
+          "locationAlwaysAndWhenInUsePermission": "Allow UShip to use your location to track deliveries."
         }
-      ]
+      ],
+      "expo-maps"
     ]
   }
 }

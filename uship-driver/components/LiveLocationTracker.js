@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, Alert, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, Alert, TouchableOpacity, Platform, Dimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
 import { subscribeToDriverLocation, getEstimatedArrivalTime, calculateDistance } from '../services/locationService';
 import { onSnapshot } from 'firebase/firestore';
 
@@ -13,15 +14,11 @@ export default function LiveLocationTracker({ orderId, destinationCoords, onClos
 
   useEffect(() => {
     if (!orderId) {
-      // If no orderId, show dummy data immediately
-      setDummyData();
+      // If no orderId, wait for actual driver location before showing anything
       return;
     }
 
     console.log('Starting location tracking for order:', orderId);
-    
-    // Set dummy data immediately as fallback
-    setDummyData();
     
     // Subscribe to driver location updates
     const unsubscribe = subscribeToDriverLocation(orderId, (location, paused = false) => {
@@ -53,28 +50,30 @@ export default function LiveLocationTracker({ orderId, destinationCoords, onClos
   }, [orderId, destinationCoords]);
 
   const setDummyData = () => {
-    const dummyDriverLocation = {
-      latitude: 40.712776, // New York coordinates as dummy driver location
-      longitude: -74.005974,
-      timestamp: new Date(),
-      accuracy: 12,
-      speed: 25, // 25 m/s = ~90 km/h
-      heading: 45
-    };
+    // Only set dummy data if we don't have real location data
+    if (!driverLocation) {
+      const dummyDriverLocation = {
+        latitude: 37.7749, // Default to San Francisco
+        longitude: -122.4194,
+        timestamp: new Date(),
+        accuracy: 12,
+        speed: 25,
+        heading: 45
+      };
+      
+      setDriverLocation(dummyDriverLocation);
+      setLastUpdate(new Date());
+      setIsActive(true);
+    }
     
-    setDriverLocation(dummyDriverLocation);
-    setLastUpdate(new Date());
-    setIsActive(true);
-    
-    // Always calculate ETA from driver location (dummy or real) to real destination coordinates
+    // Calculate ETA if we have destination coordinates
     if (destinationCoords && (destinationCoords.latitude || destinationCoords.lat) && (destinationCoords.longitude || destinationCoords.lon)) {
-      // Normalize coordinate format for the calculation
       const normalizedDestination = {
         latitude: destinationCoords.latitude || destinationCoords.lat,
         longitude: destinationCoords.longitude || destinationCoords.lon
       };
       
-      const etaInfo = getEstimatedArrivalTime(dummyDriverLocation, normalizedDestination);
+      const etaInfo = getEstimatedArrivalTime(driverLocation, normalizedDestination);
       setEta(etaInfo);
     } else {
       setEta(null);
@@ -174,6 +173,56 @@ export default function LiveLocationTracker({ orderId, destinationCoords, onClos
 
       {driverLocation && (
         <View style={styles.locationInfo}>
+          <View style={styles.mapContainer}>
+            <MapView
+              provider={PROVIDER_GOOGLE}
+              style={styles.map}
+              initialRegion={{
+                latitude: driverLocation.latitude,
+                longitude: driverLocation.longitude,
+                latitudeDelta: 0.005,
+                longitudeDelta: 0.005,
+              }}
+              showsUserLocation={false}
+              showsMyLocationButton={false}
+              showsCompass={true}
+              rotateEnabled={true}
+              scrollEnabled={true}
+              zoomEnabled={true}
+              followsUserLocation={true}
+              showsScale={true}
+            >
+              <Marker
+                coordinate={{
+                  latitude: driverLocation.latitude,
+                  longitude: driverLocation.longitude,
+                }}
+                title="Driver Location"
+                description={`Last updated: ${formatLastUpdate()}`}
+                anchor={{ x: 0.5, y: 0.5 }}
+              >
+                <View style={styles.markerContainer}>
+                  <Ionicons name="location" size={24} color="#007AFF" />
+                </View>
+              </Marker>
+              
+              {destinationCoords && (
+                <Marker
+                  coordinate={{
+                    latitude: destinationCoords.latitude || destinationCoords.lat,
+                    longitude: destinationCoords.longitude || destinationCoords.lon,
+                  }}
+                  title="Destination"
+                  anchor={{ x: 0.5, y: 1.0 }}
+                >
+                  <View style={styles.destinationMarkerContainer}>
+                    <Ionicons name="flag" size={24} color="#FF9500" />
+                  </View>
+                </Marker>
+              )}
+            </MapView>
+          </View>
+
           <View style={styles.coordinatesContainer}>
             <Text style={styles.coordinatesLabel}>Driver Location:</Text>
             <View style={styles.coordinatesGrid}>
@@ -213,7 +262,7 @@ export default function LiveLocationTracker({ orderId, destinationCoords, onClos
 
           <TouchableOpacity style={styles.mapsButton} onPress={openInMaps}>
             <Ionicons name="map-outline" size={20} color="#007AFF" />
-            <Text style={styles.mapsButtonText}>View on Map</Text>
+            <Text style={styles.mapsButtonText}>Open in Maps App</Text>
           </TouchableOpacity>
         </View>
       )}
@@ -238,29 +287,25 @@ export default function LiveLocationTracker({ orderId, destinationCoords, onClos
 const styles = StyleSheet.create({
   container: {
     backgroundColor: '#fff',
-    borderRadius: 12,
+    borderRadius: 8,
     padding: 16,
-    margin: 16,
+    marginVertical: 8,
     shadowColor: '#000',
-    shadowOffset: {
-      width: 0,
-      height: 2,
-    },
+    shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.1,
-    shadowRadius: 3.84,
-    elevation: 5,
+    shadowRadius: 4,
+    elevation: 3,
   },
   header: {
     flexDirection: 'row',
+    justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 16,
+    marginBottom: 12,
   },
   title: {
-    fontSize: 18,
-    fontWeight: 'bold',
+    fontSize: 16,
+    fontWeight: '600',
     color: '#333',
-    flex: 1,
-    marginLeft: 8,
   },
   closeButton: {
     padding: 4,
@@ -296,10 +341,30 @@ const styles = StyleSheet.create({
     color: '#666',
   },
   locationInfo: {
-    backgroundColor: '#f8f9fa',
-    padding: 12,
+    marginTop: 12,
+  },
+  mapContainer: {
+    height: 200,
     borderRadius: 8,
+    overflow: 'hidden',
     marginBottom: 12,
+  },
+  map: {
+    ...StyleSheet.absoluteFillObject,
+  },
+  markerContainer: {
+    backgroundColor: 'white',
+    padding: 4,
+    borderRadius: 20,
+    borderWidth: 2,
+    borderColor: '#007AFF',
+  },
+  destinationMarkerContainer: {
+    backgroundColor: 'white',
+    padding: 4,
+    borderRadius: 20,
+    borderWidth: 2,
+    borderColor: '#FF9500',
   },
   coordinatesContainer: {
     marginBottom: 8,
@@ -354,14 +419,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: '#007AFF',
-    padding: 8,
-    borderRadius: 6,
+    padding: 12,
+    borderRadius: 8,
+    marginTop: 12,
   },
   mapsButtonText: {
-    fontSize: 14,
-    fontWeight: 'bold',
     color: '#fff',
-    marginLeft: 4,
+    fontSize: 14,
+    fontWeight: '600',
+    marginLeft: 8,
   },
   etaContainer: {
     flexDirection: 'row',
@@ -439,5 +505,35 @@ const styles = StyleSheet.create({
   pausedText: {
     color: '#FF9500',
     fontStyle: 'italic',
+  },
+  infoRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  infoLabel: {
+    fontSize: 14,
+    color: '#666',
+  },
+  infoValue: {
+    fontSize: 14,
+    fontWeight: '500',
+    color: '#333',
+  },
+  viewMapButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#007AFF',
+    padding: 12,
+    borderRadius: 8,
+    marginTop: 12,
+  },
+  viewMapButtonText: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: '600',
+    marginLeft: 8,
   },
 }); 
