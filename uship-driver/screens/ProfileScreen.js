@@ -10,12 +10,13 @@ import {
   TextInput,
   KeyboardAvoidingView,
   Platform,
-  ActivityIndicator
+  ActivityIndicator,
+  Linking
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import StripeConnectSetup from '../components/StripeConnectSetup';
-import { getConnectAccountBalance } from '../services/paymentService';
+import { getConnectAccountBalance, createPayoutToBank, updateExternalPayoutAccount } from '../services/paymentService';
 
 export default function ProfileScreen({ currentUser, onLogout, updateUser, navigation }) {
   // Edit profile modal states
@@ -33,6 +34,8 @@ export default function ProfileScreen({ currentUser, onLogout, updateUser, navig
 
   const [balance, setBalance] = useState(null);
   const [loadingBalance, setLoadingBalance] = useState(false);
+  const [processingPayout, setProcessingPayout] = useState(false);
+  const [updatingBankAccount, setUpdatingBankAccount] = useState(false);
 
   useEffect(() => {
     if (currentUser?.id) {
@@ -115,6 +118,95 @@ export default function ProfileScreen({ currentUser, onLogout, updateUser, navig
     });
   };
 
+  const handleCashOut = async () => {
+    console.log('💵 Starting cash out process:', {
+      driverId: currentUser.id,
+      availableBalance: balance?.available,
+      timestamp: new Date().toISOString()
+    });
+
+    if (!balance || balance.available <= 0) {
+      console.error('❌ No available balance:', {
+        balance,
+        driverId: currentUser.id
+      });
+      Alert.alert('Error', 'No available balance to cash out');
+      return;
+    }
+
+    Alert.alert(
+      'Confirm Cash Out',
+      `Are you sure you want to cash out $${balance.available.toFixed(2)} to your linked bank account?`,
+      [
+        {
+          text: 'Cancel',
+          style: 'cancel',
+          onPress: () => {
+            console.log('❌ Cash out cancelled by user');
+          }
+        },
+        {
+          text: 'Cash Out',
+          onPress: async () => {
+            try {
+              console.log('✅ User confirmed cash out');
+              setProcessingPayout(true);
+              
+              console.log('🔄 Initiating payout...', {
+                amount: balance.available,
+                driverId: currentUser.id
+              });
+              
+              await createPayoutToBank(currentUser.id, balance.available);
+              
+              console.log('✅ Payout initiated successfully');
+              Alert.alert('Success', 'Your payout has been initiated. It may take 2-3 business days to appear in your bank account.');
+              
+              console.log('🔄 Refreshing balance...');
+              await loadBalance();
+              console.log('✅ Balance refreshed');
+            } catch (error) {
+              console.error('❌ Error processing payout:', {
+                error: error.message,
+                stack: error.stack,
+                driverId: currentUser.id,
+                amount: balance.available,
+                timestamp: new Date().toISOString()
+              });
+              Alert.alert('Error', error.message || 'Failed to process payout. Please try again.');
+            } finally {
+              setProcessingPayout(false);
+              console.log('🏁 Cash out process completed');
+            }
+          }
+        }
+      ]
+    );
+  };
+
+  const handleUpdateBankAccount = async () => {
+    try {
+      console.log('🔄 Starting bank account update process');
+      setUpdatingBankAccount(true);
+      
+      const { url } = await updateExternalPayoutAccount(currentUser.id);
+      
+      // Open the Stripe Connect onboarding URL in the device's browser
+      await Linking.openURL(url);
+      
+      console.log('✅ Bank account update URL opened');
+    } catch (error) {
+      console.error('❌ Error updating bank account:', {
+        error: error.message,
+        stack: error.stack,
+        driverId: currentUser.id
+      });
+      Alert.alert('Error', error.message || 'Failed to update bank account. Please try again.');
+    } finally {
+      setUpdatingBankAccount(false);
+    }
+  };
+
   return (
     <View style={styles.container}>
       <View style={styles.header}>
@@ -185,6 +277,30 @@ export default function ProfileScreen({ currentUser, onLogout, updateUser, navig
                 <Text style={styles.balanceAmount}>
                   ${balance.pending.toFixed(2)} {balance.currency.toUpperCase()}
                 </Text>
+              </View>
+              <View style={styles.bankAccountActions}>
+                <TouchableOpacity
+                  style={[styles.updateBankButton, updatingBankAccount && styles.updateBankButtonDisabled]}
+                  onPress={handleUpdateBankAccount}
+                  disabled={updatingBankAccount}
+                >
+                  <Ionicons name="card-outline" size={20} color="#fff" />
+                  <Text style={styles.updateBankButtonText}>
+                    {updatingBankAccount ? 'Updating...' : 'Update Bank Account'}
+                  </Text>
+                </TouchableOpacity>
+                {balance.available > 0 && (
+                  <TouchableOpacity
+                    style={[styles.cashOutButton, processingPayout && styles.cashOutButtonDisabled]}
+                    onPress={handleCashOut}
+                    disabled={processingPayout}
+                  >
+                    <Ionicons name="cash-outline" size={20} color="#fff" />
+                    <Text style={styles.cashOutButtonText}>
+                      {processingPayout ? 'Processing...' : 'Cash Out'}
+                    </Text>
+                  </TouchableOpacity>
+                )}
               </View>
             </View>
           ) : (
@@ -477,5 +593,44 @@ const styles = StyleSheet.create({
     color: '#666',
     textAlign: 'center',
     marginBottom: 16,
+  },
+  cashOutButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#28a745',
+    padding: 12,
+    borderRadius: 8,
+    marginTop: 12,
+  },
+  cashOutButtonDisabled: {
+    opacity: 0.7,
+  },
+  cashOutButtonText: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '600',
+    marginLeft: 8,
+  },
+  bankAccountActions: {
+    marginTop: 12,
+    gap: 8,
+  },
+  updateBankButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#6c757d',
+    padding: 12,
+    borderRadius: 8,
+  },
+  updateBankButtonDisabled: {
+    opacity: 0.7,
+  },
+  updateBankButtonText: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '600',
+    marginLeft: 8,
   },
 }); 

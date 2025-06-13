@@ -6,14 +6,14 @@ const STRIPE_PUBLISHABLE_KEY = 'pk_test_51RYzKlQSsXeshODw7k95HZ9anpc9YpldTnbhjnd
 const STRIPE_SECRET_KEY = 'REDACTED';
 
 // Helper function to make Stripe API calls
-const stripeAPICall = async (endpoint, method = 'POST', data = {}) => {
+const stripeAPICall = async (endpoint, method = 'POST', data = {}, stripe_account = null) => {
   const url = `https://api.stripe.com/v1/${endpoint}`;
   
   // Extract stripe_account from data if it exists
-  const { stripe_account, ...requestData } = data;
+  const { stripe_account: dataStripe_account, ...requestData } = data;
   
   // Validate stripe_account if it's required
-  if (endpoint.startsWith('accounts/') && !stripe_account) {
+  if (endpoint.startsWith('accounts/') && !stripe_account && !dataStripe_account) {
     throw new Error('Stripe account ID is required for account operations');
   }
 
@@ -26,8 +26,8 @@ const stripeAPICall = async (endpoint, method = 'POST', data = {}) => {
   };
 
   // Only add Stripe-Account header if we have a valid account ID
-  if (stripe_account) {
-    options.headers['Stripe-Account'] = stripe_account;
+  if (stripe_account || dataStripe_account) {
+    options.headers['Stripe-Account'] = stripe_account || dataStripe_account;
   }
 
   if (method === 'POST' && Object.keys(requestData).length > 0) {
@@ -377,6 +377,171 @@ export const transferFundsToDriver = async (driverId, amount, orderId) => {
         stripeAccountStatus: driverData.stripeAccountStatus,
         email: driverData.email
       } : null
+    });
+    throw error;
+  }
+};
+
+/**
+ * Create a payout from the connected account to their linked bank account
+ */
+export const createPayoutToBank = async (driverId, amount) => {
+  let driverData = null;
+  try {
+    console.log('🏦 Starting payout process:', {
+      driverId,
+      amount,
+      timestamp: new Date().toISOString()
+    });
+
+    // Input validation
+    if (!driverId || !amount) {
+      console.error('❌ Missing required parameters:', { driverId, amount });
+      throw new Error('Missing required parameters: driverId or amount');
+    }
+
+    if (typeof amount !== 'number' || amount <= 0) {
+      console.error('❌ Invalid amount:', { amount, type: typeof amount });
+      throw new Error('Invalid amount: must be a positive number');
+    }
+
+    // Get driver data
+    console.log('👤 Fetching driver data...');
+    const driverRef = doc(db, 'drivers', driverId);
+    const driverDoc = await getDoc(driverRef);
+    
+    if (!driverDoc.exists()) {
+      console.error('❌ Driver not found:', { driverId });
+      throw new Error('Driver not found');
+    }
+    
+    driverData = driverDoc.data();
+    console.log('✅ Driver data retrieved:', {
+      driverId,
+      stripeConnectAccountId: driverData.stripeConnectAccountId,
+      stripeAccountStatus: driverData.stripeAccountStatus,
+      email: driverData.email
+    });
+    
+    // Validate driver data
+    if (!driverData.stripeConnectAccountId) {
+      console.error('❌ No Stripe Connect account:', { driverId });
+      throw new Error('Driver has no Stripe Connect account');
+    }
+
+    // Verify the Stripe account exists and is enabled
+    console.log('🔍 Verifying Stripe account status...');
+    const accountStatus = await getConnectAccountStatus(driverId);
+    console.log('📊 Stripe account status:', accountStatus);
+    
+    if (!accountStatus.isConnected || accountStatus.status !== 'enabled') {
+      console.error('❌ Stripe account not properly set up:', {
+        isConnected: accountStatus.isConnected,
+        status: accountStatus.status,
+        driverId
+      });
+      throw new Error('Driver\'s Stripe account is not properly set up');
+    }
+
+    // Convert amount to cents for Stripe
+    const amountInCents = Math.round(amount * 100);
+    console.log('💰 Converting amount to cents:', {
+      originalAmount: amount,
+      amountInCents,
+      currency: 'usd'
+    });
+    
+    // Create payout from connected account to their bank
+    console.log('💸 Initiating Stripe payout...', {
+      amount: amountInCents,
+      currency: 'usd',
+      stripeAccountId: driverData.stripeConnectAccountId
+    });
+
+    const payout = await stripeAPICall('payouts', 'POST', {
+      amount: amountInCents,
+      currency: 'usd',
+      metadata: {
+        driverId: driverId,
+        type: 'bank_payout'
+      }
+    }, driverData.stripeConnectAccountId);
+
+    console.log('✅ Payout successful:', {
+      payoutId: payout.id,
+      amount: amountInCents,
+      status: payout.status,
+      arrivalDate: payout.arrival_date,
+      driverId,
+      stripeAccountId: driverData.stripeConnectAccountId
+    });
+    
+    return payout;
+  } catch (error) {
+    // Enhanced error logging
+    console.error('❌ Error creating payout to bank:', {
+      error: error.message,
+      stack: error.stack,
+      driverId,
+      amount,
+      driverData: driverData ? {
+        stripeConnectAccountId: driverData.stripeConnectAccountId,
+        stripeAccountStatus: driverData.stripeAccountStatus,
+        email: driverData.email
+      } : null,
+      timestamp: new Date().toISOString()
+    });
+    throw error;
+  }
+};
+
+/**
+ * Update the external payout account for a driver
+ */
+export const updateExternalPayoutAccount = async (driverId) => {
+  try {
+    console.log('🏦 Starting external account update process:', {
+      driverId,
+      timestamp: new Date().toISOString()
+    });
+
+    // Get driver data
+    const driverRef = doc(db, 'drivers', driverId);
+    const driverDoc = await getDoc(driverRef);
+    
+    if (!driverDoc.exists()) {
+      throw new Error('Driver not found');
+    }
+    
+    const driverData = driverDoc.data();
+    
+    if (!driverData.stripeConnectAccountId) {
+      throw new Error('No Stripe Connect account found');
+    }
+
+    // Create account link for updating external account
+    const accountLink = await stripeAPICall('account_links', 'POST', {
+      account: driverData.stripeConnectAccountId,
+      refresh_url: 'https://uship.com/reauth',
+      return_url: 'https://uship.com/return',
+      type: 'account_onboarding',
+      collect: 'currently_due'
+    });
+
+    console.log('✅ Account link created:', {
+      url: accountLink.url,
+      expires_at: accountLink.expires_at
+    });
+
+    return {
+      url: accountLink.url,
+      expires_at: accountLink.expires_at
+    };
+  } catch (error) {
+    console.error('❌ Error updating external account:', {
+      error: error.message,
+      stack: error.stack,
+      driverId
     });
     throw error;
   }
