@@ -25,36 +25,62 @@ const NegotiationModal = ({
   const [pickupAddress, setPickupAddress] = useState('');
   const [destinationAddress, setDestinationAddress] = useState('');
   const [proposedPrice, setProposedPrice] = useState('');
+  const [pickupCoords, setPickupCoords] = useState(null);
+  const [destinationCoords, setDestinationCoords] = useState(null);
 
   useEffect(() => {
     if (order && visible) {
+      console.log('🔍 Initializing NegotiationModal with order:', order);
       // Pre-populate with order data
       setPickupAddress(order.pickupAddress || '');
       setDestinationAddress(order.destinationAddress || '');
       setProposedPrice(order.bidPrice?.toString() || '');
+      setPickupCoords(order.pickupCoords || null);
+      setDestinationCoords(order.destinationCoords || null);
       setNegotiationType('accept');
     }
   }, [order, visible]);
 
   const handleSubmit = async () => {
+    console.log('📝 Starting handleSubmit...');
+    console.log('Current state:', {
+      negotiationType,
+      pickupAddress,
+      destinationAddress,
+      proposedPrice,
+      pickupCoords,
+      destinationCoords
+    });
+
     if (negotiationType === 'counter') {
+      console.log('🔄 Processing counter offer...');
       // Validate required fields for counter-offer
-      if (!pickupAddress.trim()) {
-        Alert.alert('Error', 'Please enter a pickup address');
+      if (!pickupAddress) {
+        console.log('❌ Missing pickup address');
+        Alert.alert('Error', 'Please select a pickup address from the suggestions');
         return;
       }
-      if (!destinationAddress.trim()) {
-        Alert.alert('Error', 'Please enter a destination address');
+      if (!destinationAddress) {
+        console.log('❌ Missing destination address');
+        Alert.alert('Error', 'Please select a destination address from the suggestions');
         return;
       }
       if (!proposedPrice.trim()) {
+        console.log('❌ Missing proposed price');
         Alert.alert('Error', 'Please enter a proposed price');
         return;
       }
       
       const price = parseFloat(proposedPrice);
       if (isNaN(price) || price <= 0) {
+        console.log('❌ Invalid price:', proposedPrice);
         Alert.alert('Error', 'Please enter a valid price');
+        return;
+      }
+
+      if (!pickupCoords?.lat || !pickupCoords?.lon || !destinationCoords?.lat || !destinationCoords?.lon) {
+        console.log('❌ Missing coordinates:', { pickupCoords, destinationCoords });
+        Alert.alert('Error', 'Please select valid addresses from the suggestions');
         return;
       }
     }
@@ -62,8 +88,10 @@ const NegotiationModal = ({
     const negotiationData = {
       orderId: order.id,
       type: negotiationType,
-      pickupAddress: pickupAddress.trim(),
-      destinationAddress: destinationAddress.trim(),
+      pickupAddress: pickupAddress,
+      destinationAddress: destinationAddress,
+      pickupCoords: pickupCoords,
+      destinationCoords: destinationCoords,
       proposedPrice: negotiationType === 'counter' ? parseFloat(proposedPrice) : order.bidPrice,
       driverInfo: {
         driverId: currentUser.id,
@@ -72,20 +100,53 @@ const NegotiationModal = ({
       }
     };
 
-    await onSubmit(negotiationData);
-    onClose();
+    console.log('📦 Prepared negotiation data:', negotiationData);
+
+    try {
+      console.log('🚀 Submitting negotiation...');
+      await onSubmit(negotiationData);
+      console.log('✅ Negotiation submitted successfully');
+      onClose();
+    } catch (error) {
+      console.error('❌ Error submitting negotiation:', error);
+      Alert.alert('Error', 'Failed to submit negotiation. Please try again.');
+    }
   };
 
   const resetForm = () => {
+    console.log('🔄 Resetting form...');
     setNegotiationType('accept');
     setPickupAddress('');
     setDestinationAddress('');
     setProposedPrice('');
+    setPickupCoords(null);
+    setDestinationCoords(null);
   };
 
   const handleClose = () => {
+    console.log('🔒 Closing modal...');
     resetForm();
     onClose();
+  };
+
+  const handleAddressSelect = (address, type) => {
+    console.log(`📍 Selected ${type} address:`, address);
+    const formattedAddress = address.formatted_address || address.display_name;
+    const coords = {
+      lat: address.geometry?.location?.lat || address.lat,
+      lon: address.geometry?.location?.lng || address.lon
+    };
+    
+    console.log(`📍 Setting ${type} address to:`, formattedAddress);
+    console.log(`📍 Setting ${type} coordinates to:`, coords);
+
+    if (type === 'pickup') {
+      setPickupAddress(formattedAddress);
+      setPickupCoords(coords);
+    } else {
+      setDestinationAddress(formattedAddress);
+      setDestinationCoords(coords);
+    }
   };
 
   if (!order) return null;
@@ -129,7 +190,10 @@ const NegotiationModal = ({
                 styles.radioOption,
                 negotiationType === 'accept' && styles.selectedOption
               ]}
-              onPress={() => setNegotiationType('accept')}
+              onPress={() => {
+                console.log('📌 Selected accept as-is');
+                setNegotiationType('accept');
+              }}
             >
               <View style={styles.radioButton}>
                 {negotiationType === 'accept' && <View style={styles.radioSelected} />}
@@ -147,7 +211,10 @@ const NegotiationModal = ({
                 styles.radioOption,
                 negotiationType === 'counter' && styles.selectedOption
               ]}
-              onPress={() => setNegotiationType('counter')}
+              onPress={() => {
+                console.log('📌 Selected counter offer');
+                setNegotiationType('counter');
+              }}
             >
               <View style={styles.radioButton}>
                 {negotiationType === 'counter' && <View style={styles.radioSelected} />}
@@ -170,8 +237,11 @@ const NegotiationModal = ({
                 label="Pickup Address"
                 placeholder="Enter pickup address"
                 value={pickupAddress}
-                onChangeText={setPickupAddress}
-                onSelectAddress={(address) => setPickupAddress(address.display_name)}
+                onChangeText={(text) => {
+                  console.log('📝 Updating pickup address:', text);
+                  setPickupAddress(text);
+                }}
+                onSelectAddress={(address) => handleAddressSelect(address, 'pickup')}
                 style={styles.input}
                 required
               />
@@ -180,8 +250,11 @@ const NegotiationModal = ({
                 label="Destination Address"
                 placeholder="Enter destination address"
                 value={destinationAddress}
-                onChangeText={setDestinationAddress}
-                onSelectAddress={(address) => setDestinationAddress(address.display_name)}
+                onChangeText={(text) => {
+                  console.log('📝 Updating destination address:', text);
+                  setDestinationAddress(text);
+                }}
+                onSelectAddress={(address) => handleAddressSelect(address, 'destination')}
                 style={styles.input}
                 required
               />
@@ -192,7 +265,10 @@ const NegotiationModal = ({
                   style={styles.textInput}
                   placeholder="Enter your price"
                   value={proposedPrice}
-                  onChangeText={setProposedPrice}
+                  onChangeText={(text) => {
+                    console.log('💰 Updating proposed price:', text);
+                    setProposedPrice(text);
+                  }}
                   keyboardType="numeric"
                 />
               </View>

@@ -1,7 +1,7 @@
 {
   "expo": {
-    "name": "uship",
-    "slug": "uship",
+    "name": "UShip Driver",
+    "slug": "uship-driver",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",

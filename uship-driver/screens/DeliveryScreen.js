@@ -1,0 +1,631 @@
+import React, { useState, useEffect } from 'react';
+import { 
+  View, 
+  Text, 
+  StyleSheet, 
+  FlatList, 
+  Alert,
+  RefreshControl,
+  ScrollView,
+  TouchableOpacity
+} from 'react-native';
+import { useNavigation } from '@react-navigation/native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import ScreenHeader from '../components/ScreenHeader';
+import AddressInput from '../components/AddressInput';
+import NegotiationModal from '../components/NegotiationModal';
+import OrderCard from '../components/OrderCard';
+import { formatDate, formatDeadline } from '../utils/dateUtils';
+import { calculateOrderDistances } from '../utils/distanceUtils';
+import { sendCompleteMessage, createOrFindConversation } from '../services/messagingService';
+import { acceptOrder } from '../services/orderService';
+import { Ionicons } from '@expo/vector-icons';
+import { Timestamp } from 'firebase/firestore';
+
+export default function DeliveryScreen() {
+  const navigation = useNavigation();
+  const [availableOrders, setAvailableOrders] = useState([]);
+  const [currentUser, setCurrentUser] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  
+  // Negotiation modal states
+  const [showNegotiationModal, setShowNegotiationModal] = useState(false);
+  const [selectedOrder, setSelectedOrder] = useState(null);
+  
+  // Route-based ranking states
+  const [userStart, setUserStart] = useState('');
+  const [userDestination, setUserDestination] = useState('');
+  const [selectedStart, setSelectedStart] = useState(null);
+  const [selectedDestination, setSelectedDestination] = useState(null);
+  const [ordersWithDistance, setOrdersWithDistance] = useState([]);
+  const [loadingDistances, setLoadingDistances] = useState(false);
+  const [filteringStats, setFilteringStats] = useState({ processed: 0, total: 0 });
+  
+  // Cache for coordinates to avoid repeated API calls
+  const [coordinateCache, setCoordinateCache] = useState({});
+  
+  // Collapsible route section state
+  const [isRouteExpanded, setIsRouteExpanded] = useState(true);
+
+  useEffect(() => {
+    loadCurrentUser();
+  }, []);
+
+  useEffect(() => {
+    if (currentUser) {
+      loadAvailableOrders();
+    }
+  }, [currentUser]);
+
+  // Calculate distances and rank orders when start/destination changes
+  useEffect(() => {
+    if (selectedStart && selectedDestination && availableOrders.length > 0) {
+      handleCalculateDistances();
+    } else {
+      setOrdersWithDistance(availableOrders);
+    }
+  }, [selectedStart, selectedDestination, availableOrders]);
+
+  const loadCurrentUser = async () => {
+    try {
+      const userDataString = await AsyncStorage.getItem('currentUser');
+      if (userDataString) {
+        setCurrentUser(JSON.parse(userDataString));
+      }
+    } catch (error) {
+      console.error('Error loading user:', error);
+    }
+  };
+
+  const loadAvailableOrders = async () => {
+    try {
+      console.log('🔍 Starting to load available orders...');
+      const { db } = await import('../config/firebase');
+      const { collection, query, where, getDocs } = await import('firebase/firestore');
+
+      // Get all pending orders with empty 'accepted' field
+      const ordersRef = collection(db, 'orders');
+      console.log('📝 Creating query for orders collection...');
+      
+      const q = query(
+        ordersRef,
+        where('status', '==', 'pending'),
+        where('accepted', '==', '')
+      );
+      console.log('🔎 Executing query...');
+
+      const querySnapshot = await getDocs(q);
+      console.log(`📊 Query returned ${querySnapshot.size} documents`);
+      
+      const orders = [];
+      const now = new Date();
+      console.log('⏰ Current time:', now.toISOString());
+      
+      querySnapshot.forEach((doc) => {
+        const orderData = doc.data();
+        console.log(`\n📦 Processing order ${doc.id}:`, {
+          status: orderData.status,
+          accepted: orderData.accepted,
+          userId: orderData.userId,
+          deadline: orderData.deadline?.toDate?.() || orderData.deadline,
+          createdAt: orderData.createdAt?.toDate?.() || orderData.createdAt
+        });
+        
+        // Add all orders without filtering
+            orders.push({
+              id: doc.id,
+              ...orderData,
+            });
+      });
+
+      console.log(`\n📊 Total orders count: ${orders.length}`);
+
+      // Sort by deadline (most urgent first) then by creation date
+      orders.sort((a, b) => {
+        // Orders with deadlines come first
+        if (a.deadline && !b.deadline) return -1;
+        if (!a.deadline && b.deadline) return 1;
+        
+        // Both have deadlines, sort by deadline
+        if (a.deadline && b.deadline) {
+          const deadlineA = a.deadline.toDate ? a.deadline.toDate() : new Date(a.deadline);
+          const deadlineB = b.deadline.toDate ? b.deadline.toDate() : new Date(b.deadline);
+          return deadlineA - deadlineB; // Most urgent first
+        }
+        
+        // Neither has deadline, sort by creation date (newest first)
+        const dateA = a.createdAt?.toDate ? a.createdAt.toDate() : new Date(a.createdAt);
+        const dateB = b.createdAt?.toDate ? b.createdAt.toDate() : new Date(b.createdAt);
+        return dateB - dateA;
+      });
+
+      setAvailableOrders(orders);
+      console.log('✅ Orders loaded and sorted successfully');
+    } catch (error) {
+      console.error('❌ Error loading orders:', error);
+      Alert.alert('Error', 'Failed to load available orders');
+    }
+    setLoading(false);
+    setRefreshing(false);
+  };
+
+  const handleCalculateDistances = async () => {
+    if (!selectedStart || !selectedDestination) return;
+    
+    setLoadingDistances(true);
+    console.log('🚗 Calculating distances for all orders...');
+    console.log('📍 Start coordinates:', selectedStart.coords);
+    console.log('📍 Destination coordinates:', selectedDestination.coords);
+    
+    try {
+      const ordersWithDistanceData = await calculateOrderDistances(
+        availableOrders,
+        selectedStart.coords,
+        selectedDestination.coords,
+        coordinateCache,
+        setCoordinateCache,
+        999 // Large deviation to include all orders
+      );
+      
+      console.log('✅ Distance calculation complete:', ordersWithDistanceData);
+      setOrdersWithDistance(ordersWithDistanceData);
+    } catch (error) {
+      console.error('Error calculating order distances:', error);
+      setOrdersWithDistance(availableOrders);
+    }
+    
+    setLoadingDistances(false);
+  };
+
+  const handleStartAddressSelect = (address) => {
+    console.log('📍 Selected start address:', address);
+    const formattedAddress = address.formatted_address || address.display_name;
+    console.log('📍 Setting userStart to:', formattedAddress);
+    setUserStart(formattedAddress);
+    setSelectedStart({
+      address: formattedAddress,
+      coords: {
+        lat: address.geometry?.location?.lat || address.lat,
+        lng: address.geometry?.location?.lng || address.lon
+      }
+    });
+  };
+
+  const handleDestinationAddressSelect = (address) => {
+    console.log('📍 Selected destination address:', address);
+    const formattedAddress = address.formatted_address || address.display_name;
+    console.log('📍 Setting userDestination to:', formattedAddress);
+    setUserDestination(formattedAddress);
+    setSelectedDestination({
+      address: formattedAddress,
+      coords: {
+        lat: address.geometry?.location?.lat || address.lat,
+        lng: address.geometry?.location?.lng || address.lon
+      }
+    });
+  };
+
+  // Add effect to monitor state changes
+  useEffect(() => {
+    console.log('🔄 Route state updated:', {
+      userStart,
+      userDestination,
+      selectedStart,
+      selectedDestination
+    });
+  }, [userStart, userDestination, selectedStart, selectedDestination]);
+
+  const handleNegotiateOrder = (order) => {
+    setSelectedOrder(order);
+    setShowNegotiationModal(true);
+  };
+
+  const handleNegotiationSubmit = async (negotiationData) => {
+    try {
+      if (negotiationData.type === 'accept') {
+        // Accept as-is - immediately accept the order
+        await handleAcceptOrder(selectedOrder);
+      } else {
+        // Send negotiation message - requires customer approval
+        await sendNegotiationMessage(selectedOrder, negotiationData);
+        Alert.alert('Success', 'Your counter-offer has been sent to the customer and they will need to approve it!');
+      }
+      
+      setShowNegotiationModal(false);
+    } catch (error) {
+      console.error('Error handling negotiation:', error);
+      Alert.alert('Error', 'Failed to process negotiation');
+    }
+  };
+
+  const sendNegotiationMessage = async (order, proposalData) => {
+    try {
+      // Create or find conversation between driver and customer
+      const conversationId = await createOrFindConversation(
+        order.userId,
+        currentUser.id,
+        {
+          name: order.userName,
+          email: order.userEmail
+        },
+        {
+          name: currentUser.username,
+          email: currentUser.email
+        },
+        order.id
+      );
+
+      // Create counter-offer message (this function should only be called for counter-offers)
+      const messageText = `💼 Counter-offer for Order #${order.id.slice(-6)}:\n\n` +
+        `Pickup: ${proposalData.pickupAddress}\n` +
+        `Destination: ${proposalData.destinationAddress}\n` +
+        `Price: $${proposalData.proposedPrice}\n\n` +
+        `Do you accept these terms?`;
+
+      // Send negotiation message
+      const messageData = {
+        conversationId: conversationId,
+        senderId: currentUser.id,
+        senderName: currentUser.username,
+        message: messageText,
+        messageType: 'negotiation',
+        negotiationData: {
+          orderId: order.id,
+          pickupAddress: proposalData.pickupAddress,
+          destinationAddress: proposalData.destinationAddress,
+          proposedPrice: proposalData.proposedPrice,
+          driverInfo: {
+            driverId: currentUser.id,
+            driverName: currentUser.username,
+            driverEmail: currentUser.email,
+            driverPhone: currentUser.phoneNumber
+          },
+          status: 'pending'
+        }
+      };
+
+      await sendCompleteMessage(messageData, conversationId);
+    } catch (error) {
+      console.error('Error sending negotiation message:', error);
+      throw error;
+    }
+  };
+
+  const handleAcceptOrder = async (order) => {
+    try {
+      console.log('�� Starting to accept order:', order.id);
+      console.log('👤 Current user:', currentUser);
+      
+      const { db } = await import('../config/firebase');
+      const { doc, updateDoc } = await import('firebase/firestore');
+
+      const driverInfo = {
+        driverId: currentUser.id,
+        driverName: currentUser.username,
+        driverEmail: currentUser.email,
+        driverPhone: currentUser.phoneNumber
+      };
+      console.log('📝 Driver info to be set:', driverInfo);
+
+      // Update the order in Firestore
+      const orderRef = doc(db, 'orders', order.id);
+      const updateData = {
+        status: 'accepted',
+        driverId: currentUser.id,
+        driverName: currentUser.username,
+        driverEmail: currentUser.email,
+        driverPhone: currentUser.phoneNumber,
+        acceptedAt: Timestamp.fromDate(new Date())
+      };
+      console.log('📝 Updating order with data:', updateData);
+      
+      await updateDoc(orderRef, updateData);
+      console.log('✅ Order updated successfully');
+
+      // Create conversation between customer and driver
+      try {
+        console.log('💬 Creating conversation for order:', order.id);
+        const conversationId = await createConversationForOrder(
+          order.id,
+          {
+            userId: order.userId,
+            userName: order.userName,
+            userEmail: order.userEmail,
+            pickupAddress: order.pickupAddress,
+            destinationAddress: order.destinationAddress
+          },
+          driverInfo
+        );
+        console.log('✅ Conversation created with ID:', conversationId);
+
+        Alert.alert(
+          'Success!', 
+          'Order accepted successfully!\n\nA conversation has been created with the customer. Check the Messages tab to coordinate pickup and delivery.',
+          [
+            { 
+              text: 'View Messages', 
+              onPress: () => {
+                navigation.navigate('Messages', { 
+                  conversationId: conversationId,
+                  otherUserName: order.userName,
+                  fromProfile: true
+                });
+              } 
+            },
+            { text: 'OK', style: 'default' }
+          ]
+        );
+      } catch (conversationError) {
+        console.error('❌ Error creating conversation:', conversationError);
+        Alert.alert(
+          'Order Accepted!', 
+          'Order accepted successfully! You can contact the customer manually if needed.'
+        );
+      }
+      
+      // Refresh the list to remove the accepted order
+      console.log('🔄 Refreshing available orders list');
+      loadAvailableOrders();
+
+    } catch (error) {
+      console.error('❌ Error accepting order:', error);
+      Alert.alert('Error', 'Failed to accept order. Please try again.');
+    }
+  };
+
+  // Import createConversationForOrder function
+  const createConversationForOrder = async (orderId, customer, driver) => {
+    try {
+      const conversationId = await createOrFindConversation(
+        customer.userId, 
+        driver.driverId, 
+        {
+          name: customer.userName,
+          username: customer.userName,
+          email: customer.userEmail
+        },
+        {
+          name: driver.driverName,
+          username: driver.driverName,
+          email: driver.driverEmail
+        },
+        orderId
+      );
+
+      // Add initial message from the driver who accepted
+      const messageData = {
+        conversationId: conversationId,
+        senderId: driver.driverId,
+        senderName: driver.driverName,
+        message: `Hi! I've accepted your delivery order and will handle the pickup from ${customer.pickupAddress} to ${customer.destinationAddress}. Let's discuss a pick up time!'`,
+      };
+
+      await sendCompleteMessage(messageData, conversationId);
+
+      return conversationId;
+    } catch (error) {
+      console.error('Error creating conversation:', error);
+      throw error;
+    }
+  };
+
+  const onRefresh = () => {
+    setRefreshing(true);
+    loadAvailableOrders();
+  };
+
+  const renderOrderItem = ({ item: order }) => (
+    <OrderCard
+      order={order}
+      onPress={() => handleNegotiateOrder(order)}
+      buttonText="Make Offer"
+      showDistance={selectedStart && selectedDestination}
+    />
+  );
+
+  if (loading) {
+    return (
+      <View style={styles.loadingContainer}>
+        <Text style={styles.loadingText}>Loading available orders...</Text>
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.container}>
+      <View style={styles.header}>
+        <Text style={styles.title}>Available Tasks</Text>
+        <Text style={styles.subtitle}>Accept delivery requests and earn money</Text>
+      </View>
+      
+      {/* Route Planning Section */}
+      <View style={styles.routeSection}>
+        <TouchableOpacity 
+          style={styles.routeHeader}
+          onPress={() => setIsRouteExpanded(!isRouteExpanded)}
+        >
+          <View style={styles.routeHeaderLeft}>
+            <Ionicons name="map-outline" size={20} color="#007AFF" />
+            <Text style={styles.routeHeaderText}>Route Planning</Text>
+          </View>
+          <Ionicons
+            name={isRouteExpanded ? 'chevron-up' : 'chevron-down'}
+            size={20}
+            color="#666"
+          />
+        </TouchableOpacity>
+        
+        {isRouteExpanded && (
+          <View style={styles.routeContent}>
+            <AddressInput
+              label="From:"
+              placeholder="Where are you starting from?"
+              value={userStart}
+              onChangeText={setUserStart}
+              onSelectAddress={handleStartAddressSelect}
+              style={styles.addressInput}
+            />
+
+            <AddressInput
+              label="To:"
+              placeholder="Where are you going?"
+              value={userDestination}
+              onChangeText={setUserDestination}
+              onSelectAddress={handleDestinationAddressSelect}
+              style={styles.addressInput}
+            />
+
+            {loadingDistances && (
+              <Text style={styles.calculatingText}>⏱️ Calculating driving times...</Text>
+            )}
+
+            {selectedStart && selectedDestination && !loadingDistances && (
+              <View style={styles.routeStatsContainer}>
+                <Text style={styles.routeSetText}>
+                  ✅ Showing all tasks with detour times
+                </Text>
+                <Text style={styles.filterStatsText}>
+                  📊 Found {ordersWithDistance.length} tasks
+                </Text>
+              </View>
+            )}
+          </View>
+        )}
+      </View>
+      
+      {ordersWithDistance.length === 0 ? (
+        <ScrollView
+          refreshControl={
+            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+          }
+          contentContainerStyle={styles.emptyContainer}
+        >
+          <Text style={styles.emptyText}>No available tasks at the moment</Text>
+          <Text style={styles.emptySubtext}>Pull down to refresh</Text>
+        </ScrollView>
+      ) : (
+        <FlatList
+          data={ordersWithDistance}
+          keyExtractor={(item) => item.id}
+          renderItem={renderOrderItem}
+          refreshControl={
+            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+          }
+          contentContainerStyle={styles.listContainer}
+          showsVerticalScrollIndicator={false}
+          style={styles.ordersList}
+        />
+      )}
+
+      {/* Negotiation Modal */}
+      <NegotiationModal
+        visible={showNegotiationModal}
+        onClose={() => setShowNegotiationModal(false)}
+        order={selectedOrder}
+        currentUser={currentUser}
+        onSubmit={handleNegotiationSubmit}
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: '#f5f5f5',
+  },
+  header: {
+    padding: 20,
+    backgroundColor: '#fff',
+    borderBottomWidth: 1,
+    borderBottomColor: '#e1e8ed',
+  },
+  title: {
+    fontSize: 24,
+    fontWeight: 'bold',
+    color: '#1a1a1a',
+  },
+  subtitle: {
+    fontSize: 16,
+    color: '#666',
+    marginTop: 4,
+  },
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  loadingText: {
+    fontSize: 16,
+    color: '#666',
+  },
+  emptyContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+  },
+  emptyText: {
+    fontSize: 18,
+    color: '#666',
+    textAlign: 'center',
+    marginBottom: 10,
+  },
+  emptySubtext: {
+    fontSize: 14,
+    color: '#999',
+    textAlign: 'center',
+  },
+  listContainer: {
+    paddingBottom: 20,
+    paddingHorizontal: 20,
+  },
+  routeSection: {
+    marginBottom: 20,
+    paddingHorizontal: 20,
+  },
+  routeHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  routeHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  routeHeaderText: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    marginLeft: 10,
+    color: '#333',
+  },
+  routeContent: {
+    marginBottom: 10,
+  },
+  addressInput: {
+    marginBottom: 10,
+  },
+  calculatingText: {
+    fontSize: 14,
+    color: '#666',
+    textAlign: 'center',
+    marginBottom: 10,
+  },
+  routeStatsContainer: {
+    marginBottom: 10,
+    textAlign: 'center',
+  },
+  routeSetText: {
+    fontSize: 14,
+    color: '#28a745',
+    textAlign: 'center',
+    marginBottom: 10,
+  },
+  filterStatsText: {
+    fontSize: 12,
+    color: '#666',
+    textAlign: 'center',
+    marginTop: 5,
+  },
+}); 

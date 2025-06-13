@@ -6,8 +6,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { View, Text } from 'react-native';
 
 // Import screens
-import PackageScreen from './screens/PackageScreen';
 import DeliveryScreen from './screens/DeliveryScreen';
+import MyTasksScreen from './screens/MyTasksScreen';
 import MessagingScreen from './screens/MessagingScreen';
 import ProfileScreen from './screens/ProfileScreen';
 import LoginScreen from './screens/LoginScreen';
@@ -143,11 +143,11 @@ export default function App() {
           tabBarIcon: ({ focused, color, size }) => {
             let iconName;
 
-            if (route.name === 'Request') {
-              iconName = focused ? 'cube' : 'cube-outline';
+            if (route.name === 'New Tasks') {
+              iconName = focused ? 'search' : 'search-outline';
               return <Ionicons name={iconName} size={size} color={color} />;
-            } else if (route.name === 'Fulfill') {
-              iconName = focused ? 'car' : 'car-outline';
+            } else if (route.name === 'My Tasks') {
+              iconName = focused ? 'list' : 'list-outline';
               return <Ionicons name={iconName} size={size} color={color} />;
             } else if (route.name === 'Messages') {
               return <MessagesTabIcon focused={focused} color={color} size={size} />;
@@ -167,8 +167,8 @@ export default function App() {
           headerShadowVisible: false,
         })}
       >
-        <Tab.Screen name="Request" component={PackageScreen} />
-        <Tab.Screen name="Fulfill" component={DeliveryScreen} />
+        <Tab.Screen name="New Tasks" component={DeliveryScreen} />
+        <Tab.Screen name="My Tasks" component={MyTasksScreen} />
         <Tab.Screen 
           name="Messages" 
           children={({ route, navigation }) => <MessagingScreen onUnreadCountChange={setTotalUnreadCount} route={route} navigation={navigation} />} 

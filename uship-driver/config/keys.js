@@ -16,3 +16,8 @@ export const GOOGLE_PLACES_API_KEY = 'REDACTED';
 
 // Example valid format:
 // export const GOOGLE_PLACES_API_KEY = 'REDACTED'; 
+
+// Google Maps API Key
+export const GOOGLE_MAPS_API_KEY = 'REDACTED';
+
+// Add other API keys here as needed 
