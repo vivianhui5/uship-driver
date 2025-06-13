@@ -282,6 +282,14 @@ const OrderCard = ({
                 </Text>
               </TouchableOpacity>
             )}
+
+            <TouchableOpacity
+              style={[styles.locationButton, styles.stopButton]}
+              onPress={onStopLocationSharing}
+            >
+              <Ionicons name="stop-outline" size={16} color="#fff" />
+              <Text style={styles.locationButtonText}>Stop Sharing</Text>
+            </TouchableOpacity>
           </View>
 
           {locationSharingActive && (
@@ -499,6 +507,9 @@ const styles = StyleSheet.create({
   },
   resumeButton: {
     backgroundColor: '#28a745',
+  },
+  stopButton: {
+    backgroundColor: '#dc3545',
   },
   locationButtonText: {
     color: '#fff',
