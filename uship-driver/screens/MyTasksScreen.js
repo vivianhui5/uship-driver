@@ -15,21 +15,25 @@ import MyTaskOrderCard from '../components/MyTaskOrderCard';
 import { getDriverActiveOrders, updateOrderStatus } from '../services/orderService';
 import { startLiveLocationSharing, stopLiveLocationSharing, pauseLiveLocationSharing, resumeLiveLocationSharing } from '../services/locationService';
 import { sendCompleteMessage, createOrFindConversation } from '../services/messagingService';
-import { transferFundsToDriver } from '../services/paymentService';
+import { transferFundsToDriver, processCustomerPayment } from '../services/paymentService';
 import ScreenHeader from '../components/ScreenHeader';
+import { collection, query, where, getDocs } from 'firebase/firestore';
+import { db } from '../config/firebase';
 
 export default function MyTasksScreen() {
   const navigation = useNavigation();
   const [acceptedOrders, setAcceptedOrders] = useState([]);
+  const [deliveredOrders, setDeliveredOrders] = useState([]);
   const [currentUser, setCurrentUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [activeTab, setActiveTab] = useState('current'); // 'current' or 'delivered'
 
   // Add focus effect to reload orders when screen is focused
   useFocusEffect(
     React.useCallback(() => {
       if (currentUser) {
-        loadAcceptedOrders();
+        loadOrders();
       }
     }, [currentUser])
   );
@@ -40,7 +44,7 @@ export default function MyTasksScreen() {
 
   useEffect(() => {
     if (currentUser) {
-      loadAcceptedOrders();
+      loadOrders();
     }
   }, [currentUser]);
 
@@ -55,18 +59,70 @@ export default function MyTasksScreen() {
     }
   };
 
-  const loadAcceptedOrders = async () => {
+  const loadOrders = async () => {
     try {
-      console.log('🔍 Starting to load accepted orders...');
+      console.log('🔍 Starting to load orders...');
       console.log('👤 Current user ID:', currentUser.id);
+
+      // Direct query to get all orders for this driver
+      const ordersQuery = query(
+        collection(db, 'orders'),
+        where('driverId', '==', currentUser.id)
+      );
       
-      const orders = await getDriverActiveOrders(currentUser.id);
-      console.log('📦 Orders returned from getDriverActiveOrders:', orders);
+      const querySnapshot = await getDocs(ordersQuery);
+      const allDriverOrders = querySnapshot.docs.map(doc => ({
+        id: doc.id,
+        ...doc.data()
+      }));
+
+      console.log('📦 ALL DRIVER ORDERS:', JSON.stringify(allDriverOrders, null, 2));
       
-      setAcceptedOrders(orders);
-      console.log('✅ Orders set to state:', orders.length);
+      // Separate current and delivered orders
+      const current = allDriverOrders.filter(order => order.status !== 'delivered');
+      const delivered = allDriverOrders.filter(order => order.status === 'delivered');
+
+      console.log('📊 Order filtering results:', {
+        total: allDriverOrders.length,
+        current: current.length,
+        delivered: delivered.length,
+        currentStatuses: current.map(o => o.status),
+        deliveredStatuses: delivered.map(o => o.status)
+      });
+
+      // Sort current orders by status priority
+      const sortedCurrent = current.sort((a, b) => {
+        const statusPriority = {
+          'on-the-way': 0,
+          'picked-up': 1,
+          'accepted': 2
+        };
+        return statusPriority[a.status] - statusPriority[b.status];
+      });
+
+      // Sort delivered orders by delivery time
+      const sortedDelivered = delivered.sort((a, b) => {
+        const timeA = a.actualDeliveryTime?.toDate?.() || a.actualDeliveryTime || a.updatedAt?.toDate?.() || a.updatedAt || 0;
+        const timeB = b.actualDeliveryTime?.toDate?.() || b.actualDeliveryTime || b.updatedAt?.toDate?.() || b.updatedAt || 0;
+        return timeB - timeA; // Most recent first
+      });
+
+      console.log('📅 Sorted delivered orders:', sortedDelivered.map(o => ({
+        id: o.id,
+        status: o.status,
+        actualDeliveryTime: o.actualDeliveryTime?.toDate?.() || o.actualDeliveryTime,
+        updatedAt: o.updatedAt?.toDate?.() || o.updatedAt
+      })));
+      
+      setAcceptedOrders(sortedCurrent);
+      setDeliveredOrders(sortedDelivered);
+      console.log('✅ Orders set to state:', {
+        current: sortedCurrent.length,
+        delivered: sortedDelivered.length,
+        activeTab: activeTab
+      });
     } catch (error) {
-      console.error('❌ Error loading accepted orders:', error);
+      console.error('❌ Error loading orders:', error);
       Alert.alert('Error', 'Failed to load your tasks');
     }
     setLoading(false);
@@ -155,7 +211,8 @@ export default function MyTasksScreen() {
         orderId,
         newStatus,
         currentUser: currentUser?.id,
-        acceptedOrdersCount: acceptedOrders?.length
+        acceptedOrdersCount: acceptedOrders?.length,
+        timestamp: new Date().toISOString()
       });
 
       // Find the order first and log its details
@@ -168,7 +225,14 @@ export default function MyTasksScreen() {
           status: order.status,
           price: order.price,
           bidPrice: order.bidPrice,
-          driverId: order.driverId
+          driverId: order.driverId,
+          userId: order.userId,
+          customerName: order.userName,
+          driverName: order.driverName,
+          pickupAddress: order.pickupAddress,
+          destinationAddress: order.destinationAddress,
+          createdAt: order.createdAt?.toDate?.() || order.createdAt,
+          updatedAt: order.updatedAt?.toDate?.() || order.updatedAt
         } : null
       });
 
@@ -180,68 +244,168 @@ export default function MyTasksScreen() {
       console.log('📝 Calling updateOrderStatus...');
       await updateOrderStatus(orderId, newStatus, currentUser.id);
       console.log('✅ Order status updated successfully');
-      
-      // If order is marked as delivered, transfer funds to driver
+
+      // If order is marked as delivered, process payments
       if (newStatus === 'delivered') {
-        console.log('💰 Processing delivery payment...');
+        console.log('💰 Starting payment processing for delivered order:', {
+          orderId,
+          customerId: order.userId,
+          driverId: currentUser.id,
+          timestamp: new Date().toISOString()
+        });
         
         // Get the correct price (bidPrice or price)
-        const transferAmount = order.bidPrice || order.price;
+        const transferAmount = Number(order.bidPrice || order.price);
         
-        if (!transferAmount) {
-          console.error('❌ No valid price found for transfer:', {
+        if (!transferAmount || isNaN(transferAmount) || transferAmount <= 0) {
+          console.error('❌ Invalid transfer amount:', {
             orderId,
             bidPrice: order.bidPrice,
-            price: order.price
+            price: order.price,
+            convertedAmount: transferAmount,
+            orderDetails: {
+              status: order.status,
+              customerId: order.userId,
+              driverId: order.driverId
+            }
           });
-          throw new Error('No valid price found for transfer');
+          throw new Error('Invalid transfer amount: must be a positive number');
         }
 
+        console.log('💵 Payment amount determined:', {
+          orderId,
+          amount: transferAmount,
+          originalBidPrice: order.bidPrice,
+          originalPrice: order.price,
+          source: order.bidPrice ? 'bidPrice' : 'price',
+          timestamp: new Date().toISOString()
+        });
+
         try {
-          console.log('💸 Initiating transfer:', {
-            driverId: currentUser.id,
+          // First, process customer payment to business
+          console.log('💳 Initiating customer payment process:', {
+            orderId,
+            customerId: order.userId,
             amount: transferAmount,
-            orderId: order.id
+            timestamp: new Date().toISOString()
           });
-          
-          await transferFundsToDriver(currentUser.id, transferAmount, orderId);
-          console.log('✅ Funds transferred successfully for order:', orderId);
-        } catch (transferError) {
-          console.error('❌ Error transferring funds:', {
-            error: transferError.message,
-            stack: transferError.stack,
+
+          const customerPayment = await processCustomerPayment(orderId, order.userId, transferAmount);
+          console.log('✅ Customer payment processed successfully:', {
+            orderId,
+            paymentIntentId: customerPayment.id,
+            status: customerPayment.status,
+            amount: transferAmount,
+            timestamp: new Date().toISOString()
+          });
+
+          // Then, transfer funds to driver
+          console.log('💸 Initiating driver transfer:', {
             orderId,
             driverId: currentUser.id,
-            amount: transferAmount
+            amount: transferAmount,
+            timestamp: new Date().toISOString()
+          });
+
+          const driverTransfer = await transferFundsToDriver(currentUser.id, transferAmount, orderId);
+          console.log('✅ Driver transfer completed successfully:', {
+            orderId,
+            transferId: driverTransfer.id,
+            amount: transferAmount,
+            driverId: currentUser.id,
+            timestamp: new Date().toISOString()
+          });
+
+          // Log complete payment flow
+          console.log('🎉 Complete payment flow successful:', {
+            orderId,
+            customerId: order.userId,
+            driverId: currentUser.id,
+            amount: transferAmount,
+            customerPaymentId: customerPayment.id,
+            driverTransferId: driverTransfer.id,
+            timestamp: new Date().toISOString()
+          });
+
+        } catch (paymentError) {
+          console.error('❌ Payment processing error:', {
+            error: paymentError.message,
+            stack: paymentError.stack,
+            orderId,
+            driverId: currentUser.id,
+            amount: transferAmount,
+            customerId: order.userId,
+            timestamp: new Date().toISOString(),
+            errorDetails: {
+              name: paymentError.name,
+              code: paymentError.code,
+              type: paymentError.type
+            }
           });
           Alert.alert(
             'Payment Error',
-            'The order was marked as delivered, but there was an error processing the payment. Please contact support.'
+            'The order was marked as delivered, but there was an error processing the payments. Please contact support.'
           );
         }
       }
       
       // Reload orders to reflect the new status
-      console.log('🔄 Reloading orders...');
-      await loadAcceptedOrders();
+      console.log('🔄 Reloading orders after status update:', {
+        orderId,
+        newStatus,
+        timestamp: new Date().toISOString()
+      });
+      await loadOrders();
       console.log('✅ Orders reloaded successfully');
     } catch (error) {
-      console.error('❌ Error updating order status:', {
+      console.error('❌ Error in order status update:', {
         error: error.message,
         stack: error.stack,
         orderId,
         newStatus,
         currentUser: currentUser?.id,
-        acceptedOrdersCount: acceptedOrders?.length
+        acceptedOrdersCount: acceptedOrders?.length,
+        timestamp: new Date().toISOString(),
+        errorDetails: {
+          name: error.name,
+          code: error.code,
+          type: error.type
+        }
       });
       Alert.alert('Error', 'Failed to update order status');
     }
   };
 
   const onRefresh = () => {
+    console.log('🔄 Starting refresh...', {
+      activeTab,
+      currentOrdersCount: acceptedOrders.length,
+      deliveredOrdersCount: deliveredOrders.length
+    });
     setRefreshing(true);
-    loadAcceptedOrders();
+    loadOrders();
   };
+
+  const renderTabBar = () => (
+    <View style={styles.tabBar}>
+      <TouchableOpacity
+        style={[styles.tab, activeTab === 'current' && styles.activeTab]}
+        onPress={() => setActiveTab('current')}
+      >
+        <Text style={[styles.tabText, activeTab === 'current' && styles.activeTabText]}>
+          Current Deliveries
+        </Text>
+      </TouchableOpacity>
+      <TouchableOpacity
+        style={[styles.tab, activeTab === 'delivered' && styles.activeTab]}
+        onPress={() => setActiveTab('delivered')}
+      >
+        <Text style={[styles.tabText, activeTab === 'delivered' && styles.activeTabText]}>
+          Delivered
+        </Text>
+      </TouchableOpacity>
+    </View>
+  );
 
   const renderOrderItem = ({ item: order }) => (
     <MyTaskOrderCard
@@ -256,39 +420,48 @@ export default function MyTasksScreen() {
   if (loading) {
     return (
       <View style={styles.loadingContainer}>
-        <Text style={styles.loadingText}>Loading your tasks...</Text>
+        <Text style={styles.loadingText}>Loading your deliveries...</Text>
       </View>
     );
   }
 
+  const currentOrders = activeTab === 'current' ? acceptedOrders : deliveredOrders;
+  const isEmpty = currentOrders.length === 0;
+
   return (
     <View style={styles.container}>
       <ScreenHeader
-        icon="list-outline"
-        title="Accepted Deliveries"
-        subtitle="Manage your accepted deliveries."
+        title="My Tasks"
+        subtitle="Manage your active deliveries"
       />
 
-      {acceptedOrders.length === 0 ? (
+      {renderTabBar()}
+
+      {isEmpty ? (
         <View style={styles.emptyContainer}>
-          <Ionicons name="car-outline" size={64} color="#ccc" />
-          <Text style={styles.emptyText}>No active tasks</Text>
-          <Text style={styles.emptySubtext}>Accept delivery requests from the New Tasks tab</Text>
+          <Ionicons 
+            name={activeTab === 'delivered' ? "checkmark-done-circle-outline" : "car-outline"} 
+            size={64} 
+            color="#ccc" 
+          />
+          <Text style={styles.emptyText}>
+            {activeTab === 'delivered' ? 'No delivered packages' : 'No active deliveries'}
+          </Text>
+          <Text style={styles.emptySubtext}>
+            {activeTab === 'delivered' 
+              ? 'Your delivered packages will appear here'
+              : 'Your active deliveries will appear here'}
+          </Text>
         </View>
       ) : (
         <FlatList
-          data={acceptedOrders}
-          keyExtractor={(item) => item.id}
+          data={currentOrders}
           renderItem={renderOrderItem}
-          refreshControl={
-            <RefreshControl 
-              refreshing={refreshing} 
-              onRefresh={onRefresh}
-              colors={['#007AFF']}
-              tintColor="#007AFF"
-            />
-          }
+          keyExtractor={item => item.id}
           contentContainerStyle={styles.listContainer}
+          refreshControl={
+            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+          }
           showsVerticalScrollIndicator={false}
         />
       )}
@@ -299,7 +472,62 @@ export default function MyTasksScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#f5f5f5',
+    backgroundColor: '#f8f9fa',
+  },
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  loadingText: {
+    fontSize: 16,
+    color: '#666',
+  },
+  listContainer: {
+    padding: 16,
+  },
+  emptyContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  emptyText: {
+    fontSize: 18,
+    color: '#666',
+    marginTop: 16,
+    marginBottom: 8,
+  },
+  emptySubtext: {
+    fontSize: 14,
+    color: '#999',
+    textAlign: 'center',
+  },
+  tabBar: {
+    flexDirection: 'row',
+    backgroundColor: '#fff',
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#e1e5e9',
+  },
+  tab: {
+    flex: 1,
+    paddingVertical: 12,
+    alignItems: 'center',
+    marginHorizontal: 4,
+    borderRadius: 8,
+  },
+  activeTab: {
+    backgroundColor: '#f0f0f0',
+  },
+  tabText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#666',
+  },
+  activeTabText: {
+    color: '#007AFF',
   },
   header: {
     padding: 20,
@@ -316,36 +544,6 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: '#666',
     marginTop: 4,
-  },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  loadingText: {
-    fontSize: 16,
-    color: '#666',
-  },
-  emptyContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-  },
-  emptyText: {
-    fontSize: 18,
-    color: '#666',
-    textAlign: 'center',
-    marginTop: 16,
-    marginBottom: 8,
-  },
-  emptySubtext: {
-    fontSize: 14,
-    color: '#999',
-    textAlign: 'center',
-  },
-  listContainer: {
-    padding: 20,
   },
   orderCard: {
     marginBottom: 20,

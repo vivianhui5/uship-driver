@@ -14,9 +14,14 @@ const MyTaskOrderCard = ({
   showDistance = false 
 }) => {
   const [locationSharingActive, setLocationSharingActive] = useState(order.status === 'on-the-way');
-  const [locationSharingPaused, setLocationSharingPaused] = useState(false);
+  const [locationSharingPaused, setLocationSharingPaused] = useState(order.locationSharingPaused || false);
   const [startingLocationShare, setStartingLocationShare] = useState(false);
   const [conversationId, setConversationId] = useState(null);
+
+  // Update pause state when order data changes
+  useEffect(() => {
+    setLocationSharingPaused(order.locationSharingPaused || false);
+  }, [order.locationSharingPaused]);
 
   // Get or create conversation when component mounts
   useEffect(() => {
@@ -228,6 +233,7 @@ const MyTaskOrderCard = ({
   };
 
   const getButtonText = () => {
+    if (order.status === 'delivered') return null;
     if (startingLocationShare) return 'Starting Route...';
     
     switch (order.status) {
@@ -247,8 +253,8 @@ const MyTaskOrderCard = ({
       <OrderCard
         order={order}
         showDistance={showDistance}
-        onPress={handleStatusUpdate}
-        buttonText={getButtonText()}
+        onPress={order.status === 'delivered' ? undefined : handleStatusUpdate}
+        buttonText={order.status === 'delivered' ? undefined : getButtonText()}
         currentUser={currentUser}
         onChatPress={handleChatPress}
         locationSharingActive={locationSharingActive}

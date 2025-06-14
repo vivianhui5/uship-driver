@@ -444,71 +444,73 @@ export default function DeliveryScreen() {
       {/* Route Planning Section */}
       <View style={styles.routeSection}>
         <TouchableOpacity 
-          style={styles.routeHeader}
+          style={styles.routeContainer}
           onPress={() => setIsRouteExpanded(!isRouteExpanded)}
         >
-          <View style={styles.routeHeaderLeft}>
-            <View style={styles.routeIconContainer}>
-              <Ionicons name="map-outline" size={20} color="#007AFF" />
-            </View>
-            <View>
-              <Text style={styles.routeHeaderText}>Route Planning</Text>
-              <Text style={styles.routeHeaderSubtext}>
-                Provide your route for optimal delivery tasks.
-              </Text>
-            </View>
-          </View>
-          <View style={styles.routeHeaderRight}>
-            <Ionicons
-              name={isRouteExpanded ? 'chevron-up' : 'chevron-down'}
-              size={20}
-              color="#666"
-            />
-          </View>
-        </TouchableOpacity>
-        
-        {isRouteExpanded && (
-          <View style={styles.routeContent}>
-            <AddressInput
-              label="From:"
-              placeholder="Where are you starting from?"
-              value={userStart}
-              onChangeText={setUserStart}
-              onSelectAddress={handleStartAddressSelect}
-              style={styles.addressInput}
-            />
-
-            <AddressInput
-              label="To:"
-              placeholder="Where are you going?"
-              value={userDestination}
-              onChangeText={setUserDestination}
-              onSelectAddress={handleDestinationAddressSelect}
-              style={styles.addressInput}
-            />
-
-            {loadingDistances && (
-              <View style={styles.calculatingContainer}>
-                <ActivityIndicator color="#007AFF" size="small" />
-                <Text style={styles.calculatingText}>Calculating driving times...</Text>
+          <View style={styles.routeHeader}>
+            <View style={styles.routeHeaderLeft}>
+              <View style={styles.routeIconContainer}>
+                <Ionicons name="map-outline" size={20} color="#007AFF" />
               </View>
-            )}
-
-            {selectedStart && selectedDestination && !loadingDistances && (
-              <View style={styles.routeStatsContainer}>
-                <View style={styles.routeStatsContent}>
-                  <Ionicons name="checkmark-circle" size={20} color="#28a745" />
-                  <Text style={styles.routeSetText}>
-                    Showing all tasks with detour times
-                  </Text>
-                </View>
-                <Text style={styles.filterStatsText}>
-                  Found {ordersWithDistance.length} tasks
+              <View>
+                <Text style={styles.routeHeaderText}>Route Planning</Text>
+                <Text style={styles.routeHeaderSubtext}>
+                  Provide your route for optimal delivery tasks.
                 </Text>
               </View>
-            )}
+            </View>
+            <View style={styles.routeHeaderRight}>
+              <Ionicons
+                name={isRouteExpanded ? 'chevron-up' : 'chevron-down'}
+                size={20}
+                color="#666"
+              />
+            </View>
           </View>
-        )}
+          
+          {isRouteExpanded && (
+            <View style={styles.routeContent}>
+              <AddressInput
+                label="From:"
+                placeholder="Where are you starting from?"
+                value={userStart}
+                onChangeText={setUserStart}
+                onSelectAddress={handleStartAddressSelect}
+                style={styles.addressInput}
+              />
+
+              <AddressInput
+                label="To:"
+                placeholder="Where are you going?"
+                value={userDestination}
+                onChangeText={setUserDestination}
+                onSelectAddress={handleDestinationAddressSelect}
+                style={styles.addressInput}
+              />
+
+              {loadingDistances && (
+                <View style={styles.calculatingContainer}>
+                  <ActivityIndicator color="#007AFF" size="small" />
+                  <Text style={styles.calculatingText}>Calculating driving times...</Text>
+                </View>
+              )}
+
+              {selectedStart && selectedDestination && !loadingDistances && (
+                <View style={styles.routeStatsContainer}>
+                  <View style={styles.routeStatsContent}>
+                    <Ionicons name="checkmark-circle" size={20} color="#28a745" />
+                    <Text style={styles.routeSetText}>
+                      Showing all tasks with detour times
+                    </Text>
+                  </View>
+                  <Text style={styles.filterStatsText}>
+                    Found {ordersWithDistance.length} tasks
+                  </Text>
+                </View>
+              )}
+            </View>
+          )}
+        </TouchableOpacity>
       </View>
       
       {ordersWithDistance.length === 0 ? (
@@ -602,12 +604,8 @@ const styles = StyleSheet.create({
     marginBottom: 20,
     paddingHorizontal: 20,
   },
-  routeHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+  routeContainer: {
     backgroundColor: '#fff',
-    padding: 16,
     borderRadius: 12,
     shadowColor: '#000',
     shadowOffset: {
@@ -617,6 +615,12 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.1,
     shadowRadius: 3.84,
     elevation: 5,
+  },
+  routeHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 16,
   },
   routeHeaderLeft: {
     flexDirection: 'row',
@@ -655,18 +659,9 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   routeContent: {
-    backgroundColor: '#fff',
-    marginTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: '#E5E5EA',
     padding: 16,
-    borderRadius: 12,
-    shadowColor: '#000',
-    shadowOffset: {
-      width: 0,
-      height: 2,
-    },
-    shadowOpacity: 0.1,
-    shadowRadius: 3.84,
-    elevation: 5,
   },
   addressInput: {
     marginBottom: 12,
@@ -678,7 +673,6 @@ const styles = StyleSheet.create({
     padding: 12,
     backgroundColor: '#f8f9fa',
     borderRadius: 8,
-    marginTop: 8,
   },
   calculatingText: {
     fontSize: 14,

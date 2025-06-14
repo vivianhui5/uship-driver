@@ -1,5 +1,5 @@
 import { db } from '../config/firebase';
-import { doc, setDoc, getDoc } from 'firebase/firestore';
+import { doc, setDoc, getDoc, updateDoc } from 'firebase/firestore';
 
 // Stripe configuration
 const STRIPE_PUBLISHABLE_KEY = 'pk_test_51RYzKlQSsXeshODw7k95HZ9anpc9YpldTnbhjndz0nihRDB6GPj9EDeVYuyL5MQ7p0WyNQDUVSpMX4iuSV7Uzxla00vJ5OVib0';
@@ -542,6 +542,104 @@ export const updateExternalPayoutAccount = async (driverId) => {
       error: error.message,
       stack: error.stack,
       driverId
+    });
+    throw error;
+  }
+};
+
+/**
+ * Process customer payment to business when order is delivered
+ * @param {string} orderId - Order ID
+ * @param {string} customerId - Customer ID
+ * @param {number} amount - Payment amount
+ * @returns {Promise<Object>} Payment result
+ */
+export const processCustomerPayment = async (orderId, customerId, amount) => {
+  try {
+    console.log('💳 Starting customer payment process:', {
+      orderId,
+      customerId,
+      amount,
+      timestamp: new Date().toISOString()
+    });
+
+    // Input validation
+    if (!orderId || !customerId || !amount) {
+      throw new Error('Missing required parameters: orderId, customerId, or amount');
+    }
+
+    if (typeof amount !== 'number' || amount <= 0) {
+      throw new Error('Invalid amount: must be a positive number');
+    }
+
+    // Get customer data to find their Stripe customer ID
+    const customerRef = doc(db, 'customers', customerId);
+    const customerDoc = await getDoc(customerRef);
+    
+    if (!customerDoc.exists()) {
+      throw new Error('Customer not found');
+    }
+    
+    const customerData = customerDoc.data();
+    
+    if (!customerData.stripeCustomerId) {
+      throw new Error('Customer has no Stripe account');
+    }
+
+    // Convert amount to cents for Stripe
+    const amountInCents = Math.round(amount * 100);
+    
+    // Create payment intent
+    const paymentIntent = await stripeAPICall('payment_intents', 'POST', {
+      amount: amountInCents,
+      currency: 'usd',
+      customer: customerData.stripeCustomerId,
+      description: `Payment for order ${orderId}`,
+      metadata: {
+        orderId: orderId,
+        customerId: customerId
+      },
+      automatic_payment_methods: {
+        enabled: true
+      }
+    });
+
+    console.log('✅ Payment intent created:', {
+      paymentIntentId: paymentIntent.id,
+      amount: amountInCents,
+      customerId: customerData.stripeCustomerId,
+      orderId
+    });
+
+    // Confirm the payment intent
+    const confirmedPayment = await stripeAPICall(`payment_intents/${paymentIntent.id}/confirm`, 'POST', {
+      payment_method: 'pm_card_visa', // For testing - in production, use customer's default payment method
+      return_url: 'https://uship.com/payment/complete'
+    });
+
+    console.log('✅ Payment confirmed:', {
+      paymentIntentId: confirmedPayment.id,
+      status: confirmedPayment.status,
+      orderId
+    });
+
+    // Update order with payment information
+    const orderRef = doc(db, 'orders', orderId);
+    await updateDoc(orderRef, {
+      paymentStatus: 'completed',
+      paymentIntentId: confirmedPayment.id,
+      paymentCompletedAt: new Date(),
+      updatedAt: new Date()
+    });
+
+    return confirmedPayment;
+  } catch (error) {
+    console.error('❌ Error processing customer payment:', {
+      error: error.message,
+      stack: error.stack,
+      orderId,
+      customerId,
+      amount
     });
     throw error;
   }

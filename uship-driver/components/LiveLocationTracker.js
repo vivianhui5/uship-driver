@@ -146,7 +146,7 @@ export default function LiveLocationTracker({ orderId, destinationCoords, onClos
         <Text style={styles.lastUpdateText}>Last update: {formatLastUpdate()}</Text>
         {isPaused && (
           <Text style={styles.pausedNote}>
-            The driver has temporarily paused location sharing. Tracking will resume shortly.
+            You have temporarily paused location sharing and your customer no longer can see your current location. 
           </Text>
         )}
       </View>
@@ -430,7 +430,8 @@ const styles = StyleSheet.create({
   pausedNote: {
     fontSize: 14,
     color: '#FF9500',
-    textAlign: 'center',
+    textAlign: 'left',
+    marginTop: 4,
   },
   headingText: {
     fontSize: 12,

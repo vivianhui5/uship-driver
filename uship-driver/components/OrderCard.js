@@ -192,20 +192,55 @@ const OrderCard = ({
     }
   };
 
+  const getStatusColor = (status) => {
+    switch (status) {
+      case 'pending':
+        return '#FFA500';
+      case 'accepted':
+        return '#28a745';
+      case 'on-the-way':
+        return '#007AFF';
+      case 'delivered':
+        return '#6c757d';
+      default:
+        return '#6c757d';
+    }
+  };
+
+  const getStatusIcon = (status) => {
+    switch (status) {
+      case 'pending':
+        return 'time-outline';
+      case 'accepted':
+        return 'checkmark-circle-outline';
+      case 'on-the-way':
+        return 'car-outline';
+      case 'delivered':
+        return 'checkmark-done-circle-outline';
+      default:
+        return 'help-circle-outline';
+    }
+  };
+
   return (
     <View style={styles.orderCard}>
       <View style={styles.orderHeader}>
         <View style={styles.statusContainer}>
           <Ionicons 
-            name="cube-outline" 
+            name={getStatusIcon(order.status)} 
             size={20} 
-            color="#007AFF" 
+            color={getStatusColor(order.status)} 
           />
-          <Text style={styles.priceText}>${order.bidPrice}</Text>
+          <Text style={[styles.statusText, { color: getStatusColor(order.status) }]}>
+            {order.status.replace('-', ' ').toUpperCase()}
+          </Text>
         </View>
-        <Text style={styles.dateText}>
-          {formatDate(order.createdAt)}
-        </Text>
+        <View style={styles.headerRight}>
+          <Text style={styles.priceText}>${order.bidPrice}</Text>
+          <Text style={styles.dateText}>
+            {formatDate(order.createdAt)}
+          </Text>
+        </View>
       </View>
       
       <View style={styles.routeContainer}>
@@ -304,14 +339,6 @@ const OrderCard = ({
                 </Text>
               </TouchableOpacity>
             )}
-
-            <TouchableOpacity
-              style={[styles.locationButton, styles.stopButton]}
-              onPress={onStopLocationSharing}
-            >
-              <Ionicons name="stop-outline" size={16} color="#fff" />
-              <Text style={styles.locationButtonText}>Stop Sharing</Text>
-            </TouchableOpacity>
           </View>
 
           {locationSharingActive && (
@@ -327,25 +354,27 @@ const OrderCard = ({
         </View>
       )}
 
-      <View style={styles.actionButtons}>
-        <TouchableOpacity
-          style={[styles.actionButton, startingLocationShare && styles.buttonDisabled]}
-          onPress={onPress}
-          disabled={startingLocationShare}
-        >
-          <Text style={styles.actionButtonText}>{buttonText}</Text>
-        </TouchableOpacity>
-
-        {onChatPress && (
+      {order.status !== 'delivered' && (
+        <View style={styles.actionButtons}>
           <TouchableOpacity
-            style={[styles.actionButton, styles.secondaryButton]}
-            onPress={() => onChatPress(order)}
+            style={[styles.actionButton, startingLocationShare && styles.buttonDisabled]}
+            onPress={onPress}
+            disabled={startingLocationShare}
           >
-            <Ionicons name="chatbubble-outline" size={20} color="#007AFF" />
-            <Text style={[styles.actionButtonText, styles.secondaryButtonText]}>Message Customer</Text>
+            <Text style={styles.actionButtonText}>{buttonText}</Text>
           </TouchableOpacity>
-        )}
-      </View>
+
+          {onChatPress && (
+            <TouchableOpacity
+              style={[styles.actionButton, styles.secondaryButton]}
+              onPress={() => onChatPress(order)}
+            >
+              <Ionicons name="chatbubble-outline" size={20} color="#007AFF" />
+              <Text style={[styles.actionButtonText, styles.secondaryButtonText]}>Message Customer</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      )}
     </View>
   );
 };
@@ -372,11 +401,20 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
   },
+  statusText: {
+    fontSize: 14,
+    fontWeight: '600',
+    marginLeft: 6,
+  },
+  headerRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   priceText: {
-    fontSize: 20,
+    fontSize: 16,
     fontWeight: 'bold',
     color: '#007AFF',
-    marginLeft: 8,
   },
   dateText: {
     fontSize: 12,
@@ -518,9 +556,6 @@ const styles = StyleSheet.create({
   },
   resumeButton: {
     backgroundColor: '#28a745',
-  },
-  stopButton: {
-    backgroundColor: '#dc3545',
   },
   locationButtonText: {
     color: '#fff',

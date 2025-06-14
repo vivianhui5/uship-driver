@@ -167,6 +167,11 @@ export const pauseLiveLocationSharing = async (orderId) => {
       delete activeSubscriptions[orderId];
     }
 
+    // Store pause state in Firestore
+    await updateDoc(doc(db, 'orders', orderId), {
+      locationSharingPaused: true
+    });
+
     return true;
   } catch (error) {
     console.error('Error pausing location sharing:', error);
@@ -181,6 +186,11 @@ export const pauseLiveLocationSharing = async (orderId) => {
  */
 export const resumeLiveLocationSharing = async (orderId, driverId) => {
   try {
+    // Update pause state in Firestore
+    await updateDoc(doc(db, 'orders', orderId), {
+      locationSharingPaused: false
+    });
+
     // Start a new location subscription
     return await startLiveLocationSharing(orderId, driverId);
   } catch (error) {
