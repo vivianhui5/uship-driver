@@ -52,18 +52,18 @@ export default function LiveLocationTracker({ orderId, destinationCoords, onClos
   const setDummyData = () => {
     // Only set dummy data if we don't have real location data
     if (!driverLocation) {
-      const dummyDriverLocation = {
+    const dummyDriverLocation = {
         latitude: 37.7749, // Default to San Francisco
         longitude: -122.4194,
-        timestamp: new Date(),
-        accuracy: 12,
+      timestamp: new Date(),
+      accuracy: 12,
         speed: 25,
-        heading: 45
-      };
-      
-      setDriverLocation(dummyDriverLocation);
-      setLastUpdate(new Date());
-      setIsActive(true);
+      heading: 45
+    };
+    
+    setDriverLocation(dummyDriverLocation);
+    setLastUpdate(new Date());
+    setIsActive(true);
     }
     
     // Calculate ETA if we have destination coordinates
@@ -108,31 +108,11 @@ export default function LiveLocationTracker({ orderId, destinationCoords, onClos
     }
   };
 
-  const openInMaps = () => {
-    if (!driverLocation) {
-      Alert.alert('Error', 'Driver location not available');
-      return;
-    }
-
-    const url = `https://maps.apple.com/?q=${driverLocation.latitude},${driverLocation.longitude}`;
-    Alert.alert(
-      'Open in Maps',
-      'Would you like to open the driver\'s location in your maps app?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Open Maps', onPress: () => {
-          // In a real app, you'd use Linking.openURL(url)
-          console.log('Would open maps with URL:', url);
-        }}
-      ]
-    );
-  };
-
   if (error) {
     return (
       <View style={[compact ? styles.compactContainer : styles.container, styles.errorContainer]}>
         <Text style={styles.errorText}>Error: {error}</Text>
-      </View>
+        </View>
     );
   }
 
@@ -236,7 +216,7 @@ export default function LiveLocationTracker({ orderId, destinationCoords, onClos
                 <Text style={styles.coordinateLabel}>Longitude:</Text>
                 <Text style={styles.coordinateValue}>
                   {driverLocation.longitude.toFixed(8)}°
-                </Text>
+            </Text>
               </View>
             </View>
             {driverLocation.accuracy && (
@@ -259,11 +239,6 @@ export default function LiveLocationTracker({ orderId, destinationCoords, onClos
               </Text>
             </View>
           )}
-
-          <TouchableOpacity style={styles.mapsButton} onPress={openInMaps}>
-            <Ionicons name="map-outline" size={20} color="#007AFF" />
-            <Text style={styles.mapsButtonText}>Open in Maps App</Text>
-          </TouchableOpacity>
         </View>
       )}
 
@@ -413,21 +388,6 @@ const styles = StyleSheet.create({
     color: '#007AFF',
     marginLeft: 4,
     fontWeight: '600',
-  },
-  mapsButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#007AFF',
-    padding: 12,
-    borderRadius: 8,
-    marginTop: 12,
-  },
-  mapsButtonText: {
-    color: '#fff',
-    fontSize: 14,
-    fontWeight: '600',
-    marginLeft: 8,
   },
   etaContainer: {
     flexDirection: 'row',

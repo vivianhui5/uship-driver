@@ -33,6 +33,7 @@ import {
   updateOrder,
   resetOrderToUnfulfilled 
 } from '../services/orderService';
+import ScreenHeader from '../components/ScreenHeader';
 
 export default function MessagingScreen({ onUnreadCountChange, route, navigation }) {
   const [conversations, setConversations] = useState([]);
@@ -465,16 +466,20 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
 
   return (
     <View style={styles.container}>
-      <View style={styles.titleContainer}>
-        <Text style={styles.title}>Messages</Text>
-        {totalUnreadCount > 0 && (
-          <View style={styles.notificationBadge}>
-            <Text style={styles.badgeText}>
-              {totalUnreadCount > 99 ? '99+' : totalUnreadCount}
-            </Text>
-          </View>
-        )}
-      </View>
+      <ScreenHeader
+        icon="chatbubbles-outline"
+        title="Messages"
+        subtitle="Chat with your customers."
+        rightComponent={
+          totalUnreadCount > 0 && (
+            <View style={styles.notificationBadge}>
+              <Text style={styles.badgeText}>
+                {totalUnreadCount > 99 ? '99+' : totalUnreadCount}
+              </Text>
+            </View>
+          )
+        }
+      />
       
       {conversations.length === 0 ? (
         <View style={styles.emptyContainer}>
@@ -586,7 +591,6 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#f5f5f5',
-    padding: 20,
   },
   titleContainer: {
     flexDirection: 'row',
@@ -636,7 +640,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   listContainer: {
-    paddingBottom: 20,
+    padding: 20,
   },
   conversationCard: {
     backgroundColor: '#fff',

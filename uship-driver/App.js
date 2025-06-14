@@ -143,11 +143,11 @@ export default function App() {
           tabBarIcon: ({ focused, color, size }) => {
             let iconName;
 
-            if (route.name === 'New Tasks') {
+            if (route.name === 'Find Deliveries') {
               iconName = focused ? 'search' : 'search-outline';
               return <Ionicons name={iconName} size={size} color={color} />;
-            } else if (route.name === 'My Tasks') {
-              iconName = focused ? 'list' : 'list-outline';
+            } else if (route.name === 'My Deliveries') {
+              iconName = focused ? 'cube' : 'cube-outline';
               return <Ionicons name={iconName} size={size} color={color} />;
             } else if (route.name === 'Messages') {
               return <MessagesTabIcon focused={focused} color={color} size={size} />;
@@ -167,8 +167,8 @@ export default function App() {
           headerShadowVisible: false,
         })}
       >
-        <Tab.Screen name="New Tasks" component={DeliveryScreen} />
-        <Tab.Screen name="My Tasks" component={MyTasksScreen} />
+        <Tab.Screen name="Find Deliveries" component={DeliveryScreen} />
+        <Tab.Screen name="My Deliveries" component={MyTasksScreen} />
         <Tab.Screen 
           name="Messages" 
           children={({ route, navigation }) => <MessagingScreen onUnreadCountChange={setTotalUnreadCount} route={route} navigation={navigation} />} 

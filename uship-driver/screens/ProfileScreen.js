@@ -18,6 +18,7 @@ import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import StripeConnectSetup from '../components/StripeConnectSetup';
 import { getConnectAccountBalance, createPayoutToBank, updateExternalPayoutAccount } from '../services/paymentService';
+import ScreenHeader from '../components/ScreenHeader';
 
 export default function ProfileScreen({ currentUser, onLogout, updateUser, navigation }) {
   // Edit profile modal states
@@ -50,9 +51,9 @@ export default function ProfileScreen({ currentUser, onLogout, updateUser, navig
       setLoadingBalance(true);
       const balanceData = await getConnectAccountBalance(currentUser.id);
       setBalance(balanceData);
-    } catch (error) {
+          } catch (error) {
       console.error('Error loading balance:', error);
-    } finally {
+            } finally {
       setLoadingBalance(false);
     }
   };
@@ -101,7 +102,7 @@ export default function ProfileScreen({ currentUser, onLogout, updateUser, navig
       updateUser(updatedUser);
 
       Alert.alert('Success', 'Profile updated successfully');
-      setShowEditProfileModal(false);
+              setShowEditProfileModal(false);
     } catch (error) {
       console.error('Error updating profile:', error);
       Alert.alert('Error', 'Failed to update profile');
@@ -167,7 +168,7 @@ export default function ProfileScreen({ currentUser, onLogout, updateUser, navig
               console.log('🔄 Refreshing balance...');
               await loadBalance();
               console.log('✅ Balance refreshed');
-            } catch (error) {
+    } catch (error) {
               console.error('❌ Error processing payout:', {
                 error: error.message,
                 stack: error.stack,
@@ -224,22 +225,11 @@ export default function ProfileScreen({ currentUser, onLogout, updateUser, navig
 
   return (
     <View style={styles.container}>
-      <View style={styles.header}>
-        <Text style={styles.title}>Profile</Text>
-        <Text style={styles.subtitle}>Manage your account settings</Text>
-        <TouchableOpacity 
-          style={styles.refreshButton}
-          onPress={onRefresh}
-          disabled={refreshing}
-        >
-          <Ionicons 
-            name="refresh" 
-            size={24} 
-            color="#007AFF" 
-            style={[refreshing && styles.refreshingIcon]} 
-          />
-        </TouchableOpacity>
-      </View>
+      <ScreenHeader
+        icon="person-outline"
+        title="Profile"
+        subtitle="Manage your account settings and payment information."
+      />
 
       <ScrollView 
         style={styles.content}
@@ -257,66 +247,66 @@ export default function ProfileScreen({ currentUser, onLogout, updateUser, navig
           <View style={styles.sectionHeader}>
             <Ionicons name="person-outline" size={24} color="#007AFF" />
             <Text style={styles.sectionTitle}>Profile Information</Text>
-          </View>
+        </View>
 
           <View style={styles.profileInfo}>
             <View style={styles.infoRow}>
               <Text style={styles.infoLabel}>Username</Text>
               <Text style={styles.infoValue}>{currentUser?.username || 'Not set'}</Text>
-            </View>
-            
+        </View>
+
             <View style={styles.infoRow}>
               <Text style={styles.infoLabel}>Email</Text>
               <Text style={styles.infoValue}>{currentUser?.email || 'Not set'}</Text>
-            </View>
-            
+        </View>
+        
             <View style={styles.infoRow}>
               <Text style={styles.infoLabel}>Phone</Text>
               <Text style={styles.infoValue}>{currentUser?.phoneNumber || 'Not set'}</Text>
-            </View>
-
+        </View>
+        
             <View style={styles.infoRow}>
               <Text style={styles.infoLabel}>Role</Text>
               <Text style={styles.infoValue}>{currentUser?.role || 'Driver'}</Text>
-            </View>
-          </View>
-                
-          <TouchableOpacity
-            style={styles.editButton}
-            onPress={handleEditProfile}
-          >
-            <Ionicons name="pencil" size={20} color="#fff" />
-            <Text style={styles.editButtonText}>Edit Profile</Text>
-          </TouchableOpacity>
+        </View>
         </View>
 
+              <TouchableOpacity
+            style={styles.editButton}
+            onPress={handleEditProfile}
+              >
+            <Ionicons name="pencil" size={20} color="#fff" />
+            <Text style={styles.editButtonText}>Edit Profile</Text>
+              </TouchableOpacity>
+                </View>
+                
         {/* Payment Setup Section */}
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
             <Ionicons name="wallet-outline" size={24} color="#007AFF" />
             <Text style={styles.sectionTitle}>Payment Setup</Text>
-          </View>
+                </View>
           
           {loadingBalance ? (
             <View style={styles.balanceContainer}>
               <ActivityIndicator color="#007AFF" />
-            </View>
+      </View>
           ) : balance ? (
             <View style={styles.balanceContainer}>
               <View style={styles.balanceRow}>
                 <Text style={styles.balanceLabel}>Available Balance</Text>
                 <Text style={styles.balanceAmount}>
                   ${balance.available.toFixed(2)} {balance.currency.toUpperCase()}
-                </Text>
-              </View>
+          </Text>
+        </View>
               <View style={styles.balanceRow}>
                 <Text style={styles.balanceLabel}>Pending Balance</Text>
                 <Text style={styles.balanceAmount}>
                   ${balance.pending.toFixed(2)} {balance.currency.toUpperCase()}
-                </Text>
-              </View>
+        </Text>
+      </View>
               <View style={styles.bankAccountActions}>
-                <TouchableOpacity
+          <TouchableOpacity
                   style={[styles.updateBankButton, updatingBankAccount && styles.updateBankButtonDisabled]}
                   onPress={handleUpdateBankAccount}
                   disabled={updatingBankAccount}
@@ -324,50 +314,50 @@ export default function ProfileScreen({ currentUser, onLogout, updateUser, navig
                   <Ionicons name="card-outline" size={20} color="#fff" />
                   <Text style={styles.updateBankButtonText}>
                     {updatingBankAccount ? 'Updating...' : 'Update Bank Account'}
-                  </Text>
-                </TouchableOpacity>
+          </Text>
+        </TouchableOpacity>
                 {balance.available > 0 && (
-                  <TouchableOpacity
+        <TouchableOpacity
                     style={[styles.cashOutButton, processingPayout && styles.cashOutButtonDisabled]}
                     onPress={handleCashOut}
                     disabled={processingPayout}
-                  >
+        >
                     <Ionicons name="cash-outline" size={20} color="#fff" />
                     <Text style={styles.cashOutButtonText}>
                       {processingPayout ? 'Processing...' : 'Cash Out'}
-                    </Text>
-                  </TouchableOpacity>
-                )}
-              </View>
-            </View>
+          </Text>
+        </TouchableOpacity>
+        )}
+      </View>
+      </View>
           ) : (
             <Text style={styles.setupPrompt}>
               Please set up your payment account to receive payments
-            </Text>
+              </Text>
           )}
           
-          <TouchableOpacity
+              <TouchableOpacity
             style={styles.paymentButton}
             onPress={() => setShowStripeConnectModal(true)}
           >
             <Ionicons name="card-outline" size={20} color="#fff" />
             <Text style={styles.paymentButtonText}>
               {balance ? 'Manage Payment Account' : 'Set Up Payment Account'}
-            </Text>
-          </TouchableOpacity>
-        </View>
+                </Text>
+              </TouchableOpacity>
+            </View>
 
         {/* Logout Section */}
         <View style={styles.section}>
-          <TouchableOpacity
+            <TouchableOpacity
             style={styles.logoutButton}
             onPress={onLogout}
-          >
+            >
             <Ionicons name="log-out-outline" size={20} color="#dc3545" />
             <Text style={styles.logoutButtonText}>Logout</Text>
-          </TouchableOpacity>
-        </View>
-      </ScrollView>
+            </TouchableOpacity>
+          </View>
+          </ScrollView>
 
       {/* Edit Profile Modal */}
       <Modal
@@ -384,43 +374,43 @@ export default function ProfileScreen({ currentUser, onLogout, updateUser, navig
               <Text style={styles.modalTitle}>Edit Profile</Text>
               <TouchableOpacity onPress={closeEditProfileModal}>
                 <Ionicons name="close" size={24} color="#666" />
-              </TouchableOpacity>
-            </View>
+            </TouchableOpacity>
+          </View>
 
             <View style={styles.formGroup}>
               <Text style={styles.label}>Username</Text>
-              <TextInput
+                <TextInput
                 style={styles.input}
-                value={profileForm.username}
+                  value={profileForm.username}
                 onChangeText={(text) => setProfileForm({ ...profileForm, username: text })}
                 placeholder="Enter username"
-              />
-            </View>
+                />
+              </View>
 
             <View style={styles.formGroup}>
               <Text style={styles.label}>Email</Text>
-              <TextInput
+                <TextInput
                 style={styles.input}
-                value={profileForm.email}
+                  value={profileForm.email}
                 onChangeText={(text) => setProfileForm({ ...profileForm, email: text })}
                 placeholder="Enter email"
-                keyboardType="email-address"
-                autoCapitalize="none"
-              />
-            </View>
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                />
+              </View>
 
             <View style={styles.formGroup}>
               <Text style={styles.label}>Phone Number</Text>
-              <TextInput
+                <TextInput
                 style={styles.input}
-                value={profileForm.phoneNumber}
+                  value={profileForm.phoneNumber}
                 onChangeText={(text) => setProfileForm({ ...profileForm, phoneNumber: text })}
                 placeholder="Enter phone number"
-                keyboardType="phone-pad"
-              />
-            </View>
+                  keyboardType="phone-pad"
+                />
+              </View>
 
-            <TouchableOpacity
+                  <TouchableOpacity
               style={[styles.saveButton, editingProfile && styles.saveButtonDisabled]}
               onPress={handleSaveProfile}
               disabled={editingProfile}
@@ -449,25 +439,6 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#f5f5f5',
-  },
-  header: {
-    padding: 20,
-    backgroundColor: '#fff',
-    borderBottomWidth: 1,
-    borderBottomColor: '#e1e8ed',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  title: {
-    fontSize: 24,
-    fontWeight: 'bold',
-    color: '#1a1a1a',
-  },
-  subtitle: {
-    fontSize: 16,
-    color: '#666',
-    marginTop: 4,
   },
   content: {
     flex: 1,

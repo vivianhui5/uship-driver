@@ -18,7 +18,7 @@ const ScreenHeader = ({
     ]}>
       <View style={styles.headerContent}>
         {icon && (
-          <Ionicons name={icon} size={32} color="#007AFF" style={styles.headerIcon} />
+          <Ionicons name={icon} size={28} color="#007AFF" style={styles.headerIcon} />
         )}
         <View style={styles.headerText}>
           <Text style={styles.title}>{title}</Text>
@@ -65,15 +65,17 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   title: {
-    fontSize: 24,
-    fontWeight: 'bold',
-    color: '#333',
+    fontSize: 28,
+    fontWeight: '700',
+    color: '#1a1a1a',
     marginBottom: 4,
+    letterSpacing: -0.5,
   },
   subtitle: {
     fontSize: 16,
     color: '#666',
     lineHeight: 22,
+    letterSpacing: -0.2,
   },
   rightComponent: {
     marginLeft: 15,

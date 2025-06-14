@@ -16,7 +16,7 @@ const stripeAPICall = async (endpoint, method = 'POST', data = {}, stripe_accoun
   if (endpoint.startsWith('accounts/') && !stripe_account && !dataStripe_account) {
     throw new Error('Stripe account ID is required for account operations');
   }
-
+  
   const options = {
     method,
     headers: {
@@ -81,7 +81,7 @@ const stripeAPICall = async (endpoint, method = 'POST', data = {}, stripe_accoun
       stripeAccount: stripe_account
     });
     return responseData;
-  } catch (error) {
+      } catch (error) {
     console.error('Stripe API Error Details:', {
       message: error.message,
       endpoint,
@@ -131,12 +131,12 @@ export const createConnectAccount = async (driverId, driverInfo) => {
       
     // Update driver document with Connect account ID
     await setDoc(driverRef, {
-      stripeConnectAccountId: account.id,
+        stripeConnectAccountId: account.id,
       stripeAccountStatus: 'pending',
       updatedAt: new Date().toISOString()
     }, { merge: true });
       
-    return account.id;
+      return account.id;
   } catch (error) {
     console.error('Error creating Connect account:', {
       error: error.message,
@@ -167,16 +167,16 @@ export const createConnectOnboardingLink = async (driverId) => {
     }
     
     // Create account link for onboarding
-    const accountLink = await stripeAPICall('account_links', 'POST', {
+      const accountLink = await stripeAPICall('account_links', 'POST', {
       account: driverData.stripeConnectAccountId,
       refresh_url: 'https://uship.com/reauth',
       return_url: 'https://uship.com/return',
       type: 'account_onboarding',
       collect: 'currently_due'
     });
-    
-    return {
-      url: accountLink.url,
+      
+      return {
+        url: accountLink.url,
       expires_at: accountLink.expires_at
     };
   } catch (error) {
@@ -193,7 +193,7 @@ export const createConnectOnboardingLink = async (driverId) => {
  * Get Stripe configuration
  */
 export const getStripeConfig = () => {
-  return {
+      return {
     publishableKey: STRIPE_PUBLISHABLE_KEY
   };
 };
@@ -229,8 +229,8 @@ export const getConnectAccountStatus = async (driverId) => {
       stripe_account: driverData.stripeConnectAccountId
     });
     console.log('Stripe account response:', JSON.stringify(account, null, 2));
-    
-    const status = {
+      
+      const status = {
       isConnected: true,
       status: account.charges_enabled ? 'enabled' : 'pending',
       accountId: account.id,
@@ -240,7 +240,7 @@ export const getConnectAccountStatus = async (driverId) => {
     };
     
     console.log('Processed account status:', JSON.stringify(status, null, 2));
-    return status;
+      return status;
   } catch (error) {
     console.error('Error getting Connect account status:', {
       error: error.message,
@@ -532,7 +532,7 @@ export const updateExternalPayoutAccount = async (driverId) => {
       url: accountLink.url,
       expires_at: accountLink.expires_at
     });
-
+    
     return {
       url: accountLink.url,
       expires_at: accountLink.expires_at

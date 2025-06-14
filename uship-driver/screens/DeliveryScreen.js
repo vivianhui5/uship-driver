@@ -7,7 +7,8 @@ import {
   Alert,
   RefreshControl,
   ScrollView,
-  TouchableOpacity
+  TouchableOpacity,
+  ActivityIndicator
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -434,10 +435,11 @@ export default function DeliveryScreen() {
 
   return (
     <View style={styles.container}>
-      <View style={styles.header}>
-        <Text style={styles.title}>Available Tasks</Text>
-        <Text style={styles.subtitle}>Accept delivery requests and earn money</Text>
-      </View>
+      <ScreenHeader
+        icon="car-outline"
+        title="Available Deliveries"
+        subtitle="Find and accept convenient delivery requests to earn money."
+      />
       
       {/* Route Planning Section */}
       <View style={styles.routeSection}>
@@ -446,14 +448,23 @@ export default function DeliveryScreen() {
           onPress={() => setIsRouteExpanded(!isRouteExpanded)}
         >
           <View style={styles.routeHeaderLeft}>
-            <Ionicons name="map-outline" size={20} color="#007AFF" />
-            <Text style={styles.routeHeaderText}>Route Planning</Text>
+            <View style={styles.routeIconContainer}>
+              <Ionicons name="map-outline" size={20} color="#007AFF" />
+            </View>
+            <View>
+              <Text style={styles.routeHeaderText}>Route Planning</Text>
+              <Text style={styles.routeHeaderSubtext}>
+                Provide your route for optimal delivery tasks.
+              </Text>
+            </View>
           </View>
-          <Ionicons
-            name={isRouteExpanded ? 'chevron-up' : 'chevron-down'}
-            size={20}
-            color="#666"
-          />
+          <View style={styles.routeHeaderRight}>
+            <Ionicons
+              name={isRouteExpanded ? 'chevron-up' : 'chevron-down'}
+              size={20}
+              color="#666"
+            />
+          </View>
         </TouchableOpacity>
         
         {isRouteExpanded && (
@@ -477,16 +488,22 @@ export default function DeliveryScreen() {
             />
 
             {loadingDistances && (
-              <Text style={styles.calculatingText}>⏱️ Calculating driving times...</Text>
+              <View style={styles.calculatingContainer}>
+                <ActivityIndicator color="#007AFF" size="small" />
+                <Text style={styles.calculatingText}>Calculating driving times...</Text>
+              </View>
             )}
 
             {selectedStart && selectedDestination && !loadingDistances && (
               <View style={styles.routeStatsContainer}>
-                <Text style={styles.routeSetText}>
-                  ✅ Showing all tasks with detour times
-                </Text>
+                <View style={styles.routeStatsContent}>
+                  <Ionicons name="checkmark-circle" size={20} color="#28a745" />
+                  <Text style={styles.routeSetText}>
+                    Showing all tasks with detour times
+                  </Text>
+                </View>
                 <Text style={styles.filterStatsText}>
-                  📊 Found {ordersWithDistance.length} tasks
+                  Found {ordersWithDistance.length} tasks
                 </Text>
               </View>
             )}
@@ -589,43 +606,106 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    backgroundColor: '#fff',
+    padding: 16,
+    borderRadius: 12,
+    shadowColor: '#000',
+    shadowOffset: {
+      width: 0,
+      height: 2,
+    },
+    shadowOpacity: 0.1,
+    shadowRadius: 3.84,
+    elevation: 5,
   },
   routeHeaderLeft: {
     flexDirection: 'row',
     alignItems: 'center',
+    flex: 1,
+    marginRight: 50,
+  },
+  routeIconContainer: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#F0F7FF',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 10,
   },
   routeHeaderText: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    marginLeft: 10,
-    color: '#333',
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#1a1a1a',
+    marginBottom: 2,
+    flexShrink: 1,
+  },
+  routeHeaderSubtext: {
+    fontSize: 13,
+    color: '#666',
+    flexShrink: 1,
+  },
+  routeHeaderRight: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#f8f9fa',
+    justifyContent: 'center',
+    alignItems: 'center',
+    flexShrink: 0,
   },
   routeContent: {
-    marginBottom: 10,
+    backgroundColor: '#fff',
+    marginTop: 12,
+    padding: 16,
+    borderRadius: 12,
+    shadowColor: '#000',
+    shadowOffset: {
+      width: 0,
+      height: 2,
+    },
+    shadowOpacity: 0.1,
+    shadowRadius: 3.84,
+    elevation: 5,
   },
   addressInput: {
-    marginBottom: 10,
+    marginBottom: 12,
+  },
+  calculatingContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 12,
+    backgroundColor: '#f8f9fa',
+    borderRadius: 8,
+    marginTop: 8,
   },
   calculatingText: {
     fontSize: 14,
     color: '#666',
-    textAlign: 'center',
-    marginBottom: 10,
+    marginLeft: 8,
   },
   routeStatsContainer: {
-    marginBottom: 10,
-    textAlign: 'center',
+    marginTop: 12,
+    padding: 12,
+    backgroundColor: '#f8f9fa',
+    borderRadius: 8,
+  },
+  routeStatsContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 4,
   },
   routeSetText: {
     fontSize: 14,
     color: '#28a745',
-    textAlign: 'center',
-    marginBottom: 10,
+    marginLeft: 8,
+    fontWeight: '500',
   },
   filterStatsText: {
     fontSize: 12,
     color: '#666',
     textAlign: 'center',
-    marginTop: 5,
+    marginTop: 4,
   },
 }); 

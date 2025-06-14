@@ -16,6 +16,7 @@ import { getDriverActiveOrders, updateOrderStatus } from '../services/orderServi
 import { startLiveLocationSharing, stopLiveLocationSharing, pauseLiveLocationSharing, resumeLiveLocationSharing } from '../services/locationService';
 import { sendCompleteMessage, createOrFindConversation } from '../services/messagingService';
 import { transferFundsToDriver } from '../services/paymentService';
+import ScreenHeader from '../components/ScreenHeader';
 
 export default function MyTasksScreen() {
   const navigation = useNavigation();
@@ -262,10 +263,11 @@ export default function MyTasksScreen() {
 
   return (
     <View style={styles.container}>
-      <View style={styles.header}>
-        <Text style={styles.title}>My Tasks</Text>
-        <Text style={styles.subtitle}>Manage your accepted deliveries</Text>
-      </View>
+      <ScreenHeader
+        icon="list-outline"
+        title="Accepted Deliveries"
+        subtitle="Manage your accepted deliveries."
+      />
 
       {acceptedOrders.length === 0 ? (
         <View style={styles.emptyContainer}>

@@ -96,14 +96,14 @@ const MyTaskOrderCard = ({
         title = 'Update Order Status';
         message = 'Have you successfully picked up the package from the customer?';
         newStatus = 'picked-up';
-        notificationMessage = '🚚 Package has been picked up! Your delivery is now in progress.';
+        notificationMessage = '📦 Package has been picked up! Your delivery is now in progress.';
         break;
 
       case 'picked-up':
         title = 'Start Delivery Route';
         message = 'Are you ready to start the delivery route?\n\nThis will begin sharing your live location with the customer so they can track your progress.';
         newStatus = 'on-the-way';
-        notificationMessage = '📍 Your delivery is now on the way! You can track the driver\'s location in real-time.';
+        notificationMessage = '🚚 Your delivery is now on the way! You can track the driver\'s location in real-time.';
         break;
 
       case 'on-the-way':

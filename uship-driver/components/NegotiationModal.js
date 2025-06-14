@@ -104,9 +104,9 @@ const NegotiationModal = ({
 
     try {
       console.log('🚀 Submitting negotiation...');
-      await onSubmit(negotiationData);
+    await onSubmit(negotiationData);
       console.log('✅ Negotiation submitted successfully');
-      onClose();
+    onClose();
     } catch (error) {
       console.error('❌ Error submitting negotiation:', error);
       Alert.alert('Error', 'Failed to submit negotiation. Please try again.');

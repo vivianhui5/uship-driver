@@ -81,8 +81,8 @@ const testOrders = [
     height: 12,
     weight: 25,
     notes: 'Handle with care - fragile items',
-    deadline: Timestamp.fromDate(new Date('2024-03-20T15:00:00Z')),  // Fixed deadline
-    createdAt: Timestamp.fromDate(new Date('2024-03-19T10:00:00Z'))  // Fixed creation date
+    deadline: Timestamp.fromDate(new Date('2024-03-20T15:00:00Z')),
+    createdAt: Timestamp.fromDate(new Date('2024-03-19T10:00:00Z'))
   },
   {
     id: 'order_2',
@@ -107,12 +107,114 @@ const testOrders = [
     height: 18,
     weight: 45,
     notes: 'Large furniture item - requires two people',
-    deadline: Timestamp.fromDate(new Date('2026-03-21T18:00:00Z')),  // Fixed deadline
-    createdAt: Timestamp.fromDate(new Date('2024-03-19T11:00:00Z'))  // Fixed creation date
+    deadline: Timestamp.fromDate(new Date('2026-03-21T18:00:00Z')),
+    createdAt: Timestamp.fromDate(new Date('2024-03-19T11:00:00Z'))
+  },
+  {
+    id: 'order_3',
+    userId: 'customer_1',
+    userName: 'John Doe',
+    userEmail: 'john@example.com',
+    status: 'pending',
+    accepted: '',
+    bidPrice: 150.00,
+    pickupAddress: '1600 Pennsylvania Ave NW, Washington, DC 20500',
+    pickupCoords: {
+      lat: 38.8977,
+      lon: -77.0365
+    },
+    destinationAddress: '350 5th Ave, New York, NY 10118',
+    destinationCoords: {
+      lat: 40.7484,
+      lon: -73.9857
+    },
+    length: 48,
+    width: 36,
+    height: 24,
+    weight: 75,
+    notes: 'Office equipment - multiple boxes',
+    deadline: Timestamp.fromDate(new Date('2024-03-25T17:00:00Z')),
+    createdAt: Timestamp.fromDate(new Date('2024-03-20T09:00:00Z'))
+  },
+  {
+    id: 'order_4',
+    userId: 'customer_2',
+    userName: 'Jane Smith',
+    userEmail: 'jane@example.com',
+    status: 'pending',
+    accepted: '',
+    bidPrice: 120.00,
+    pickupAddress: '1 World Trade Center, New York, NY 10007',
+    pickupCoords: {
+      lat: 40.7127,
+      lon: -74.0134
+    },
+    destinationAddress: '1 Faneuil Hall Sq, Boston, MA 02109',
+    destinationCoords: {
+      lat: 42.3597,
+      lon: -71.0542
+    },
+    length: 42,
+    width: 30,
+    height: 20,
+    weight: 60,
+    notes: 'Art pieces - temperature controlled',
+    deadline: Timestamp.fromDate(new Date('2024-03-26T14:00:00Z')),
+    createdAt: Timestamp.fromDate(new Date('2024-03-20T10:00:00Z'))
+  },
+  {
+    id: 'order_5',
+    userId: 'customer_1',
+    userName: 'John Doe',
+    userEmail: 'john@example.com',
+    status: 'pending',
+    accepted: '',
+    bidPrice: 180.00,
+    pickupAddress: '1400 University Ave, Charlottesville, VA 22903',
+    pickupCoords: {
+      lat: 38.0336,
+      lon: -78.5079
+    },
+    destinationAddress: '1 Faneuil Hall Sq, Boston, MA 02109',
+    destinationCoords: {
+      lat: 42.3597,
+      lon: -71.0542
+    },
+    length: 60,
+    width: 48,
+    height: 36,
+    weight: 120,
+    notes: 'University research equipment - fragile',
+    deadline: Timestamp.fromDate(new Date('2024-03-27T16:00:00Z')),
+    createdAt: Timestamp.fromDate(new Date('2024-03-20T11:00:00Z'))
+  },
+  {
+    id: 'order_6',
+    userId: 'customer_2',
+    userName: 'Jane Smith',
+    userEmail: 'jane@example.com',
+    status: 'pending',
+    accepted: '',
+    bidPrice: 90.00,
+    pickupAddress: '350 5th Ave, New York, NY 10118',
+    pickupCoords: {
+      lat: 40.7484,
+      lon: -73.9857
+    },
+    destinationAddress: '1600 Pennsylvania Ave NW, Washington, DC 20500',
+    destinationCoords: {
+      lat: 38.8977,
+      lon: -77.0365
+    },
+    length: 36,
+    width: 24,
+    height: 18,
+    weight: 45,
+    notes: 'Document boxes - confidential',
+    deadline: Timestamp.fromDate(new Date('2024-03-28T15:00:00Z')),
+    createdAt: Timestamp.fromDate(new Date('2024-03-20T12:00:00Z'))
   }
 ];
-
-
 
 async function populateTestData() {
   try {
@@ -131,7 +233,6 @@ async function populateTestData() {
       await setDoc(doc(db, 'orders', order.id), order);
       console.log(`Added order: ${order.id}`);
     }
-
 
     console.log('\nTest data population completed successfully!');
   } catch (error) {

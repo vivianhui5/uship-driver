@@ -24,7 +24,7 @@ export const getAllOrders = async () => {
     const querySnapshot = await getDocs(q);
     
     return querySnapshot.docs.map(doc => ({
-      id: doc.id,
+        id: doc.id,
       ...doc.data()
     }));
   } catch (error) {
@@ -67,19 +67,75 @@ export const getUserOrders = async (userId) => {
  */
 export const getOrdersBetweenUsers = async (userId1, userId2) => {
   try {
-    const orders = await getAllOrders();
+    console.log('🔍 Finding orders between users:', { userId1, userId2 });
     
-    const filteredOrders = orders.filter(order => {
-      const isMyOrderAcceptedByOther = order.userId === userId1 && 
-                                      order.acceptedBy && 
-                                      order.acceptedBy.driverId === userId2;
-      
-      const isOtherOrderAcceptedByMe = order.userId === userId2 && 
-                                      order.acceptedBy && 
-                                      order.acceptedBy.driverId === userId1;
-      
-      return isMyOrderAcceptedByOther || isOtherOrderAcceptedByMe;
-    });
+    const ordersRef = collection(db, 'orders');
+    const q = query(
+      ordersRef,
+      where('status', 'in', ['pending', 'accepted', 'picked-up', 'on-the-way', 'delivered'])
+    );
+    const querySnapshot = await getDocs(q);
+    
+    console.log('📦 Total orders found:', querySnapshot.docs.length);
+    
+    const filteredOrders = querySnapshot.docs
+      .map(doc => {
+        const orderData = {
+          id: doc.id,
+          ...doc.data()
+        };
+        console.log('📄 Processing order:', {
+          id: orderData.id,
+          userId: orderData.userId,
+          driverId: orderData.driverId,
+          status: orderData.status
+        });
+        return orderData;
+      })
+      .filter(order => {
+        // Check all possible combinations of userId and driverId
+        const isUser1Customer = order.userId === userId1 && order.driverId === userId2;
+        const isUser2Customer = order.userId === userId2 && order.driverId === userId1;
+        
+        console.log('🔍 Checking order match:', {
+          orderId: order.id,
+          isUser1Customer,
+          isUser2Customer,
+          orderUserId: order.userId,
+          orderDriverId: order.driverId,
+          userId1,
+          userId2
+        });
+        
+        const isMatch = isUser1Customer || isUser2Customer;
+        
+        if (isMatch) {
+          console.log('✅ Found matching order:', {
+            orderId: order.id,
+            userId: order.userId,
+            driverId: order.driverId,
+            status: order.status,
+            matchType: isUser1Customer ? 'User1 is customer' : 'User2 is customer'
+          });
+        } else {
+          console.log('❌ Order does not match:', {
+            orderId: order.id,
+            reason: !order.userId ? 'No userId' : 
+                    !order.driverId ? 'No driverId' :
+                    'No matching combination'
+          });
+        }
+        
+        return isMatch;
+      });
+
+    console.log('📊 Filtered orders count:', filteredOrders.length);
+    console.log('📋 Final filtered orders:', filteredOrders.map(order => ({
+      id: order.id,
+      userId: order.userId,
+      driverId: order.driverId,
+      status: order.status
+    })));
 
     // Sort by deadline then by creation date
     filteredOrders.sort((a, b) => {
@@ -99,7 +155,7 @@ export const getOrdersBetweenUsers = async (userId1, userId2) => {
 
     return filteredOrders;
   } catch (error) {
-    console.error('Error getting orders between users:', error);
+    console.error('❌ Error getting orders between users:', error);
     throw error;
   }
 };

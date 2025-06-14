@@ -70,11 +70,13 @@ const PickupTimeModal = ({
   const formatTime = (date) => {
     if (!date) return '';
     
-    return date.toLocaleTimeString('en-US', {
-      hour: 'numeric',
-      minute: '2-digit',
-      hour12: true
-    });
+    const hours = date.getHours();
+    const minutes = date.getMinutes();
+    const ampm = hours >= 12 ? 'PM' : 'AM';
+    const displayHours = hours % 12 || 12;
+    const displayMinutes = minutes.toString().padStart(2, '0');
+    
+    return `${displayHours}:${displayMinutes} ${ampm}`;
   };
 
   // Calendar generation
@@ -144,6 +146,7 @@ const PickupTimeModal = ({
   // Generate hours (1-12) and minutes (0, 15, 30, 45)
   const hours = Array.from({ length: 12 }, (_, i) => i + 1);
   const minutes = [0, 15, 30, 45];
+  const periods = ['AM', 'PM'];
 
   const SimpleScroller = ({ items, selectedValue, onValueChange, renderItem }) => {
     const scrollRef = useRef();
@@ -223,6 +226,16 @@ const PickupTimeModal = ({
 
   const calendar = generateCalendar(currentMonth);
 
+  // Helper to robustly convert Firestore Timestamp, JS Date, or string to JS Date
+  function toDisplayDate(val) {
+    if (!val) return null;
+    if (typeof val.toDate === 'function') return val.toDate(); // Firestore Timestamp
+    if (val instanceof Date) return val;
+    // Try parsing string or number
+    const d = new Date(val);
+    return isNaN(d.getTime()) ? null : d;
+  }
+
   return (
     <Modal
       visible={visible}
@@ -292,14 +305,24 @@ const PickupTimeModal = ({
                         <Text style={styles.orderRoute}>To: {order.destinationAddress}</Text>
                         <Text style={styles.orderPackage}>{order.packageDescription}</Text>
                         {order.deadline && (
-                          <Text style={styles.orderDeadline}>
-                            Deadline: {new Date(order.deadline).toLocaleDateString()} {new Date(order.deadline).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}
-                          </Text>
+                          (() => {
+                            const deadlineDate = toDisplayDate(order.deadline);
+                            return deadlineDate ? (
+                              <Text style={styles.orderDeadline}>
+                                Deadline: {formatDate(deadlineDate)} at {formatTime(deadlineDate)}
+                              </Text>
+                            ) : null;
+                          })()
                         )}
                         {order.actualPickupTime && (
-                          <Text style={styles.existingPickupTime}>
-                            ✅ Pickup scheduled: {new Date(order.actualPickupTime).toLocaleDateString()} {new Date(order.actualPickupTime).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}
-                          </Text>
+                          (() => {
+                            const pickupDate = toDisplayDate(order.actualPickupTime);
+                            return pickupDate ? (
+                              <Text style={styles.existingPickupTime}>
+                                ✅ Pickup scheduled: {formatDate(pickupDate)} at {formatTime(pickupDate)}
+                              </Text>
+                            ) : null;
+                          })()
                         )}
                       </View>
                     </TouchableOpacity>
@@ -492,26 +515,18 @@ const PickupTimeModal = ({
                       items={minutes}
                       selectedValue={selectedMinute}
                       onValueChange={setSelectedMinute}
+                      renderItem={(minute) => minute.toString().padStart(2, '0')}
                     />
                   </View>
 
                   {/* AM/PM Toggle */}
                   <View style={styles.timeColumn}>
                     <Text style={styles.timeLabel}>Period</Text>
-                    <View style={styles.ampmContainer}>
-                      <TouchableOpacity
-                        style={[styles.ampmButton, isAM && styles.selectedAmPm]}
-                        onPress={() => setIsAM(true)}
-                      >
-                        <Text style={[styles.ampmText, isAM && styles.selectedAmPmText]}>AM</Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        style={[styles.ampmButton, !isAM && styles.selectedAmPm]}
-                        onPress={() => setIsAM(false)}
-                      >
-                        <Text style={[styles.ampmText, !isAM && styles.selectedAmPmText]}>PM</Text>
-                      </TouchableOpacity>
-                    </View>
+                    <SimpleScroller
+                      items={periods}
+                      selectedValue={isAM ? 'AM' : 'PM'}
+                      onValueChange={(period) => setIsAM(period === 'AM')}
+                    />
                   </View>
                 </View>
 

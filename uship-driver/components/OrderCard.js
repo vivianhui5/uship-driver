@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Alert } from 'react-native';
 import { formatDate, formatDeadline } from '../utils/dateUtils';
 import { getDeadlineUrgency } from '../utils/distanceUtils';
@@ -23,7 +23,8 @@ const OrderCard = ({
   onResumeLocationSharing,
   onStopLocationSharing
 }) => {
-  const deadlineInfo = getDeadlineUrgency(order.deadline);
+  const deadlineDate = order.deadline?.toDate ? order.deadline.toDate() : new Date(order.deadline);
+  const deadlineInfo = order.deadline ? getDeadlineUrgency(deadlineDate) : null;
 
   const sendOrderUpdateMessage = async (message) => {
     try {
@@ -194,11 +195,53 @@ const OrderCard = ({
   return (
     <View style={styles.orderCard}>
       <View style={styles.orderHeader}>
-        <Text style={styles.priceText}>${order.bidPrice}</Text>
-        <Text style={styles.dateText}>Created: {formatDate(order.createdAt)}</Text>
+        <View style={styles.statusContainer}>
+          <Ionicons 
+            name="cube-outline" 
+            size={20} 
+            color="#007AFF" 
+          />
+          <Text style={styles.priceText}>${order.bidPrice}</Text>
+        </View>
+        <Text style={styles.dateText}>
+          {formatDate(order.createdAt)}
+        </Text>
+      </View>
+      
+      <View style={styles.routeContainer}>
+        <View style={styles.routePoint}>
+          <Ionicons name="location" size={16} color="#007AFF" />
+          <Text style={styles.addressText} numberOfLines={1}>
+            {order.pickupAddress}
+          </Text>
+        </View>
+        <View style={styles.routeLine} />
+        <View style={styles.routePoint}>
+          <Ionicons name="location" size={16} color="#28a745" />
+          <Text style={styles.addressText} numberOfLines={1}>
+            {order.destinationAddress}
+          </Text>
+        </View>
       </View>
 
-      {/* Time Information */}
+      <View style={styles.customerSection}>
+        <View style={styles.customerInfo}>
+          <Ionicons name="person-outline" size={16} color="#666" />
+          <Text style={styles.customerText}>{order.userName || 'Customer'}</Text>
+        </View>
+      </View>
+
+      {order.deadline && (
+        <View style={styles.deadlineSection}>
+          <View style={styles.deadlineContainer}>
+            <Ionicons name="time-outline" size={20} color="#666" />
+            <Text style={[styles.deadlineText, { color: deadlineInfo?.color || '#666' }]}>
+              {formatDeadline(deadlineDate)} {deadlineInfo?.text ? `(${deadlineInfo.text})` : ''}
+            </Text>
+          </View>
+        </View>
+      )}
+
       {order.extraTime !== undefined && order.extraTime < 999999 && (
         <View style={styles.timeSection}>
           <Text style={styles.timeLabel}>Extra Driving Time:</Text>
@@ -211,52 +254,31 @@ const OrderCard = ({
         </View>
       )}
 
-      {/* Deadline Section */}
-      {deadlineInfo && (
-        <View style={styles.deadlineSection}>
-          <Text style={styles.deadlineLabel}>Deadline:</Text>
-          <Text style={[styles.deadlineText, { color: deadlineInfo.color }]}>
-            {formatDeadline(order.deadline)} ({deadlineInfo.text})
-          </Text>
+      <View style={styles.packageSection}>
+        <Text style={styles.sectionTitle}>Package Information</Text>
+        <View style={styles.packageGrid}>
+          <View style={styles.packageItem}>
+            <Ionicons name="cube-outline" size={20} color="#666" />
+            <Text style={styles.packageLabel}>Dimensions</Text>
+            <Text style={styles.packageValue}>
+              {order.length}" × {order.width}" × {order.height}"
+            </Text>
+          </View>
+          <View style={styles.packageItem}>
+            <Ionicons name="scale-outline" size={20} color="#666" />
+            <Text style={styles.packageLabel}>Weight</Text>
+            <Text style={styles.packageValue}>{order.weight} lbs</Text>
+          </View>
         </View>
-      )}
-      
-      <View style={styles.addressSection}>
-        <Text style={styles.addressLabel}>Pickup:</Text>
-        <Text style={styles.addressText}>{order.pickupAddress}</Text>
-        {order.pickupCoords && order.pickupCoords.lat && order.pickupCoords.lng && (
-          <Text style={styles.coordinateText}>
-            📍 {order.pickupCoords.lat.toFixed(6)}, {order.pickupCoords.lng.toFixed(6)}
-          </Text>
-        )}
-      </View>
-      
-      <View style={styles.addressSection}>
-        <Text style={styles.addressLabel}>Destination:</Text>
-        <Text style={styles.addressText}>{order.destinationAddress}</Text>
-        {order.destinationCoords && order.destinationCoords.lat && order.destinationCoords.lng && (
-          <Text style={styles.coordinateText}>
-            📍 {order.destinationCoords.lat.toFixed(6)}, {order.destinationCoords.lng.toFixed(6)}
-          </Text>
-        )}
-      </View>
-      
-      <View style={styles.packageInfo}>
-        <Text style={styles.packageLabel}>Package:</Text>
-        <Text style={styles.dimensionsText}>
-          <Text style={styles.highlightedNumbers}>{order.length}" × {order.width}" × {order.height}" • {order.weight} lbs</Text>
-        </Text>
-      </View>
-
-      <View style={styles.customerInfo}>
-        <Text style={styles.customerLabel}>Customer:</Text>
-        <Text style={styles.customerText}>{order.userName}</Text>
       </View>
 
       {order.notes && (
         <View style={styles.notesSection}>
-          <Text style={styles.notesLabel}>Notes:</Text>
-          <Text style={styles.notesText}>{order.notes}</Text>
+          <Text style={styles.sectionTitle}>Notes</Text>
+          <View style={styles.notesContainer}>
+            <Ionicons name="document-text-outline" size={20} color="#666" />
+            <Text style={styles.notesText}>{order.notes}</Text>
+          </View>
         </View>
       )}
 
@@ -306,13 +328,13 @@ const OrderCard = ({
       )}
 
       <View style={styles.actionButtons}>
-      <TouchableOpacity
+        <TouchableOpacity
           style={[styles.actionButton, startingLocationShare && styles.buttonDisabled]}
           onPress={onPress}
           disabled={startingLocationShare}
-      >
-        <Text style={styles.actionButtonText}>{buttonText}</Text>
-      </TouchableOpacity>
+        >
+          <Text style={styles.actionButtonText}>{buttonText}</Text>
+        </TouchableOpacity>
 
         {onChatPress && (
           <TouchableOpacity
@@ -331,17 +353,14 @@ const OrderCard = ({
 const styles = StyleSheet.create({
   orderCard: {
     backgroundColor: '#fff',
-    borderRadius: 12,
+    borderRadius: 16,
     padding: 16,
     marginBottom: 16,
     shadowColor: '#000',
-    shadowOffset: {
-      width: 0,
-      height: 2,
-    },
+    shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.1,
-    shadowRadius: 3.84,
-    elevation: 5,
+    shadowRadius: 8,
+    elevation: 3,
   },
   orderHeader: {
     flexDirection: 'row',
@@ -349,139 +368,131 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 12,
   },
+  statusContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
   priceText: {
-    fontSize: 24,
+    fontSize: 20,
     fontWeight: 'bold',
     color: '#007AFF',
+    marginLeft: 8,
   },
   dateText: {
     fontSize: 12,
     color: '#666',
   },
-  addressSection: {
-    marginBottom: 8,
+  routeContainer: {
+    marginBottom: 16,
   },
-  addressLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#666',
-    marginBottom: 2,
+  routePoint: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginVertical: 4,
+  },
+  routeLine: {
+    width: 2,
+    height: 20,
+    backgroundColor: '#e1e5e9',
+    marginLeft: 7,
   },
   addressText: {
     fontSize: 14,
     color: '#333',
-    marginBottom: 4,
+    marginLeft: 8,
+    flex: 1,
   },
-  packageInfo: {
-    marginVertical: 8,
-    padding: 8,
-    backgroundColor: '#f8f9fa',
-    borderRadius: 6,
-  },
-  packageLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#666',
-    marginBottom: 2,
-  },
-  dimensionsText: {
-    fontSize: 12,
-    color: '#666',
-  },
-  highlightedNumbers: {
-    fontSize: 12,
-    color: '#666',
-    backgroundColor: '#ffff99',
-    paddingHorizontal: 4,
-    paddingVertical: 2,
-    borderRadius: 4,
+  customerSection: {
+    marginBottom: 12,
   },
   customerInfo: {
-    marginVertical: 4,
-  },
-  customerLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#666',
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#f8f9fa',
+    padding: 8,
+    borderRadius: 8,
   },
   customerText: {
     fontSize: 14,
     color: '#333',
-  },
-  notesSection: {
-    marginTop: 8,
-    padding: 8,
-    backgroundColor: '#fff3cd',
-    borderRadius: 6,
-    borderLeftWidth: 3,
-    borderLeftColor: '#ffc107',
-  },
-  notesLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#856404',
-    marginBottom: 2,
-  },
-  notesText: {
-    fontSize: 13,
-    color: '#856404',
-    fontStyle: 'italic',
+    marginLeft: 8,
   },
   deadlineSection: {
-    marginBottom: 8,
+    marginBottom: 12,
   },
-  deadlineLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#666',
-    marginBottom: 2,
+  deadlineContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#f8f9fa',
+    padding: 12,
+    borderRadius: 8,
   },
   deadlineText: {
-    fontSize: 14,
-    fontWeight: 'bold',
+    fontSize: 16,
+    color: '#333',
+    marginLeft: 12,
   },
   timeSection: {
-    marginBottom: 8,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
   },
   timeLabel: {
-    fontSize: 12,
-    fontWeight: '600',
+    fontSize: 14,
     color: '#666',
-    marginBottom: 2,
   },
   timeText: {
     fontSize: 14,
-    fontWeight: 'bold',
+    fontWeight: '500',
   },
-  actionButtons: {
-    marginTop: 12,
-    gap: 8,
+  packageSection: {
+    marginBottom: 16,
   },
-  actionButton: {
-    backgroundColor: '#28a745',
-    paddingVertical: 12,
-    paddingHorizontal: 20,
-    borderRadius: 8,
-    alignItems: 'center',
-    flexDirection: 'row',
-    justifyContent: 'center',
-  },
-  actionButtonText: {
-    color: '#fff',
+  sectionTitle: {
     fontSize: 16,
-    fontWeight: 'bold',
+    fontWeight: '600',
+    color: '#333',
+    marginBottom: 12,
   },
-  secondaryButton: {
-    backgroundColor: '#fff',
-    borderWidth: 1,
-    borderColor: '#007AFF',
+  packageGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    marginHorizontal: -8,
   },
-  secondaryButtonText: {
-    color: '#007AFF',
-    marginLeft: 8,
+  packageItem: {
+    width: '50%',
+    padding: 8,
+    alignItems: 'center',
   },
-  buttonDisabled: {
-    opacity: 0.5,
+  packageLabel: {
+    fontSize: 14,
+    color: '#666',
+    marginTop: 8,
+    marginBottom: 4,
+  },
+  packageValue: {
+    fontSize: 16,
+    fontWeight: '500',
+    color: '#333',
+    textAlign: 'center',
+  },
+  notesSection: {
+    marginBottom: 16,
+  },
+  notesContainer: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    backgroundColor: '#f8f9fa',
+    padding: 12,
+    borderRadius: 8,
+  },
+  notesText: {
+    flex: 1,
+    fontSize: 16,
+    color: '#333',
+    marginLeft: 12,
+    lineHeight: 24,
   },
   locationControls: {
     marginTop: 12,
@@ -523,10 +534,35 @@ const styles = StyleSheet.create({
     borderTopColor: '#e1e8ed',
     paddingTop: 12,
   },
-  coordinateText: {
-    fontSize: 12,
-    color: '#666',
-    marginTop: 2,
+  actionButtons: {
+    marginTop: 16,
+    gap: 8,
+  },
+  actionButton: {
+    backgroundColor: '#28a745',
+    paddingVertical: 12,
+    paddingHorizontal: 20,
+    borderRadius: 8,
+    alignItems: 'center',
+    flexDirection: 'row',
+    justifyContent: 'center',
+  },
+  actionButtonText: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: 'bold',
+  },
+  secondaryButton: {
+    backgroundColor: '#fff',
+    borderWidth: 1,
+    borderColor: '#007AFF',
+  },
+  secondaryButtonText: {
+    color: '#007AFF',
+    marginLeft: 8,
+  },
+  buttonDisabled: {
+    opacity: 0.5,
   },
 });
 
