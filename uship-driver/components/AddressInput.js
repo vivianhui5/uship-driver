@@ -44,21 +44,70 @@ export default function AddressInput({
 
   const handleSelectAddress = async (placeId) => {
     try {
-      const response = await fetch(
-        `https://maps.googleapis.com/maps/api/place/details/json?place_id=${placeId}&key=${GOOGLE_MAPS_API_KEY}`
+      // First get the formatted address from Places API
+      const placesResponse = await fetch(
+        `https://maps.googleapis.com/maps/api/place/details/json?place_id=${placeId}&fields=formatted_address,name&key=${GOOGLE_MAPS_API_KEY}`
       );
-      const data = await response.json();
+      const placesData = await placesResponse.json();
       
-      if (data.result) {
-        console.log('📍 Selected address details:', data.result);
-        const address = data.result.formatted_address;
-        onChangeText(address);
-        onSelectAddress(data.result);
-        setShowPredictions(false);
-        setPredictions([]);
+      if (placesData.result) {
+        console.log('📍 Selected address details:', placesData.result);
+        const formattedAddress = placesData.result.formatted_address;
+        
+        // Then get coordinates using Geocoding API
+        const geocodeResponse = await fetch(
+          `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(formattedAddress)}&key=${GOOGLE_MAPS_API_KEY}`
+        );
+        const geocodeData = await geocodeResponse.json();
+        
+        if (geocodeData.results && geocodeData.results[0]?.geometry?.location) {
+          const location = geocodeData.results[0].geometry.location;
+          console.log('📍 Geocoding result:', geocodeData.results[0]);
+          const address = {
+            formatted_address: formattedAddress,
+            geometry: {
+              location: {
+                lat: location.lat,
+                lng: location.lng
+              }
+            }
+          };
+          console.log('📍 Structured address with coordinates:', address);
+          onChangeText(address.formatted_address);
+          onSelectAddress(address);
+          setShowPredictions(false);
+          setPredictions([]);
+        } else {
+          console.error('❌ No geometry data in geocode response:', geocodeData);
+          // Try one more time with the prediction description
+          const prediction = predictions.find(p => p.place_id === placeId);
+          if (prediction) {
+            const retryResponse = await fetch(
+              `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(prediction.description)}&key=${GOOGLE_MAPS_API_KEY}`
+            );
+            const retryData = await retryResponse.json();
+            if (retryData.results && retryData.results[0]?.geometry?.location) {
+              const location = retryData.results[0].geometry.location;
+              const address = {
+                formatted_address: prediction.description,
+                geometry: {
+                  location: {
+                    lat: location.lat,
+                    lng: location.lng
+                  }
+                }
+              };
+              console.log('📍 Retry successful with coordinates:', address);
+              onChangeText(address.formatted_address);
+              onSelectAddress(address);
+              setShowPredictions(false);
+              setPredictions([]);
+            }
+          }
+        }
       }
     } catch (error) {
-      console.error('Error fetching place details:', error);
+      console.error('Error fetching address details:', error);
     }
   };
 

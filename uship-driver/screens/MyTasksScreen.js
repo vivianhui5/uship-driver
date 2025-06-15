@@ -387,23 +387,25 @@ export default function MyTasksScreen() {
   };
 
   const renderTabBar = () => (
-    <View style={styles.tabBar}>
-      <TouchableOpacity
-        style={[styles.tab, activeTab === 'current' && styles.activeTab]}
-        onPress={() => setActiveTab('current')}
-      >
-        <Text style={[styles.tabText, activeTab === 'current' && styles.activeTabText]}>
-          Current Deliveries
-        </Text>
-      </TouchableOpacity>
-      <TouchableOpacity
-        style={[styles.tab, activeTab === 'delivered' && styles.activeTab]}
-        onPress={() => setActiveTab('delivered')}
-      >
-        <Text style={[styles.tabText, activeTab === 'delivered' && styles.activeTabText]}>
-          Delivered
-        </Text>
-      </TouchableOpacity>
+    <View style={styles.tabBarWrapper}>
+      <View style={styles.tabBar}>
+        <TouchableOpacity
+          style={[styles.tab, activeTab === 'current' && styles.activeTab]}
+          onPress={() => setActiveTab('current')}
+        >
+          <Text style={[styles.tabText, activeTab === 'current' && styles.activeTabText]}>
+            Current Deliveries
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.tab, activeTab === 'delivered' && styles.activeTab]}
+          onPress={() => setActiveTab('delivered')}
+        >
+          <Text style={[styles.tabText, activeTab === 'delivered' && styles.activeTabText]}>
+            Delivered
+          </Text>
+        </TouchableOpacity>
+      </View>
     </View>
   );
 
@@ -503,23 +505,31 @@ const styles = StyleSheet.create({
     color: '#999',
     textAlign: 'center',
   },
+  tabBarWrapper: {
+    paddingHorizontal: 16,
+    marginBottom: 16,
+  },
   tabBar: {
     flexDirection: 'row',
+    padding: 4,
+    gap: 4,
     backgroundColor: '#fff',
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: '#e1e5e9',
+    borderRadius: 12,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 2,
   },
   tab: {
     flex: 1,
     paddingVertical: 12,
     alignItems: 'center',
-    marginHorizontal: 4,
     borderRadius: 8,
+    backgroundColor: 'transparent',
   },
   activeTab: {
-    backgroundColor: '#f0f0f0',
+    backgroundColor: '#007AFF',
   },
   tabText: {
     fontSize: 14,
@@ -527,7 +537,7 @@ const styles = StyleSheet.create({
     color: '#666',
   },
   activeTabText: {
-    color: '#007AFF',
+    color: '#fff',
   },
   header: {
     padding: 20,

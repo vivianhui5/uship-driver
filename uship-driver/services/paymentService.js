@@ -586,6 +586,20 @@ export const processCustomerPayment = async (orderId, customerId, amount) => {
       throw new Error('Customer has no Stripe account');
     }
 
+    // Get order data to find the payment method ID
+    const orderRef = doc(db, 'orders', orderId);
+    const orderDoc = await getDoc(orderRef);
+    
+    if (!orderDoc.exists()) {
+      throw new Error('Order not found');
+    }
+    
+    const orderData = orderDoc.data();
+    
+    if (!orderData.paymentMethodId) {
+      throw new Error('Order has no payment method specified');
+    }
+
     // Convert amount to cents for Stripe
     const amountInCents = Math.round(amount * 100);
     
@@ -611,20 +625,20 @@ export const processCustomerPayment = async (orderId, customerId, amount) => {
       orderId
     });
 
-    // Confirm the payment intent
+    // Confirm the payment intent with the specific payment method from the order
     const confirmedPayment = await stripeAPICall(`payment_intents/${paymentIntent.id}/confirm`, 'POST', {
-      payment_method: 'pm_card_visa', // For testing - in production, use customer's default payment method
+      payment_method: orderData.paymentMethodId,
       return_url: 'https://uship.com/payment/complete'
     });
 
     console.log('✅ Payment confirmed:', {
       paymentIntentId: confirmedPayment.id,
       status: confirmedPayment.status,
-      orderId
+      orderId,
+      paymentMethodId: orderData.paymentMethodId
     });
 
     // Update order with payment information
-    const orderRef = doc(db, 'orders', orderId);
     await updateDoc(orderRef, {
       paymentStatus: 'completed',
       paymentIntentId: confirmedPayment.id,

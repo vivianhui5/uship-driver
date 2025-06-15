@@ -259,6 +259,18 @@ const OrderCard = ({
         </View>
       </View>
 
+      {order.extraTime !== undefined && order.extraTime < 999999 && (
+        <View style={styles.timeSection}>
+          <Text style={styles.timeLabel}>Extra Driving Time:</Text>
+          <Text style={[styles.timeText, { 
+            color: order.extraTime <= 15 ? '#28a745' : 
+                  order.extraTime <= 30 ? '#FFA500' : '#dc3545' 
+          }]}>
+            +{Math.round(order.extraTime)} min
+          </Text>
+        </View>
+      )}
+
       <View style={styles.customerSection}>
         <View style={styles.customerInfo}>
           <Ionicons name="person-outline" size={16} color="#666" />
@@ -274,18 +286,6 @@ const OrderCard = ({
               {formatDeadline(deadlineDate)} {deadlineInfo?.text ? `(${deadlineInfo.text})` : ''}
             </Text>
           </View>
-        </View>
-      )}
-
-      {order.extraTime !== undefined && order.extraTime < 999999 && (
-        <View style={styles.timeSection}>
-          <Text style={styles.timeLabel}>Extra Driving Time:</Text>
-          <Text style={[styles.timeText, { 
-            color: order.extraTime <= 15 ? '#28a745' : 
-                  order.extraTime <= 30 ? '#FFA500' : '#dc3545' 
-          }]}>
-            +{Math.round(order.extraTime)} min
-          </Text>
         </View>
       )}
 

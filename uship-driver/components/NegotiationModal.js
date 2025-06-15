@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import AddressInput from './AddressInput';
+import { GOOGLE_PLACES_API_KEY } from '../config/keys';
 
 const NegotiationModal = ({
   visible,
@@ -35,8 +36,40 @@ const NegotiationModal = ({
       setPickupAddress(order.pickupAddress || '');
       setDestinationAddress(order.destinationAddress || '');
       setProposedPrice(order.bidPrice?.toString() || '');
-      setPickupCoords(order.pickupCoords || null);
-      setDestinationCoords(order.destinationCoords || null);
+      
+      // Fetch coordinates for existing addresses
+      const fetchCoordinates = async (address, type) => {
+        try {
+          const response = await fetch(
+            `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(address)}&key=${GOOGLE_PLACES_API_KEY}`
+          );
+          const data = await response.json();
+          
+          if (data.results && data.results[0]?.geometry?.location) {
+            const location = data.results[0].geometry.location;
+            const coords = {
+              lat: location.lat,
+              lng: location.lng
+            };
+            console.log(`📍 Fetched coordinates for ${type}:`, coords);
+            if (type === 'pickup') {
+              setPickupCoords(coords);
+            } else {
+              setDestinationCoords(coords);
+            }
+          }
+        } catch (error) {
+          console.error(`Error fetching coordinates for ${type}:`, error);
+        }
+      };
+
+      if (order.pickupAddress) {
+        fetchCoordinates(order.pickupAddress, 'pickup');
+      }
+      if (order.destinationAddress) {
+        fetchCoordinates(order.destinationAddress, 'destination');
+      }
+      
       setNegotiationType('accept');
     }
   }, [order, visible]);
@@ -78,7 +111,7 @@ const NegotiationModal = ({
         return;
       }
 
-      if (!pickupCoords?.lat || !pickupCoords?.lon || !destinationCoords?.lat || !destinationCoords?.lon) {
+      if (!pickupCoords?.lat || !pickupCoords?.lng || !destinationCoords?.lat || !destinationCoords?.lng) {
         console.log('❌ Missing coordinates:', { pickupCoords, destinationCoords });
         Alert.alert('Error', 'Please select valid addresses from the suggestions');
         return;
@@ -133,8 +166,8 @@ const NegotiationModal = ({
     console.log(`📍 Selected ${type} address:`, address);
     const formattedAddress = address.formatted_address || address.display_name;
     const coords = {
-      lat: address.geometry?.location?.lat || address.lat,
-      lon: address.geometry?.location?.lng || address.lon
+      lat: address.geometry?.location?.lat || address.lat || 0,
+      lng: address.geometry?.location?.lng || address.lon || 0
     };
     
     console.log(`📍 Setting ${type} address to:`, formattedAddress);
@@ -241,7 +274,10 @@ const NegotiationModal = ({
                   console.log('📝 Updating pickup address:', text);
                   setPickupAddress(text);
                 }}
-                onSelectAddress={(address) => handleAddressSelect(address, 'pickup')}
+                onSelectAddress={(address) => {
+                  console.log('📍 Pickup address selected:', address);
+                  handleAddressSelect(address, 'pickup');
+                }}
                 style={styles.input}
                 required
               />
@@ -254,7 +290,10 @@ const NegotiationModal = ({
                   console.log('📝 Updating destination address:', text);
                   setDestinationAddress(text);
                 }}
-                onSelectAddress={(address) => handleAddressSelect(address, 'destination')}
+                onSelectAddress={(address) => {
+                  console.log('📍 Destination address selected:', address);
+                  handleAddressSelect(address, 'destination');
+                }}
                 style={styles.input}
                 required
               />
