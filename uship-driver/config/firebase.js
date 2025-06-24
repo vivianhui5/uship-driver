@@ -2,6 +2,10 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import { getFirestore } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
+import { setLogLevel } from 'firebase/app';  // ✅ ADD THIS LINE
+
+// ✅ SET LOG LEVEL
+setLogLevel('debug'); // This will enable verbose Firebase SDK logs
 
 const firebaseConfig = {
   apiKey: "AIzaSyDZOSWQ-hiIccwcqywwBoBXw7NOEr5CPHo",

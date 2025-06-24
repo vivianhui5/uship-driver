@@ -17,13 +17,14 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import StripeConnectSetup from '../components/StripeConnectSetup';
-import { getConnectAccountBalance, createPayoutToBank, updateExternalPayoutAccount } from '../services/paymentService';
+import { getConnectAccountBalance, createPayoutToBank, updateExternalPayoutAccount, getTransactionHistory } from '../services/paymentService';
 import ScreenHeader from '../components/ScreenHeader';
 
 export default function ProfileScreen({ currentUser, onLogout, updateUser, navigation }) {
   // Edit profile modal states
   const [showEditProfileModal, setShowEditProfileModal] = useState(false);
   const [editingProfile, setEditingProfile] = useState(false);
+  const [isProfileExpanded, setIsProfileExpanded] = useState(false);
   const [profileForm, setProfileForm] = useState({
     username: '',
     email: '',
@@ -39,10 +40,14 @@ export default function ProfileScreen({ currentUser, onLogout, updateUser, navig
   const [processingPayout, setProcessingPayout] = useState(false);
   const [updatingBankAccount, setUpdatingBankAccount] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [transactions, setTransactions] = useState([]);
+  const [loadingTransactions, setLoadingTransactions] = useState(false);
+  const [activePaymentTab, setActivePaymentTab] = useState('setup'); // 'setup' or 'history'
 
   useEffect(() => {
     if (currentUser?.id) {
       loadBalance();
+      loadTransactions();
     }
   }, [currentUser]);
 
@@ -51,10 +56,22 @@ export default function ProfileScreen({ currentUser, onLogout, updateUser, navig
       setLoadingBalance(true);
       const balanceData = await getConnectAccountBalance(currentUser.id);
       setBalance(balanceData);
-          } catch (error) {
+    } catch (error) {
       console.error('Error loading balance:', error);
-            } finally {
+    } finally {
       setLoadingBalance(false);
+    }
+  };
+
+  const loadTransactions = async () => {
+    try {
+      setLoadingTransactions(true);
+      const transactionData = await getTransactionHistory(currentUser.id);
+      setTransactions(transactionData);
+    } catch (error) {
+      console.error('Error loading transactions:', error);
+    } finally {
+      setLoadingTransactions(false);
     }
   };
 
@@ -102,7 +119,7 @@ export default function ProfileScreen({ currentUser, onLogout, updateUser, navig
       updateUser(updatedUser);
 
       Alert.alert('Success', 'Profile updated successfully');
-              setShowEditProfileModal(false);
+      setShowEditProfileModal(false);
     } catch (error) {
       console.error('Error updating profile:', error);
       Alert.alert('Error', 'Failed to update profile');
@@ -168,7 +185,7 @@ export default function ProfileScreen({ currentUser, onLogout, updateUser, navig
               console.log('🔄 Refreshing balance...');
               await loadBalance();
               console.log('✅ Balance refreshed');
-    } catch (error) {
+            } catch (error) {
               console.error('❌ Error processing payout:', {
                 error: error.message,
                 stack: error.stack,
@@ -214,7 +231,10 @@ export default function ProfileScreen({ currentUser, onLogout, updateUser, navig
     console.log('🔄 Refreshing profile data...');
     setRefreshing(true);
     try {
-      await loadBalance();
+      await Promise.all([
+        loadBalance(),
+        loadTransactions()
+      ]);
       console.log('✅ Profile data refreshed');
     } catch (error) {
       console.error('❌ Error refreshing profile:', error);
@@ -223,12 +243,19 @@ export default function ProfileScreen({ currentUser, onLogout, updateUser, navig
     }
   }, []);
 
+  const formatDate = (date) => {
+    return new Date(date).toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric'
+    });
+  };
+
   return (
     <View style={styles.container}>
       <ScreenHeader
         icon="person-outline"
         title="Profile"
-        subtitle="Manage your account settings and payment information."
       />
 
       <ScrollView 
@@ -244,120 +271,241 @@ export default function ProfileScreen({ currentUser, onLogout, updateUser, navig
       >
         {/* Profile Info Section */}
         <View style={styles.section}>
-          <View style={styles.sectionHeader}>
-            <Ionicons name="person-outline" size={24} color="#007AFF" />
-            <Text style={styles.sectionTitle}>Profile Information</Text>
-        </View>
+          <TouchableOpacity 
+            style={styles.sectionHeader}
+            onPress={() => setIsProfileExpanded(!isProfileExpanded)}
+          >
+            <View style={styles.sectionHeaderLeft}>
+              <View style={styles.sectionIconContainer}>
+                <Ionicons name="person-outline" size={24} color="#007AFF" />
+              </View>
+              <View>
+                <Text style={styles.sectionTitle}>Profile Information</Text>
+                <Text style={styles.sectionSubtext}>
+                  Manage your personal information.
+                </Text>
+              </View>
+            </View>
+            <View style={styles.sectionHeaderRight}>
+              <Ionicons
+                name={isProfileExpanded ? 'chevron-up' : 'chevron-down'}
+                size={20}
+                color="#666"
+              />
+            </View>
+          </TouchableOpacity>
 
-          <View style={styles.profileInfo}>
-            <View style={styles.infoRow}>
-              <Text style={styles.infoLabel}>Username</Text>
-              <Text style={styles.infoValue}>{currentUser?.username || 'Not set'}</Text>
-        </View>
+          {isProfileExpanded && (
+            <View style={styles.sectionContent}>
+              <View style={styles.profileInfo}>
+                <View style={styles.infoRow}>
+                  <Text style={styles.infoLabel}>Username</Text>
+                  <Text style={styles.infoValue}>{currentUser?.username || 'Not set'}</Text>
+                </View>
 
-            <View style={styles.infoRow}>
-              <Text style={styles.infoLabel}>Email</Text>
-              <Text style={styles.infoValue}>{currentUser?.email || 'Not set'}</Text>
-        </View>
-        
-            <View style={styles.infoRow}>
-              <Text style={styles.infoLabel}>Phone</Text>
-              <Text style={styles.infoValue}>{currentUser?.phoneNumber || 'Not set'}</Text>
-        </View>
-        
-            <View style={styles.infoRow}>
-              <Text style={styles.infoLabel}>Role</Text>
-              <Text style={styles.infoValue}>{currentUser?.role || 'Driver'}</Text>
-        </View>
-        </View>
-
-              <TouchableOpacity
-            style={styles.editButton}
-            onPress={handleEditProfile}
-              >
-            <Ionicons name="pencil" size={20} color="#fff" />
-            <Text style={styles.editButtonText}>Edit Profile</Text>
-              </TouchableOpacity>
+                <View style={styles.infoRow}>
+                  <Text style={styles.infoLabel}>Email</Text>
+                  <Text style={styles.infoValue}>{currentUser?.email || 'Not set'}</Text>
                 </View>
                 
-        {/* Payment Setup Section */}
+                <View style={styles.infoRow}>
+                  <Text style={styles.infoLabel}>Phone</Text>
+                  <Text style={styles.infoValue}>{currentUser?.phoneNumber || 'Not set'}</Text>
+                </View>
+                
+                <View style={styles.infoRow}>
+                  <Text style={styles.infoLabel}>Role</Text>
+                  <Text style={styles.infoValue}>{currentUser?.role || 'Driver'}</Text>
+                </View>
+              </View>
+
+              <TouchableOpacity
+                style={styles.editButton}
+                onPress={handleEditProfile}
+              >
+                <Ionicons name="pencil" size={20} color="#fff" />
+                <Text style={styles.editButtonText}>Edit Profile</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+        </View>
+        
+        {/* Combined Payment Section */}
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
-            <Ionicons name="wallet-outline" size={24} color="#007AFF" />
-            <Text style={styles.sectionTitle}>Payment Setup</Text>
-                </View>
-          
-          {loadingBalance ? (
-            <View style={styles.balanceContainer}>
-              <ActivityIndicator color="#007AFF" />
-      </View>
-          ) : balance ? (
-            <View style={styles.balanceContainer}>
-              <View style={styles.balanceRow}>
-                <Text style={styles.balanceLabel}>Available Balance</Text>
-                <Text style={styles.balanceAmount}>
-                  ${balance.available.toFixed(2)} {balance.currency.toUpperCase()}
-          </Text>
-        </View>
-              <View style={styles.balanceRow}>
-                <Text style={styles.balanceLabel}>Pending Balance</Text>
-                <Text style={styles.balanceAmount}>
-                  ${balance.pending.toFixed(2)} {balance.currency.toUpperCase()}
-        </Text>
-      </View>
-              <View style={styles.bankAccountActions}>
-          <TouchableOpacity
-                  style={[styles.updateBankButton, updatingBankAccount && styles.updateBankButtonDisabled]}
-                  onPress={handleUpdateBankAccount}
-                  disabled={updatingBankAccount}
-                >
-                  <Ionicons name="card-outline" size={20} color="#fff" />
-                  <Text style={styles.updateBankButtonText}>
-                    {updatingBankAccount ? 'Updating...' : 'Update Bank Account'}
-          </Text>
-        </TouchableOpacity>
-                {balance.available > 0 && (
-        <TouchableOpacity
-                    style={[styles.cashOutButton, processingPayout && styles.cashOutButtonDisabled]}
-                    onPress={handleCashOut}
-                    disabled={processingPayout}
-        >
-                    <Ionicons name="cash-outline" size={20} color="#fff" />
-                    <Text style={styles.cashOutButtonText}>
-                      {processingPayout ? 'Processing...' : 'Cash Out'}
-          </Text>
-        </TouchableOpacity>
-        )}
-      </View>
-      </View>
-          ) : (
-            <Text style={styles.setupPrompt}>
-              Please set up your payment account to receive payments
-              </Text>
-          )}
-          
+            <View style={styles.sectionHeaderLeft}>
+              <View style={styles.sectionIconContainer}>
+                <Ionicons name="wallet-outline" size={24} color="#007AFF" />
+              </View>
+              <Text style={styles.sectionTitle}>Payments</Text>
+            </View>
+          </View>
+
+          {/* Payment Section Content */}
+          <View style={styles.sectionContent}>
+            <View style={styles.paymentToggle}>
               <TouchableOpacity
-            style={styles.paymentButton}
-            onPress={() => setShowStripeConnectModal(true)}
-          >
-            <Ionicons name="card-outline" size={20} color="#fff" />
-            <Text style={styles.paymentButtonText}>
-              {balance ? 'Manage Payment Account' : 'Set Up Payment Account'}
-                </Text>
+                style={[
+                  styles.toggleButton,
+                  activePaymentTab === 'setup' && styles.toggleButtonActive
+                ]}
+                onPress={() => setActivePaymentTab('setup')}
+              >
+                <Ionicons 
+                  name="card-outline" 
+                  size={20} 
+                  color={activePaymentTab === 'setup' ? '#fff' : '#007AFF'} 
+                />
+                <Text style={[
+                  styles.toggleButtonText,
+                  activePaymentTab === 'setup' && styles.toggleButtonTextActive
+                ]}>Payment Setup</Text>
+              </TouchableOpacity>
+              
+              <TouchableOpacity
+                style={[
+                  styles.toggleButton,
+                  activePaymentTab === 'history' && styles.toggleButtonActive
+                ]}
+                onPress={() => setActivePaymentTab('history')}
+              >
+                <Ionicons 
+                  name="time-outline" 
+                  size={20} 
+                  color={activePaymentTab === 'history' ? '#fff' : '#007AFF'} 
+                />
+                <Text style={[
+                  styles.toggleButtonText,
+                  activePaymentTab === 'history' && styles.toggleButtonTextActive
+                ]}>Activity</Text>
               </TouchableOpacity>
             </View>
 
+            {/* Rest of the payment section content */}
+            {activePaymentTab === 'setup' ? (
+              <View>
+                {loadingBalance ? (
+                  <View style={styles.balanceContainer}>
+                    <ActivityIndicator color="#007AFF" />
+                  </View>
+                ) : balance ? (
+                  <View style={styles.balanceContainer}>
+                    <View style={styles.balanceRow}>
+                      <Text style={styles.balanceLabel}>Available Balance</Text>
+                      <Text style={styles.balanceAmount}>
+                        ${balance.available.toFixed(2)} {balance.currency.toUpperCase()}
+                      </Text>
+                    </View>
+                    <View style={styles.balanceRow}>
+                      <Text style={styles.balanceLabel}>Pending Balance</Text>
+                      <Text style={styles.balanceAmount}>
+                        ${balance.pending.toFixed(2)} {balance.currency.toUpperCase()}
+                      </Text>
+                    </View>
+                    <View style={styles.bankAccountActions}>
+                      <TouchableOpacity
+                        style={[styles.updateBankButton, updatingBankAccount && styles.updateBankButtonDisabled]}
+                        onPress={handleUpdateBankAccount}
+                        disabled={updatingBankAccount}
+                      >
+                        <Ionicons name="card-outline" size={20} color="#fff" />
+                        <Text style={styles.updateBankButtonText}>
+                          {updatingBankAccount ? 'Updating...' : 'Update Bank Account'}
+                        </Text>
+                      </TouchableOpacity>
+                      {balance.available > 0 && (
+                        <TouchableOpacity
+                          style={[styles.cashOutButton, processingPayout && styles.cashOutButtonDisabled]}
+                          onPress={handleCashOut}
+                          disabled={processingPayout}
+                        >
+                          <Ionicons 
+                            name="cash-outline" 
+                            size={22} 
+                            color={processingPayout ? '#ccc' : '#fff'} 
+                          />
+                          <Text style={[
+                            styles.cashOutButtonText,
+                            processingPayout && { color: '#ccc' }
+                          ]}>
+                            {processingPayout ? 'Processing...' : 'Cash Out'}
+                          </Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                  </View>
+                ) : (
+                  <Text style={styles.setupPrompt}>
+                    Please set up your payment account to receive payments
+                  </Text>
+                )}
+                
+                <TouchableOpacity
+                  style={styles.paymentButton}
+                  onPress={() => setShowStripeConnectModal(true)}
+                >
+                  <Ionicons name="card-outline" size={20} color="#fff" />
+                  <Text style={styles.paymentButtonText}>
+                    {balance ? 'Manage Payment Account' : 'Set Up Payment Account'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <View style={styles.transactionContainer}>
+                {loadingTransactions ? (
+                  <ActivityIndicator color="#007AFF" style={styles.loader} />
+                ) : transactions.length === 0 ? (
+                  <Text style={styles.emptyText}>No transactions yet</Text>
+                ) : (
+                  <ScrollView 
+                    style={styles.transactionScroll}
+                    nestedScrollEnabled={true}
+                    showsVerticalScrollIndicator={false}
+                  >
+                    <View style={styles.transactionList}>
+                      {transactions.map(transaction => (
+                        <View key={transaction.id} style={styles.transactionItem}>
+                          <View style={styles.transactionLeft}>
+                            <View style={[
+                              styles.transactionTypeIndicator,
+                              { backgroundColor: transaction.type === 'transfer' ? '#28a745' : '#007AFF' }
+                            ]} />
+                            <View style={styles.transactionInfo}>
+                              <Text style={styles.transactionDescription}>
+                                {transaction.description}
+                              </Text>
+                              <Text style={styles.transactionDate}>
+                                {formatDate(transaction.created)}
+                              </Text>
+                            </View>
+                          </View>
+                          <Text style={[
+                            styles.transactionAmount,
+                            { color: transaction.type === 'transfer' ? '#28a745' : '#007AFF' }
+                          ]}>
+                            {transaction.type === 'transfer' ? '+' : '-'}${transaction.amount.toFixed(2)}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+                  </ScrollView>
+                )}
+              </View>
+            )}
+          </View>
+        </View>
+
         {/* Logout Section */}
         <View style={styles.section}>
-            <TouchableOpacity
+          <TouchableOpacity
             style={styles.logoutButton}
             onPress={onLogout}
-            >
+          >
             <Ionicons name="log-out-outline" size={20} color="#dc3545" />
             <Text style={styles.logoutButtonText}>Logout</Text>
-            </TouchableOpacity>
-          </View>
-          </ScrollView>
+          </TouchableOpacity>
+        </View>
+      </ScrollView>
 
       {/* Edit Profile Modal */}
       <Modal
@@ -374,43 +522,43 @@ export default function ProfileScreen({ currentUser, onLogout, updateUser, navig
               <Text style={styles.modalTitle}>Edit Profile</Text>
               <TouchableOpacity onPress={closeEditProfileModal}>
                 <Ionicons name="close" size={24} color="#666" />
-            </TouchableOpacity>
-          </View>
+              </TouchableOpacity>
+            </View>
 
             <View style={styles.formGroup}>
               <Text style={styles.label}>Username</Text>
-                <TextInput
+              <TextInput
                 style={styles.input}
-                  value={profileForm.username}
+                value={profileForm.username}
                 onChangeText={(text) => setProfileForm({ ...profileForm, username: text })}
                 placeholder="Enter username"
-                />
-              </View>
+              />
+            </View>
 
             <View style={styles.formGroup}>
               <Text style={styles.label}>Email</Text>
-                <TextInput
+              <TextInput
                 style={styles.input}
-                  value={profileForm.email}
+                value={profileForm.email}
                 onChangeText={(text) => setProfileForm({ ...profileForm, email: text })}
                 placeholder="Enter email"
-                  keyboardType="email-address"
-                  autoCapitalize="none"
-                />
-              </View>
+                keyboardType="email-address"
+                autoCapitalize="none"
+              />
+            </View>
 
             <View style={styles.formGroup}>
               <Text style={styles.label}>Phone Number</Text>
-                <TextInput
+              <TextInput
                 style={styles.input}
-                  value={profileForm.phoneNumber}
+                value={profileForm.phoneNumber}
                 onChangeText={(text) => setProfileForm({ ...profileForm, phoneNumber: text })}
                 placeholder="Enter phone number"
-                  keyboardType="phone-pad"
-                />
-              </View>
+                keyboardType="phone-pad"
+              />
+            </View>
 
-                  <TouchableOpacity
+            <TouchableOpacity
               style={[styles.saveButton, editingProfile && styles.saveButtonDisabled]}
               onPress={handleSaveProfile}
               disabled={editingProfile}
@@ -439,6 +587,7 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#f5f5f5',
+    marginTop: Platform.OS === 'ios' ? 50 : 40,
   },
   content: {
     flex: 1,
@@ -449,17 +598,56 @@ const styles = StyleSheet.create({
     padding: 20,
     borderRadius: 10,
     marginHorizontal: 20,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 3,
   },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 15,
+    justifyContent: 'space-between',
+    paddingBottom: 15,
+  },
+  sectionHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+    marginRight: 50,
+  },
+  sectionIconContainer: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#F0F7FF',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 10,
   },
   sectionTitle: {
     fontSize: 18,
     fontWeight: '600',
     color: '#333',
-    marginLeft: 10,
+    marginBottom: 2,
+  },
+  sectionSubtext: {
+    fontSize: 13,
+    color: '#666',
+  },
+  sectionHeaderRight: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#f8f9fa',
+    justifyContent: 'center',
+    alignItems: 'center',
+    flexShrink: 0,
+  },
+  sectionContent: {
+    borderTopWidth: 1,
+    borderTopColor: '#E5E5EA',
+    paddingTop: 15,
   },
   profileInfo: {
     marginBottom: 20,
@@ -499,14 +687,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: '#007AFF',
-    padding: 12,
-    borderRadius: 8,
+    padding: 16,
+    borderRadius: 12,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 3,
+    elevation: 2,
   },
   paymentButtonText: {
     color: '#fff',
     fontSize: 16,
     fontWeight: '600',
-    marginLeft: 8,
+    marginLeft: 10,
   },
   logoutButton: {
     flexDirection: 'row',
@@ -580,22 +773,28 @@ const styles = StyleSheet.create({
   },
   balanceContainer: {
     backgroundColor: '#f8f9fa',
-    borderRadius: 8,
-    padding: 16,
-    marginBottom: 16,
+    borderRadius: 12,
+    padding: 20,
+    marginBottom: 20,
+    borderWidth: 1,
+    borderColor: '#e1e5e9',
   },
   balanceRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 8,
+    marginBottom: 12,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#e1e5e9',
   },
   balanceLabel: {
     fontSize: 16,
     color: '#666',
+    fontWeight: '500',
   },
   balanceAmount: {
-    fontSize: 16,
+    fontSize: 18,
     fontWeight: '600',
     color: '#333',
   },
@@ -603,51 +802,154 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: '#666',
     textAlign: 'center',
-    marginBottom: 16,
-  },
-  cashOutButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#28a745',
-    padding: 12,
+    marginBottom: 20,
+    paddingVertical: 10,
+    backgroundColor: '#fff9db',
     borderRadius: 8,
-    marginTop: 12,
-  },
-  cashOutButtonDisabled: {
-    opacity: 0.7,
-  },
-  cashOutButtonText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '600',
-    marginLeft: 8,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: '#ffe066',
   },
   bankAccountActions: {
-    marginTop: 12,
-    gap: 8,
+    marginTop: 16,
+    gap: 12,
   },
   updateBankButton: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: '#6c757d',
-    padding: 12,
-    borderRadius: 8,
+    padding: 16,
+    borderRadius: 12,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 3,
+    elevation: 2,
   },
   updateBankButtonDisabled: {
-    opacity: 0.7,
+    opacity: 0.6,
+    backgroundColor: '#8c959d',
   },
   updateBankButtonText: {
     color: '#fff',
     fontSize: 16,
     fontWeight: '600',
-    marginLeft: 8,
+    marginLeft: 10,
+  },
+  cashOutButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#28a745',
+    padding: 16,
+    borderRadius: 12,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 3,
+    elevation: 2,
+  },
+  cashOutButtonDisabled: {
+    opacity: 0.6,
+    backgroundColor: '#48c765',
+  },
+  cashOutButtonText: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '600',
+    marginLeft: 10,
   },
   refreshButton: {
     padding: 8,
   },
   refreshingIcon: {
     opacity: 0.5,
+  },
+  transactionList: {
+    marginTop: 16,
+  },
+  transactionItem: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 16,
+    paddingHorizontal: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: '#e1e5e9',
+    backgroundColor: '#fff',
+    borderRadius: 8,
+    marginBottom: 8,
+  },
+  transactionLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+  },
+  transactionInfo: {
+    flex: 1,
+  },
+  transactionDescription: {
+    fontSize: 16,
+    fontWeight: '500',
+    color: '#333',
+    marginBottom: 4,
+  },
+  transactionDate: {
+    fontSize: 14,
+    color: '#666',
+  },
+  transactionAmount: {
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  loader: {
+    marginVertical: 20,
+  },
+  emptyText: {
+    textAlign: 'center',
+    color: '#666',
+    marginTop: 12,
+  },
+  paymentToggle: {
+    flexDirection: 'row',
+    backgroundColor: '#f0f2f5',
+    borderRadius: 12,
+    padding: 4,
+    marginBottom: 20,
+  },
+  toggleButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 10,
+  },
+  toggleButtonActive: {
+    backgroundColor: '#007AFF',
+  },
+  toggleButtonText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#007AFF',
+    marginLeft: 8,
+  },
+  toggleButtonTextActive: {
+    color: '#fff',
+  },
+  transactionContainer: {
+    minHeight: 200,
+    maxHeight: 400,
+  },
+  transactionScroll: {
+    flex: 1,
+  },
+  transactionTypeIndicator: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    marginRight: 12,
   },
 }); 

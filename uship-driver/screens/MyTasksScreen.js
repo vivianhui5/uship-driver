@@ -6,7 +6,8 @@ import {
   FlatList, 
   Alert,
   RefreshControl,
-  TouchableOpacity
+  TouchableOpacity,
+  Platform
 } from 'react-native';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -433,8 +434,7 @@ export default function MyTasksScreen() {
   return (
     <View style={styles.container}>
       <ScreenHeader
-        title="My Tasks"
-        subtitle="Manage your active deliveries"
+        title="My Deliveries"
       />
 
       {renderTabBar()}
@@ -475,6 +475,7 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#f8f9fa',
+    marginTop: Platform.OS === 'ios' ? 50 : 40,
   },
   loadingContainer: {
     flex: 1,

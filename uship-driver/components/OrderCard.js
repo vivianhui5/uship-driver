@@ -273,6 +273,7 @@ const OrderCard = ({
 
       <View style={styles.customerSection}>
         <View style={styles.customerInfo}>
+          
           <Ionicons name="person-outline" size={16} color="#666" />
           <Text style={styles.customerText}>{order.userName || 'Customer'}</Text>
         </View>

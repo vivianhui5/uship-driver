@@ -469,7 +469,6 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
       <ScreenHeader
         icon="chatbubbles-outline"
         title="Messages"
-        subtitle="Chat with your customers."
         rightComponent={
           totalUnreadCount > 0 && (
             <View style={styles.notificationBadge}>
@@ -591,6 +590,7 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#f5f5f5',
+    marginTop: Platform.OS === 'ios' ? 50 : 40,
   },
   titleContainer: {
     flexDirection: 'row',

@@ -657,4 +657,67 @@ export const processCustomerPayment = async (orderId, customerId, amount) => {
     });
     throw error;
   }
+};
+
+/**
+ * Get transaction history for a connected account
+ */
+export const getTransactionHistory = async (driverId) => {
+  try {
+    const driverRef = doc(db, 'drivers', driverId);
+    const driverDoc = await getDoc(driverRef);
+    
+    if (!driverDoc.exists()) {
+      throw new Error('Driver not found');
+    }
+    
+    const driverData = driverDoc.data();
+    if (!driverData.stripeConnectAccountId) {
+      throw new Error('No Stripe Connect account found');
+    }
+
+    // Get all transfers (money in)
+    const transfers = await stripeAPICall('transfers', 'GET', {
+      limit: 100,
+      destination: driverData.stripeConnectAccountId,
+      expand: ['data.destination_payment']
+    });
+
+    // Get all payouts (cashouts)
+    const payouts = await stripeAPICall('payouts', 'GET', {
+      limit: 100,
+      stripe_account: driverData.stripeConnectAccountId
+    });
+
+    // Format and combine the transactions
+    const transactions = [
+      ...transfers.data.map(transfer => ({
+        id: transfer.id,
+        type: 'transfer',
+        amount: transfer.amount / 100,
+        status: transfer.status,
+        created: new Date(transfer.created * 1000),
+        description: transfer.description || 'Payment received',
+        orderId: transfer.metadata?.orderId
+      })),
+      ...payouts.data.map(payout => ({
+        id: payout.id,
+        type: 'payout',
+        amount: payout.amount / 100,
+        status: payout.status,
+        created: new Date(payout.created * 1000),
+        description: 'Cash out to bank account',
+        bankLast4: payout.destination?.last4
+      }))
+    ].sort((a, b) => b.created - a.created);
+
+    return transactions;
+  } catch (error) {
+    console.error('Error getting transaction history:', {
+      error: error.message,
+      stack: error.stack,
+      driverId
+    });
+    throw error;
+  }
 }; 

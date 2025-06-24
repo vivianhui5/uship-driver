@@ -8,7 +8,8 @@ import {
   RefreshControl,
   ScrollView,
   TouchableOpacity,
-  ActivityIndicator
+  ActivityIndicator,
+  Platform
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -437,8 +438,7 @@ export default function DeliveryScreen() {
     <View style={styles.container}>
       <ScreenHeader
         icon="car-outline"
-        title="Available Deliveries"
-        subtitle="Find and accept convenient delivery requests to earn money."
+        title="Find Deliveries"
       />
       
       {/* Route Planning Section */}
@@ -553,6 +553,7 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#f5f5f5',
+    marginTop: Platform.OS === 'ios' ? 50 : 40,
   },
   header: {
     padding: 20,

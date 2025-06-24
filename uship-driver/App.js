@@ -3,7 +3,7 @@ import { NavigationContainer } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { View, Text } from 'react-native';
+import { View, Text, Platform, Dimensions, SafeAreaView, StatusBar } from 'react-native';
 
 // Import screens
 import DeliveryScreen from './screens/DeliveryScreen';
@@ -125,59 +125,124 @@ export default function App() {
   };
 
   if (loading) {
-    return null; // You could add a loading screen here
+    return null;
   }
 
   if (!isLoggedIn) {
     return (
-      <NavigationContainer>
-        <LoginScreen onLogin={handleLogin} />
-      </NavigationContainer>
+      <>
+        <StatusBar barStyle="dark-content" backgroundColor="#fff" />
+        <NavigationContainer>
+          <LoginScreen onLogin={handleLogin} />
+        </NavigationContainer>
+      </>
     );
   }
 
-  return (
-    <NavigationContainer>
-      <Tab.Navigator
-        screenOptions={({ route }) => ({
-          tabBarIcon: ({ focused, color, size }) => {
-            let iconName;
+  const styles = {
+    iconContainer: {
+      width: 45,
+      height: 45,
+      justifyContent: 'center',
+      alignItems: 'center',
+      borderRadius: 14,
+      backgroundColor: 'transparent',
+    },
+    iconContainerActive: {
+      backgroundColor: '#007AFF',
+    },
+    headerTitle: {
+      fontSize: 17,
+      fontWeight: '600',
+      color: '#333',
+    },
+  };
 
-            if (route.name === 'Find Deliveries') {
-              iconName = focused ? 'search' : 'search-outline';
-              return <Ionicons name={iconName} size={size} color={color} />;
-            } else if (route.name === 'My Deliveries') {
-              iconName = focused ? 'cube' : 'cube-outline';
-              return <Ionicons name={iconName} size={size} color={color} />;
-            } else if (route.name === 'Messages') {
-              return <MessagesTabIcon focused={focused} color={color} size={size} />;
-            } else if (route.name === 'Profile') {
-              iconName = focused ? 'person' : 'person-outline';
-              return <Ionicons name={iconName} size={size} color={color} />;
-            }
-          },
-          tabBarActiveTintColor: '#007AFF',
-          tabBarInactiveTintColor: 'gray',
-          headerShown: true,
-          headerTitle: '',
-          headerStyle: {
-            backgroundColor: '#007AFF',
-            height: 60,
-          },
-          headerShadowVisible: false,
-        })}
-      >
-        <Tab.Screen name="Find Deliveries" component={DeliveryScreen} />
-        <Tab.Screen name="My Deliveries" component={MyTasksScreen} />
-        <Tab.Screen 
-          name="Messages" 
-          children={({ route, navigation }) => <MessagingScreen onUnreadCountChange={setTotalUnreadCount} route={route} navigation={navigation} />} 
-        />
-        <Tab.Screen 
-          name="Profile" 
-          children={({ navigation }) => <ProfileScreen currentUser={currentUser} onLogout={handleLogout} updateUser={updateUser} navigation={navigation} />} 
-        />
-      </Tab.Navigator>
-    </NavigationContainer>
+  return (
+    <>
+      <StatusBar barStyle="dark-content" backgroundColor="#fff" />
+      <NavigationContainer>
+        <Tab.Navigator
+          screenOptions={({ route }) => ({
+            tabBarIcon: ({ focused, color, size }) => {
+              let iconName;
+
+              if (route.name === 'Find Deliveries') {
+                iconName = focused ? 'search' : 'search-outline';
+                return (
+                  <View style={[styles.iconContainer, focused && styles.iconContainerActive]}>
+                    <Ionicons name={iconName} size={22} color={focused ? '#fff' : '#007AFF'} />
+                  </View>
+                );
+              } else if (route.name === 'My Deliveries') {
+                iconName = focused ? 'cube' : 'cube-outline';
+                return (
+                  <View style={[styles.iconContainer, focused && styles.iconContainerActive]}>
+                    <Ionicons name={iconName} size={22} color={focused ? '#fff' : '#007AFF'} />
+                  </View>
+                );
+              } else if (route.name === 'Messages') {
+                return (
+                  <View style={[styles.iconContainer, focused && styles.iconContainerActive]}>
+                    <MessagesTabIcon focused={focused} color={focused ? '#fff' : '#007AFF'} size={22} />
+                  </View>
+                );
+              } else if (route.name === 'Profile') {
+                iconName = focused ? 'person' : 'person-outline';
+                return (
+                  <View style={[styles.iconContainer, focused && styles.iconContainerActive]}>
+                    <Ionicons name={iconName} size={22} color={focused ? '#fff' : '#007AFF'} />
+                  </View>
+                );
+              }
+            },
+            tabBarActiveTintColor: '#007AFF',
+            tabBarInactiveTintColor: '#007AFF',
+            headerShown: false,
+            tabBarStyle: {
+              backgroundColor: '#fff',
+              height: Platform.OS === 'ios' ? 90 : 75,
+              paddingTop: 12,
+              paddingBottom: Platform.OS === 'ios' ? 30 : 12,
+              borderTopWidth: 1,
+              borderTopColor: '#f0f0f0',
+            },
+            tabBarShowLabel: false,
+            tabBarItemStyle: {
+              paddingVertical: 8,
+            },
+          })}
+        >
+          <Tab.Screen 
+            name="Find Deliveries" 
+            component={DeliveryScreen}
+            options={{
+              headerShown: false
+            }}
+          />
+          <Tab.Screen 
+            name="My Deliveries" 
+            component={MyTasksScreen}
+            options={{
+              headerShown: false
+            }}
+          />
+          <Tab.Screen 
+            name="Messages" 
+            children={({ route, navigation }) => <MessagingScreen onUnreadCountChange={setTotalUnreadCount} route={route} navigation={navigation} />}
+            options={{
+              headerShown: false
+            }}
+          />
+          <Tab.Screen 
+            name="Profile" 
+            children={({ navigation }) => <ProfileScreen currentUser={currentUser} onLogout={handleLogout} updateUser={updateUser} navigation={navigation} />}
+            options={{
+              headerShown: false
+            }}
+          />
+        </Tab.Navigator>
+      </NavigationContainer>
+    </>
   );
 }
