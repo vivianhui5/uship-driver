@@ -17,8 +17,10 @@ import ScreenHeader from '../components/ScreenHeader';
 import AddressInput from '../components/AddressInput';
 import NegotiationModal from '../components/NegotiationModal';
 import OrderCard from '../components/OrderCard';
+import BundleCard from '../components/BundleCard';
 import { formatDate, formatDeadline } from '../utils/dateUtils';
 import { calculateOrderDistances } from '../utils/distanceUtils';
+import { optimizeDeliveryBundles } from '../utils/deliveryOptimizer';
 import { sendCompleteMessage, createOrFindConversation } from '../services/messagingService';
 import { acceptOrder } from '../services/orderService';
 import { Ionicons } from '@expo/vector-icons';
@@ -65,7 +67,33 @@ export default function DeliveryScreen() {
     if (selectedStart && selectedDestination && availableOrders.length > 0) {
       handleCalculateDistances();
     } else {
-      setOrdersWithDistance(availableOrders);
+      // Convert all orders to bundle format for consistent UI
+      const ordersWithBundleInfo = availableOrders.map(order => ({
+        ...order,
+        bundleInfo: {
+          type: 'individual',
+          totalPrice: order.price || order.bidPrice || 0,
+          extraMin: 0,
+          valueRatio: order.price || order.bidPrice || 0,
+          packageCount: 1
+        }
+      }));
+      
+      // Sort by value ratio
+      const sortedOrders = ordersWithBundleInfo.sort((a, b) => 
+        (b.bundleInfo.valueRatio) - (a.bundleInfo.valueRatio)
+      );
+      
+      console.log('📊 Orders without distances:', {
+        total: sortedOrders.length,
+        sample: sortedOrders.slice(0, 2).map(o => ({
+          id: o.id,
+          price: o.price || o.bidPrice,
+          bundleInfo: o.bundleInfo
+        }))
+      });
+      
+      setOrdersWithDistance(sortedOrders);
     }
   }, [selectedStart, selectedDestination, availableOrders]);
 
@@ -111,17 +139,37 @@ export default function DeliveryScreen() {
           accepted: orderData.accepted,
           userId: orderData.userId,
           deadline: orderData.deadline?.toDate?.() || orderData.deadline,
-          createdAt: orderData.createdAt?.toDate?.() || orderData.createdAt
+          createdAt: orderData.createdAt?.toDate?.() || orderData.createdAt,
+          pickupCoords: orderData.pickupCoords,
+          destinationCoords: orderData.destinationCoords,
+          price: orderData.price || orderData.bidPrice
         });
         
         // Add all orders without filtering
-            orders.push({
-              id: doc.id,
-              ...orderData,
-            });
+        orders.push({
+          id: doc.id,
+          ...orderData,
+          // Ensure coordinates are in the correct format
+          pickupCoords: orderData.pickupCoords ? {
+            lat: orderData.pickupCoords.lat,
+            lon: orderData.pickupCoords.lon || orderData.pickupCoords.lng
+          } : null,
+          destinationCoords: orderData.destinationCoords ? {
+            lat: orderData.destinationCoords.lat,
+            lon: orderData.destinationCoords.lon || orderData.destinationCoords.lng
+          } : null
+        });
       });
 
-      console.log(`\n📊 Total orders count: ${orders.length}`);
+      console.log(`\n📊 Total orders loaded: ${orders.length}`);
+      console.log('📍 Sample order coordinates:', orders.length > 0 ? {
+        firstOrder: {
+          id: orders[0].id,
+          pickup: orders[0].pickupCoords,
+          destination: orders[0].destinationCoords,
+          price: orders[0].price || orders[0].bidPrice
+        }
+      } : 'No orders');
 
       // Sort by deadline (most urgent first) then by creation date
       orders.sort((a, b) => {
@@ -153,31 +201,104 @@ export default function DeliveryScreen() {
   };
 
   const handleCalculateDistances = async () => {
-    if (!selectedStart || !selectedDestination) return;
-    
     setLoadingDistances(true);
-    console.log('🚗 Calculating distances for all orders...');
-    console.log('📍 Start coordinates:', selectedStart.coords);
-    console.log('📍 Destination coordinates:', selectedDestination.coords);
-    
     try {
-      const ordersWithDistanceData = await calculateOrderDistances(
-        availableOrders,
-        selectedStart.coords,
-        selectedDestination.coords,
-        coordinateCache,
-        setCoordinateCache,
-        999 // Large deviation to include all orders
+      // Normalize coordinates for consistency
+      const startCoords = [
+        selectedStart.coords.lat,
+        selectedStart.coords.lon || selectedStart.coords.lng
+      ];
+      const endCoords = [
+        selectedDestination.coords.lat,
+        selectedDestination.coords.lon || selectedDestination.coords.lng
+      ];
+
+      // Debug log the coordinates
+      console.log('🚗 Route coordinates:', {
+        start: {
+          coords: selectedStart.coords,
+          array: startCoords
+        },
+        end: {
+          coords: selectedDestination.coords,
+          array: endCoords
+        }
+      });
+
+      // Normalize order coordinates
+      const normalizedOrders = availableOrders.map(order => ({
+        ...order,
+        pickupCoords: order.pickupCoords ? {
+          lat: order.pickupCoords.lat,
+          lon: order.pickupCoords.lon || order.pickupCoords.lng
+        } : null,
+        destinationCoords: order.destinationCoords ? {
+          lat: order.destinationCoords.lat,
+          lon: order.destinationCoords.lon || order.destinationCoords.lng
+        } : null
+      }));
+
+      // Debug log the orders
+      console.log('📦 Available orders:', normalizedOrders.map(order => ({
+        id: order.id,
+        pickup: order.pickupCoords,
+        destination: order.destinationCoords
+      })));
+
+      const { results, stats } = await optimizeDeliveryBundles(
+        normalizedOrders,
+        startCoords,
+        endCoords,
+        80, // epsKm
+        2  // minSamples
       );
       
-      console.log('✅ Distance calculation complete:', ordersWithDistanceData);
-      setOrdersWithDistance(ordersWithDistanceData);
+      // Convert optimization results to order format
+      const processedOrders = results.map(result => {
+        // For bundles, add bundle info to each package
+        if (result.type === 'bundle') {
+          return result.packages.map(pkg => ({
+            ...pkg,
+            bundleInfo: {
+              type: 'bundle',
+              totalPrice: result.totalPrice,
+              extraMin: result.extraMin,
+              valueRatio: result.valueRatio,
+              totalDistance: result.totalDistance,
+              packageCount: result.packages.length,
+              bundleKey: `${result.totalPrice}-${result.extraMin}-${result.valueRatio}`
+            }
+          }));
+        }
+        
+        // For individual orders
+        return {
+          ...result.packages[0],
+          bundleInfo: {
+            type: 'individual',
+            totalPrice: result.totalPrice,
+            extraMin: result.extraMin,
+            valueRatio: result.valueRatio,
+            totalDistance: result.totalDistance,
+            packageCount: 1
+          }
+        };
+      }).flat(); // Flatten array since bundles return arrays
+
+      console.log('📊 Processed orders:', {
+        total: processedOrders.length,
+        bundles: processedOrders.filter(o => o.bundleInfo.type === 'bundle').length,
+        individual: processedOrders.filter(o => o.bundleInfo.type === 'individual').length,
+        stats
+      });
+
+      setOrdersWithDistance(processedOrders);
     } catch (error) {
-      console.error('Error calculating order distances:', error);
-      setOrdersWithDistance(availableOrders);
+      console.error('Error calculating distances:', error);
+      Alert.alert('Error', 'Failed to calculate route distances');
+    } finally {
+      setLoadingDistances(false);
     }
-    
-    setLoadingDistances(false);
   };
 
   const handleStartAddressSelect = (address) => {
@@ -189,7 +310,7 @@ export default function DeliveryScreen() {
       address: formattedAddress,
       coords: {
         lat: address.geometry?.location?.lat || address.lat,
-        lng: address.geometry?.location?.lng || address.lon
+        lon: address.geometry?.location?.lng || address.lon || address.geometry?.location?.lng
       }
     });
   };
@@ -203,7 +324,7 @@ export default function DeliveryScreen() {
       address: formattedAddress,
       coords: {
         lat: address.geometry?.location?.lat || address.lat,
-        lng: address.geometry?.location?.lng || address.lon
+        lon: address.geometry?.location?.lng || address.lon || address.geometry?.location?.lng
       }
     });
   };
@@ -417,14 +538,90 @@ export default function DeliveryScreen() {
     loadAvailableOrders();
   };
 
-  const renderOrderItem = ({ item: order }) => (
-    <OrderCard
-      order={order}
-      onPress={() => handleNegotiateOrder(order)}
-      buttonText="Make Offer"
-      showDistance={selectedStart && selectedDestination}
-    />
-  );
+  // Process orders to group bundles together
+  const [processedOrders, renderedBundles, bundleCounts] = React.useMemo(() => {
+    const bundles = new Map();
+    const individuals = [];
+    const rendered = new Set();
+    const bundleKeys = new Set();
+    const allItems = [];
+
+    ordersWithDistance.forEach(order => {
+      if (order.bundleInfo?.type === 'bundle') {
+        const key = order.bundleInfo.bundleKey;
+        if (!bundles.has(key)) {
+          bundles.set(key, {
+            ...order,
+            id: `bundle-${key}`, // Unique ID for bundles
+            bundleOrders: [order],
+            valueRatio: order.bundleInfo.valueRatio
+          });
+        } else {
+          bundles.get(key).bundleOrders.push(order);
+        }
+        bundleKeys.add(key);
+      } else {
+        individuals.push({
+          ...order,
+          id: `individual-${order.id}`, // Unique ID for individuals
+          valueRatio: order.bundleInfo.valueRatio
+        });
+      }
+    });
+
+    // Combine bundles and individuals and sort by value ratio
+    allItems.push(...bundles.values(), ...individuals);
+    allItems.sort((a, b) => b.valueRatio - a.valueRatio);
+
+    return [
+      allItems,
+      rendered,
+      {
+        bundleCount: bundleKeys.size,
+        individualCount: individuals.length
+      }
+    ];
+  }, [ordersWithDistance]);
+
+  const renderOrderItem = ({ item: order }) => {
+    console.log('🔄 Rendering order:', {
+      id: order.id,
+      bundleInfo: order.bundleInfo,
+      price: order.price || order.bidPrice
+    });
+
+    // For individual orders
+    if (order.bundleInfo?.type === 'individual') {
+      return (
+        <BundleCard
+          key={`individual-${order.id}`}
+          bundle={{
+            packages: [order],
+            totalPrice: order.bundleInfo.totalPrice,
+            extraMin: order.bundleInfo.extraMin,
+            valueRatio: order.bundleInfo.valueRatio,
+            type: 'individual'
+          }}
+          onPress={handleNegotiateOrder}
+        />
+      );
+    }
+
+    // For bundles
+    return (
+      <BundleCard
+        key={`bundle-${order.bundleInfo.bundleKey}`}
+        bundle={{
+          packages: order.bundleOrders,
+          totalPrice: order.bundleInfo.totalPrice,
+          extraMin: order.bundleInfo.extraMin,
+          valueRatio: order.bundleInfo.valueRatio,
+          type: 'bundle'
+        }}
+        onPress={handleNegotiateOrder}
+      />
+    );
+  };
 
   if (loading) {
     return (
@@ -525,7 +722,7 @@ export default function DeliveryScreen() {
         </ScrollView>
       ) : (
         <FlatList
-          data={ordersWithDistance}
+          data={processedOrders}
           keyExtractor={(item) => item.id}
           renderItem={renderOrderItem}
           refreshControl={
@@ -534,6 +731,27 @@ export default function DeliveryScreen() {
           contentContainerStyle={styles.listContainer}
           showsVerticalScrollIndicator={false}
           style={styles.ordersList}
+          ListEmptyComponent={
+            <View style={styles.emptyContainer}>
+              <Ionicons name="cube-outline" size={48} color="#ccc" />
+              <Text style={styles.emptyText}>No orders available</Text>
+              {selectedStart && selectedDestination && (
+                <Text style={styles.emptySubtext}>
+                  No orders found for your selected route
+                </Text>
+              )}
+            </View>
+          }
+          ListHeaderComponent={
+            ordersWithDistance.length > 0 && selectedStart && selectedDestination ? (
+              <View style={styles.statsContainer}>
+                <Text style={styles.statsText}>
+                  Found {bundleCounts.bundleCount} bundles and{' '}
+                  {bundleCounts.individualCount} individual orders
+                </Text>
+              </View>
+            ) : null
+          }
         />
       )}
 
@@ -596,6 +814,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#999',
     textAlign: 'center',
+    marginTop: 8,
   },
   listContainer: {
     paddingBottom: 20,
@@ -702,5 +921,16 @@ const styles = StyleSheet.create({
     color: '#666',
     textAlign: 'center',
     marginTop: 4,
+  },
+  statsContainer: {
+    backgroundColor: '#f8f9fa',
+    padding: 12,
+    marginBottom: 16,
+    borderRadius: 8,
+  },
+  statsText: {
+    fontSize: 14,
+    color: '#666',
+    textAlign: 'center',
   },
 }); 

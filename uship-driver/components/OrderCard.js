@@ -11,7 +11,7 @@ import LiveLocationTracker from './LiveLocationTracker';
 const OrderCard = ({ 
   order, 
   onPress, 
-  buttonText = 'View Details',
+  buttonText = "Make Offer",
   showDistance = false,
   onChatPress,
   currentUser,
@@ -21,10 +21,23 @@ const OrderCard = ({
   startingLocationShare,
   onPauseLocationSharing,
   onResumeLocationSharing,
-  onStopLocationSharing
+  onStopLocationSharing,
+  style = {},
+  isInBundle = false,
+  orderIndex,
+  totalOrders
 }) => {
-  const deadlineDate = order.deadline?.toDate ? order.deadline.toDate() : new Date(order.deadline);
-  const deadlineInfo = order.deadline ? getDeadlineUrgency(deadlineDate) : null;
+  if (!order) {
+    console.log('⚠️ OrderCard received null order');
+    return null;
+  }
+
+  const price = order.price || order.bidPrice || 0;
+  const deadline = order.deadline?.toDate?.() || order.deadline;
+  const createdAt = order.createdAt?.toDate?.() || order.createdAt;
+
+  const deadlineDate = deadline ? new Date(deadline) : null;
+  const deadlineInfo = deadline ? getDeadlineUrgency(deadlineDate) : null;
 
   const sendOrderUpdateMessage = async (message) => {
     try {
@@ -222,8 +235,31 @@ const OrderCard = ({
     }
   };
 
+  // Format bundle metrics with null checks
+  const getBundleMetrics = () => {
+    if (!order.bundleInfo) return null;
+
+    const { valueRatio = 0, extraMin = 0, totalPrice = price } = order.bundleInfo;
+    return {
+      valueRatioText: `$${valueRatio.toFixed(2)}/min`,
+      extraMinText: `${Math.round(extraMin)} min`,
+      totalPriceText: `$${totalPrice.toFixed(2)}`
+    };
+  };
+
+  const bundleMetrics = getBundleMetrics();
+
   return (
-    <View style={styles.orderCard}>
+    <View style={[styles.orderCard, style]}>
+      {/* Order Progress (if in bundle) */}
+      {isInBundle && (
+        <View style={styles.progressContainer}>
+          <Text style={styles.progressText}>
+            Order {orderIndex} of {totalOrders}
+          </Text>
+        </View>
+      )}
+
       <View style={styles.orderHeader}>
         <View style={styles.statusContainer}>
           <Ionicons 
@@ -236,9 +272,9 @@ const OrderCard = ({
           </Text>
         </View>
         <View style={styles.headerRight}>
-          <Text style={styles.priceText}>${order.bidPrice}</Text>
+          <Text style={styles.priceText}>${price.toFixed(2)}</Text>
           <Text style={styles.dateText}>
-            {formatDate(order.createdAt)}
+            {formatDate(createdAt)}
           </Text>
         </View>
       </View>
@@ -279,7 +315,7 @@ const OrderCard = ({
         </View>
       </View>
 
-      {order.deadline && (
+      {deadline && (
         <View style={styles.deadlineSection}>
           <View style={styles.deadlineContainer}>
             <Ionicons name="time-outline" size={20} color="#666" />
@@ -315,6 +351,22 @@ const OrderCard = ({
             <Ionicons name="document-text-outline" size={20} color="#666" />
             <Text style={styles.notesText}>{order.notes}</Text>
           </View>
+        </View>
+      )}
+
+      {/* Bundle Information */}
+      {bundleMetrics && (
+        <View style={styles.bundleInfo}>
+          <Text style={styles.bundleType}>
+            {order.bundleInfo.type === 'bundle' ? '📦 Part of Bundle' : '🚚 Individual Delivery'}
+          </Text>
+          <Text style={styles.bundleStats}>
+            Total Value: {bundleMetrics.totalPriceText} • 
+            Extra Time: {bundleMetrics.extraMinText}
+          </Text>
+          <Text style={styles.valueRatio}>
+            Value Ratio: {bundleMetrics.valueRatioText}
+          </Text>
         </View>
       )}
 
@@ -599,6 +651,40 @@ const styles = StyleSheet.create({
   },
   buttonDisabled: {
     opacity: 0.5,
+  },
+  bundleInfo: {
+    backgroundColor: '#f8f9fa',
+    padding: 12,
+    borderRadius: 8,
+    marginBottom: 12,
+  },
+  bundleType: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#1a1a1a',
+    marginBottom: 4,
+  },
+  bundleStats: {
+    fontSize: 14,
+    color: '#666',
+    marginBottom: 2,
+  },
+  valueRatio: {
+    fontSize: 14,
+    color: '#007AFF',
+    fontWeight: '500',
+  },
+  progressContainer: {
+    backgroundColor: '#f8f9fa',
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 6,
+    marginBottom: 12,
+  },
+  progressText: {
+    fontSize: 14,
+    color: '#666',
+    textAlign: 'center',
   },
 });
 

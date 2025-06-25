@@ -1,11 +1,12 @@
 // firebase.js
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import { getFirestore } from 'firebase/firestore';
-import { getStorage } from 'firebase/storage';
-import { setLogLevel } from 'firebase/app';  // ✅ ADD THIS LINE
+import { getStorage, connectStorageEmulator } from 'firebase/storage';
+import { setLogLevel } from 'firebase/app';
+import { ref } from 'firebase/storage';
 
-// ✅ SET LOG LEVEL
-setLogLevel('debug'); // This will enable verbose Firebase SDK logs
+// Enable verbose logging
+// setLogLevel('debug');
 
 const firebaseConfig = {
   apiKey: "AIzaSyDZOSWQ-hiIccwcqywwBoBXw7NOEr5CPHo",
@@ -17,7 +18,7 @@ const firebaseConfig = {
   measurementId: "G-FSBSRP71T5"
 };
 
-console.log('Starting Firebase initialization...');
+console.log('Starting Firebase initialization with config:', firebaseConfig);
 
 // Initialize Firebase app
 let app;
@@ -44,14 +45,48 @@ try {
   console.log('Firestore initialized:', !!db);
 } catch (error) {
   console.error('Firestore initialization error:', error);
+  throw error;
 }
 
 try {
   console.log('Initializing Firebase Storage...');
+  
+  // Initialize storage with explicit settings
   storage = getStorage(app);
-  console.log('Firebase Storage initialized:', !!storage);
+  
+  // Verify storage initialization
+  if (!storage) {
+    throw new Error('Storage not initialized');
+  }
+  
+  // Log storage details for debugging
+  const storageDetails = {
+    bucket: storage.bucket,
+    app: storage.app.name,
+    config: storage.app.options,
+    storageBucket: storage.app.options.storageBucket
+  };
+  
+  console.log('Firebase Storage initialized with details:', JSON.stringify(storageDetails, null, 2));
+
+  // Verify bucket configuration
+  if (!storage.app.options.storageBucket) {
+    throw new Error('Storage bucket not configured. Check your firebase config.');
+  }
+
+  // Test bucket access
+  const testRef = ref(storage, '.test');
+  console.log('Testing storage access with ref:', testRef.fullPath);
+  
 } catch (error) {
-  console.error('Firebase Storage initialization error:', error);
+  console.error('Firebase Storage initialization error:', {
+    code: error.code,
+    message: error.message,
+    name: error.name,
+    stack: error.stack,
+    storageConfig: storage?.app?.options
+  });
+  throw error;
 }
 
 console.log('Firebase initialization complete');

@@ -68,13 +68,13 @@ const testOrders = [
     bidPrice: 45.00,
     pickupAddress: '123 Main St, San Francisco, CA 94105',
     pickupCoords: {
-      lat: 37.7749,
-      lon: -122.4194
+      lat: 37.7922,
+      lon: -122.3964
     },
     destinationAddress: '456 Market St, San Francisco, CA 94103',
     destinationCoords: {
-      lat: 37.7879,
-      lon: -122.4075
+      lat: 37.7909,
+      lon: -122.3997
     },
     length: 24,
     width: 18,
@@ -94,20 +94,20 @@ const testOrders = [
     bidPrice: 35.00,
     pickupAddress: '789 Mission St, San Francisco, CA 94103',
     pickupCoords: {
-      lat: 37.7833,
-      lon: -122.4167
+      lat: 37.7850,
+      lon: -122.4033
     },
     destinationAddress: '321 Howard St, San Francisco, CA 94105',
     destinationCoords: {
-      lat: 37.7885,
-      lon: -122.3977
+      lat: 37.7891,
+      lon: -122.3952
     },
     length: 36,
     width: 24,
     height: 18,
     weight: 45,
     notes: 'Large furniture item - requires two people',
-    deadline: Timestamp.fromDate(new Date('2026-03-21T18:00:00Z')),
+    deadline: Timestamp.fromDate(new Date('2024-03-20T16:00:00Z')),
     createdAt: Timestamp.fromDate(new Date('2024-03-19T11:00:00Z'))
   },
   {
@@ -151,8 +151,8 @@ const testOrders = [
     },
     destinationAddress: '1 Faneuil Hall Sq, Boston, MA 02109',
     destinationCoords: {
-      lat: 42.3597,
-      lon: -71.0542
+      lat: 42.3600,
+      lon: -71.0545
     },
     length: 42,
     width: 30,
@@ -173,12 +173,12 @@ const testOrders = [
     pickupAddress: '1400 University Ave, Charlottesville, VA 22903',
     pickupCoords: {
       lat: 38.0336,
-      lon: -78.5079
+      lon: -78.5070
     },
     destinationAddress: '1 Faneuil Hall Sq, Boston, MA 02109',
     destinationCoords: {
-      lat: 42.3597,
-      lon: -71.0542
+      lat: 42.3600,
+      lon: -71.0545
     },
     length: 60,
     width: 48,
@@ -213,6 +213,138 @@ const testOrders = [
     notes: 'Document boxes - confidential',
     deadline: Timestamp.fromDate(new Date('2024-03-28T15:00:00Z')),
     createdAt: Timestamp.fromDate(new Date('2024-03-20T12:00:00Z'))
+  },
+  {
+    id: 'order_8',
+    userId: 'customer_1',
+    userName: 'John Doe',
+    userEmail: 'john@example.com',
+    status: 'pending',
+    accepted: '',
+    bidPrice: 85.00,
+    pickupAddress: '1515 University Ave, Charlottesville, VA 22903',
+    pickupCoords: {
+      lat: 38.0336,
+      lon: -78.5070
+    },
+    destinationAddress: '2 Faneuil Hall Sq, Boston, MA 02109',
+    destinationCoords: {
+      lat: 42.3600,
+      lon: -71.0545
+    },
+    length: 30,
+    width: 20,
+    height: 15,
+    weight: 35,
+    notes: 'University supplies - stackable',
+    deadline: Timestamp.fromDate(new Date('2024-03-28T16:00:00Z')),
+    createdAt: Timestamp.fromDate(new Date('2024-03-20T12:30:00Z'))
+  },
+  // New SF local cluster orders
+  {
+    id: 'order_9',
+    userId: 'customer_2',
+    userName: 'Jane Smith',
+    userEmail: 'jane@example.com',
+    status: 'pending',
+    accepted: '',
+    bidPrice: 40.00,
+    pickupAddress: '750 Howard St, San Francisco, CA 94103',
+    pickupCoords: {
+      lat: 37.7841,
+      lon: -122.4008
+    },
+    destinationAddress: '500 Howard St, San Francisco, CA 94105',
+    destinationCoords: {
+      lat: 37.7879,
+      lon: -122.3947
+    },
+    length: 20,
+    width: 15,
+    height: 10,
+    weight: 20,
+    notes: 'Conference materials - time sensitive',
+    deadline: Timestamp.fromDate(new Date('2024-03-20T17:00:00Z')),
+    createdAt: Timestamp.fromDate(new Date('2024-03-19T12:00:00Z'))
+  },
+  {
+    id: 'order_10',
+    userId: 'customer_1',
+    userName: 'John Doe',
+    userEmail: 'john@example.com',
+    status: 'pending',
+    accepted: '',
+    bidPrice: 55.00,
+    pickupAddress: '747 Howard St, San Francisco, CA 94103',
+    pickupCoords: {
+      lat: 37.7841,
+      lon: -122.4008
+    },
+    destinationAddress: '505 Howard St, San Francisco, CA 94105',
+    destinationCoords: {
+      lat: 37.7879,
+      lon: -122.3947
+    },
+    length: 24,
+    width: 18,
+    height: 12,
+    weight: 30,
+    notes: 'Event equipment - same day delivery',
+    deadline: Timestamp.fromDate(new Date('2024-03-20T17:30:00Z')),
+    createdAt: Timestamp.fromDate(new Date('2024-03-19T12:30:00Z'))
+  },
+  // New NYC-DC cluster orders
+  {
+    id: 'order_11',
+    userId: 'customer_2',
+    userName: 'Jane Smith',
+    userEmail: 'jane@example.com',
+    status: 'pending',
+    accepted: '',
+    bidPrice: 110.00,
+    pickupAddress: '285 Fulton St, New York, NY 10007',
+    pickupCoords: {
+      lat: 40.7127,
+      lon: -74.0134
+    },
+    destinationAddress: '2 Lincoln Memorial Cir NW, Washington, DC 20037',
+    destinationCoords: {
+      lat: 38.8893,
+      lon: -77.0502
+    },
+    length: 30,
+    width: 20,
+    height: 15,
+    weight: 40,
+    notes: 'Museum artifacts - handle with care',
+    deadline: Timestamp.fromDate(new Date('2024-03-25T18:00:00Z')),
+    createdAt: Timestamp.fromDate(new Date('2024-03-20T13:00:00Z'))
+  },
+  {
+    id: 'order_12',
+    userId: 'customer_1',
+    userName: 'John Doe',
+    userEmail: 'john@example.com',
+    status: 'pending',
+    accepted: '',
+    bidPrice: 95.00,
+    pickupAddress: '200 Vesey St, New York, NY 10281',
+    pickupCoords: {
+      lat: 40.7146,
+      lon: -74.0153
+    },
+    destinationAddress: '2 Independence Ave SW, Washington, DC 20024',
+    destinationCoords: {
+      lat: 38.8874,
+      lon: -77.0374
+    },
+    length: 28,
+    width: 22,
+    height: 16,
+    weight: 35,
+    notes: 'Financial documents - secure transport',
+    deadline: Timestamp.fromDate(new Date('2024-03-25T19:00:00Z')),
+    createdAt: Timestamp.fromDate(new Date('2024-03-20T13:30:00Z'))
   }
 ];
 
