@@ -50,6 +50,11 @@
         }
       ],
       "expo-maps"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "521e162d-6328-47ec-84a9-04eb3885c54f"
+      }
+    }
   }
 }

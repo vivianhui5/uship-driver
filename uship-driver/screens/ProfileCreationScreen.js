@@ -11,7 +11,7 @@ import {
   ScrollView
 } from 'react-native';
 import { useAuth } from '../context/AuthContext';
-import { createUserProfile } from '../services/firebase';
+import { createDriverAccount } from '../services/authService';
 
 export default function ProfileCreationScreen() {
   const [username, setUsername] = useState('');
@@ -40,13 +40,14 @@ export default function ProfileCreationScreen() {
 
     setLoading(true);
     try {
-      await createUserProfile(currentUser.uid, {
+      const userData = {
         username,
-        email,
-        phoneNumber,
-        role: 'customer', // Default role
-        profileComplete: true
-      });
+        phoneNumber
+      };
+
+      // Create driver profile using the current user's email and a placeholder password
+      // The password is not used since we're using Firebase Auth
+      await createDriverAccount(email, '', userData);
       
       // Refresh the profile in context
       await refreshProfile();

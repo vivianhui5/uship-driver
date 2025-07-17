@@ -9,21 +9,43 @@ import {
   where,
   getDocs
 } from 'firebase/firestore';
+import { 
+  createUserWithEmailAndPassword, 
+  signInWithEmailAndPassword, 
+  signOut,
+  getAuth
+} from 'firebase/auth';
+import { auth } from '../config/firebase';
 
 export const createDriverAccount = async (email, password, userData) => {
   try {
-    // Create a unique ID for the driver
-    const driverId = `driver_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+    let driverId;
+    
+    if (password) {
+      // If password is provided, create new Firebase Auth user
+      const userCredential = await createUserWithEmailAndPassword(auth, email, password);
+      driverId = userCredential.user.uid;
+    } else {
+      // If no password, use current user's UID
+      driverId = auth.currentUser?.uid;
+      if (!driverId) {
+        throw new Error('No authenticated user found');
+      }
+    }
 
-    // Create driver document
+    // Create driver document with the same structure as before
     const driverData = {
       id: driverId,
       email: email,
-      password: password, // Note: In a real app, this should be hashed
       username: userData.username,
       phoneNumber: userData.phoneNumber,
       createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
+      updatedAt: new Date().toISOString(),
+      isAvailable: true,
+      currentOrderId: null,
+      role: "",
+      stripeAccountStatus: "pending",
+      stripeConnectAccountId: ""
     };
 
     await setDoc(doc(db, 'drivers', driverId), driverData);
@@ -37,21 +59,15 @@ export const createDriverAccount = async (email, password, userData) => {
 
 export const loginDriver = async (email, password) => {
   try {
-    // Query for driver with matching email
-    const driversRef = collection(db, 'drivers');
-    const q = query(driversRef, where('email', '==', email));
-    const querySnapshot = await getDocs(q);
+    // Use Firebase Auth to sign in
+    const userCredential = await signInWithEmailAndPassword(auth, email, password);
+    const user = userCredential.user;
 
-    if (querySnapshot.empty) {
-      throw new Error('Driver account not found');
-    }
-
-    const driverDoc = querySnapshot.docs[0];
-    const driverData = driverDoc.data();
-
-    // Check password (in a real app, this should use proper password hashing)
-    if (driverData.password !== password) {
-      throw new Error('Invalid password');
+    // Get driver data from Firestore
+    const driverData = await getDriverProfile(user.uid);
+    
+    if (!driverData) {
+      throw new Error('Driver profile not found');
     }
 
     return driverData;
@@ -62,36 +78,39 @@ export const loginDriver = async (email, password) => {
 };
 
 export const logoutDriver = async () => {
-  // Since we're not using Firebase Auth, this is just a placeholder
-  return true;
+  try {
+    await signOut(auth);
+    return true;
+  } catch (error) {
+    console.error('Error logging out driver:', error);
+    throw error;
+  }
 };
 
 export const getDriverProfile = async (driverId) => {
   try {
-    const driverDoc = await getDoc(doc(db, 'drivers', driverId));
+    const driverRef = doc(db, 'drivers', driverId);
+    const driverSnap = await getDoc(driverRef);
     
-    if (!driverDoc.exists()) {
-      throw new Error('Driver not found');
+    if (driverSnap.exists()) {
+      return { id: driverSnap.id, ...driverSnap.data() };
+    } else {
+      return null;
     }
-
-    return driverDoc.data();
   } catch (error) {
     console.error('Error getting driver profile:', error);
     throw error;
   }
 };
 
-export const updateDriverProfile = async (driverId, updateData) => {
+export const updateDriverProfile = async (driverId, updates) => {
   try {
     const driverRef = doc(db, 'drivers', driverId);
-    
     await updateDoc(driverRef, {
-      ...updateData,
+      ...updates,
       updatedAt: new Date().toISOString()
     });
-
-    const updatedDoc = await getDoc(driverRef);
-    return updatedDoc.data();
+    return true;
   } catch (error) {
     console.error('Error updating driver profile:', error);
     throw error;

@@ -13,7 +13,7 @@ import {
   Platform,
   ScrollView
 } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useAuth } from '../context/AuthContext';
 import { Ionicons } from '@expo/vector-icons';
 
 // Import new utilities and components
@@ -37,7 +37,6 @@ import ScreenHeader from '../components/ScreenHeader';
 
 export default function MessagingScreen({ onUnreadCountChange, route, navigation }) {
   const [conversations, setConversations] = useState([]);
-  const [currentUser, setCurrentUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [selectedConversation, setSelectedConversation] = useState(null);
@@ -46,29 +45,23 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
   const [newMessage, setNewMessage] = useState('');
   const [messagesLoading, setMessagesLoading] = useState(false);
   const [totalUnreadCount, setTotalUnreadCount] = useState(0);
-  
   // Pickup time scheduling states
   const [showPickupTimeModal, setShowPickupTimeModal] = useState(false);
   const [ordersForConversation, setOrdersForConversation] = useState([]);
   const [selectedOrders, setSelectedOrders] = useState([]);
   const [loadingOrders, setLoadingOrders] = useState(false);
-  
   // Pickup date/time state
   const [pickupDateTime, setPickupDateTime] = useState(new Date());
-
   // Negotiation response states
   const [selectedNegotiation, setSelectedNegotiation] = useState(null);
   const [responseType, setResponseType] = useState('accept');
+  const { currentUser, userProfile } = useAuth();
 
   useEffect(() => {
-    loadCurrentUser();
-  }, []);
-
-  useEffect(() => {
-    if (currentUser) {
+    if (userProfile) {
       loadConversations();
     }
-  }, [currentUser]);
+  }, [userProfile]);
 
   // Handle navigation to specific conversation
   useEffect(() => {
@@ -84,20 +77,9 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
     }
   }, [route?.params?.conversationId, conversations, showChatModal]);
 
-  const loadCurrentUser = async () => {
-    try {
-      const userDataString = await AsyncStorage.getItem('currentUser');
-      if (userDataString) {
-        setCurrentUser(JSON.parse(userDataString));
-      }
-    } catch (error) {
-      console.error('Error loading user:', error);
-    }
-  };
-
   const loadConversations = async () => {
     try {
-      const conversations = await getUserConversations(currentUser.id);
+      const conversations = await getUserConversations(userProfile.id);
       setConversations(conversations);
       
       // Calculate total unread count
@@ -127,7 +109,7 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
     if (conversation.unreadCount > 0) {
       try {
         // Update the conversation's unread count to 0
-        await markConversationAsRead(conversation.id, currentUser.id);
+        await markConversationAsRead(conversation.id, userProfile.id);
         
         // Update local state to reflect read status
         setConversations(prev => 
@@ -170,8 +152,8 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
     try {
       const messageData = {
         conversationId: selectedConversation.id,
-        senderId: currentUser.id,
-        senderName: currentUser.username,
+        senderId: userProfile.id,
+        senderName: userProfile.username,
         message: newMessage.trim(),
       };
 
@@ -192,7 +174,7 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
     setLoadingOrders(true);
     try {
       const otherParticipant = getOtherParticipant(conversation);
-      const orders = await getOrdersBetweenUsers(currentUser.id, otherParticipant.id);
+      const orders = await getOrdersBetweenUsers(userProfile.id, otherParticipant.id);
       setOrdersForConversation(orders);
     } catch (error) {
       console.error('Error loading orders for conversation:', error);
@@ -253,7 +235,7 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
 
     try {
       // Update orders with pickup time
-      await updateOrdersPickupTime(selectedOrders, pickupDateTime, currentUser.id);
+      await updateOrdersPickupTime(selectedOrders, pickupDateTime, userProfile.id);
 
       // Send message about the scheduled pickup time
       const orderText = selectedOrders.length === 1 ? 'order' : 'orders';
@@ -261,8 +243,8 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
       
       const messageData = {
         conversationId: selectedConversation.id,
-        senderId: currentUser.id,
-        senderName: currentUser.username,
+        senderId: userProfile.id,
+        senderName: userProfile.username,
         message: messageText,
       };
 
@@ -333,8 +315,8 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
       // Send response message
       const messageData = {
         conversationId: selectedConversation.id,
-        senderId: currentUser.id,
-        senderName: currentUser.username,
+        senderId: userProfile.id,
+        senderName: userProfile.username,
         message: responseMessage,
         messageType: 'negotiation_response',
         negotiationData: {
@@ -365,7 +347,7 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
   };
 
   const getOtherParticipant = (conversation) => {
-    return conversation.participant1Id === currentUser.id 
+    return conversation.participant1Id === userProfile.id 
       ? {
           id: conversation.participant2Id,
           name: conversation.participant2Name,
@@ -385,7 +367,7 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
 
   const renderConversationItem = ({ item: conversation }) => {
     const otherParticipant = getOtherParticipant(conversation);
-    const isLastMessageMine = conversation.lastMessageBy === currentUser.id;
+    const isLastMessageMine = conversation.lastMessageBy === userProfile.id;
     const hasUnread = conversation.unreadCount > 0;
     
     return (
@@ -443,13 +425,13 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
   };
 
   const renderMessageItem = ({ item: message }) => {
-    const isMyMessage = message.senderId === currentUser.id;
+    const isMyMessage = message.senderId === userProfile.id;
     
     return (
       <MessageItem
         message={message}
         isMyMessage={isMyMessage}
-        currentUser={currentUser}
+        currentUser={userProfile}
         onAcceptNegotiation={handleAcceptNegotiation}
         onRejectNegotiation={handleRejectNegotiation}
       />

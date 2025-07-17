@@ -525,7 +525,7 @@ const generatePermutations = (arr) => {
 
 // Main optimization function
 export const optimizeDeliveryBundles = async (packages, driverStart, driverEnd, epsKm = 80, minSamples = 2) => {
-  console.log("\n=== STEP 1: BOUNDING BOX AND DIRECTION FILTERING ===");
+  console.log("\n=== STEP 1: ADDRESS TO COORDINATES CONVERSION ===");
   
   console.log('🚗 Driver route:', {
     start: `[${driverStart[0].toFixed(4)}, ${driverStart[1].toFixed(4)}]`,
@@ -538,28 +538,41 @@ export const optimizeDeliveryBundles = async (packages, driverStart, driverEnd, 
   for (const p of packages) {
     console.log(`\n📦 Analyzing package ${p.id}:`);
     
-    // Extract coordinates
+    // Get coordinates from addresses
     let pickup = null;
     let dropoff = null;
 
-    if (p.pickupCoords) {
-      if (Array.isArray(p.pickupCoords)) {
-        pickup = p.pickupCoords;
-      } else {
-        pickup = [p.pickupCoords.lat, p.pickupCoords.lon || p.pickupCoords.lng];
+    try {
+      // Get pickup coordinates
+      const pickupResponse = await fetch(
+        `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(p.pickupAddress)}&key=${GOOGLE_API_KEY}`
+      );
+      const pickupData = await pickupResponse.json();
+      
+      if (pickupData.results && pickupData.results[0]?.geometry?.location) {
+        const location = pickupData.results[0].geometry.location;
+        pickup = [location.lat, location.lng];
       }
-    }
 
-    if (p.destinationCoords) {
-      if (Array.isArray(p.destinationCoords)) {
-        dropoff = p.destinationCoords;
-      } else {
-        dropoff = [p.destinationCoords.lat, p.destinationCoords.lon || p.destinationCoords.lng];
+      // Get destination coordinates
+      const dropoffResponse = await fetch(
+        `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(p.destinationAddress)}&key=${GOOGLE_API_KEY}`
+      );
+      const dropoffData = await dropoffResponse.json();
+      
+      if (dropoffData.results && dropoffData.results[0]?.geometry?.location) {
+        const location = dropoffData.results[0].geometry.location;
+        dropoff = [location.lat, location.lng];
       }
+    } catch (error) {
+      console.error('Error getting coordinates:', error);
     }
 
     if (!pickup || !dropoff) {
-      console.log(`❌ Missing coordinates`);
+      console.log(`❌ Missing coordinates for addresses:`, {
+        pickup: p.pickupAddress,
+        dropoff: p.destinationAddress
+      });
       continue;
     }
 
@@ -580,7 +593,7 @@ export const optimizeDeliveryBundles = async (packages, driverStart, driverEnd, 
       ...p,
       pickup,
       dropoff,
-      price: p.price || p.bidPrice || 0
+      price: Number(p.bidPrice) || 0
     });
   }
 
@@ -655,16 +668,15 @@ export const optimizeDeliveryBundles = async (packages, driverStart, driverEnd, 
       extraMin: r.extraMin.toFixed(1)
     }))
   });
-  
+
   return {
     results: sortedResults,
     stats: {
-      totalPackages: packages.length,
-      filteredPackages: validPackages.length,
-      clusters: clusters.length,
-      totalResults: sortedResults.length,
-      bundleResults: sortedResults.filter(r => r.type === 'bundle').length,
-      individualResults: sortedResults.filter(r => r.type === 'individual').length
+      total: packages.length,
+      valid: validPackages.length,
+      scored: scored.length,
+      filtered: filteredOut.length,
+      bundles: sortedResults.filter(r => r.type === 'bundle').length
     }
   };
 }; 

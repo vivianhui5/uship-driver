@@ -5,18 +5,67 @@ import OrderCard from './OrderCard';
 import { updateOrderStatus } from '../services/orderService';
 import { startLiveLocationSharing, stopLiveLocationSharing, pauseLiveLocationSharing, resumeLiveLocationSharing } from '../services/locationService';
 import { sendCompleteMessage, createOrFindConversation } from '../services/messagingService';
+import { formatDate } from '../utils/dateUtils';
 
 const MyTaskOrderCard = ({ 
   order, 
   currentUser,
   onChatPress,
   onStatusUpdate,
-  showDistance = false 
+  showDistance = false,
+  style = {},
+  hideHeader = false,
+  onRouteError
 }) => {
-  const [locationSharingActive, setLocationSharingActive] = useState(order.status === 'on-the-way');
-  const [locationSharingPaused, setLocationSharingPaused] = useState(order.locationSharingPaused || false);
+  const [locationSharingActive, setLocationSharingActive] = useState(order?.status === 'on-the-way');
+  const [locationSharingPaused, setLocationSharingPaused] = useState(order?.locationSharingPaused || false);
   const [startingLocationShare, setStartingLocationShare] = useState(false);
   const [conversationId, setConversationId] = useState(null);
+
+  // Ensure we have valid order data
+  if (!order) {
+    console.warn('MyTaskOrderCard received null or undefined order');
+    return null;
+  }
+
+  // Format dates with proper null checks
+  const createdAt = order.createdAt?.toDate?.() || order.createdAt || new Date();
+  const price = Number(order.price || order.bidPrice || 0);
+
+  // Helper functions for status display
+  const getStatusIcon = (status) => {
+    switch (status) {
+      case 'pending':
+        return 'time-outline';
+      case 'accepted':
+        return 'checkmark-circle-outline';
+      case 'picked-up':
+        return 'cube-outline';
+      case 'on-the-way':
+        return 'car-outline';
+      case 'delivered':
+        return 'checkmark-done-circle-outline';
+      default:
+        return 'help-circle-outline';
+    }
+  };
+
+  const getStatusColor = (status) => {
+    switch (status) {
+      case 'pending':
+        return '#FF9500';
+      case 'accepted':
+        return '#007AFF';
+      case 'picked-up':
+        return '#5856D6';
+      case 'on-the-way':
+        return '#28a745';
+      case 'delivered':
+        return '#34C759';
+      default:
+        return '#666';
+    }
+  };
 
   // Update pause state when order data changes
   useEffect(() => {
@@ -249,7 +298,30 @@ const MyTaskOrderCard = ({
   };
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, style]}>
+      {!hideHeader && (
+        <View style={styles.orderHeader}>
+          <View style={styles.statusContainer}>
+            <Ionicons 
+              name={getStatusIcon(order.status)} 
+              size={20} 
+              color={getStatusColor(order.status)} 
+            />
+            <Text style={[styles.statusText, { color: getStatusColor(order.status) }]}>
+              {(order.status || 'pending').replace('-', ' ').toUpperCase()}
+            </Text>
+          </View>
+          <View style={styles.headerRight}>
+            <Text style={styles.priceText}>
+              ${price.toFixed(2)}
+            </Text>
+            <Text style={styles.dateText}>
+              {formatDate(createdAt)}
+            </Text>
+          </View>
+        </View>
+      )}
+
       <OrderCard
         order={order}
         showDistance={showDistance}
@@ -263,6 +335,7 @@ const MyTaskOrderCard = ({
         onPauseLocationSharing={handlePauseLocationSharing}
         onResumeLocationSharing={handleResumeLocationSharing}
         onStopLocationSharing={handleStopLocationSharing}
+        onRouteError={onRouteError}
       />
     </View>
   );
@@ -271,6 +344,34 @@ const MyTaskOrderCard = ({
 const styles = StyleSheet.create({
   container: {
     marginBottom: 16,
+  },
+  orderHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 12,
+  },
+  statusContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  statusText: {
+    fontSize: 14,
+    fontWeight: '600',
+    marginLeft: 8,
+  },
+  headerRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginLeft: 'auto',
+  },
+  priceText: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  dateText: {
+    fontSize: 12,
+    color: '#666',
+    marginLeft: 8,
   }
 });
 

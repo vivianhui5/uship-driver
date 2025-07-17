@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   View, 
   Text, 
@@ -7,11 +7,16 @@ import {
   Alert,
   RefreshControl,
   TouchableOpacity,
-  Platform
+  Platform,
+  ScrollView,
+  Dimensions,
+  Animated
 } from 'react-native';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useAuth } from '../context/AuthContext';
 import { Ionicons } from '@expo/vector-icons';
+import Swipeable from 'react-native-gesture-handler/Swipeable';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import MyTaskOrderCard from '../components/MyTaskOrderCard';
 import { getDriverActiveOrders, updateOrderStatus } from '../services/orderService';
 import { startLiveLocationSharing, stopLiveLocationSharing, pauseLiveLocationSharing, resumeLiveLocationSharing } from '../services/locationService';
@@ -20,55 +25,101 @@ import { transferFundsToDriver, processCustomerPayment } from '../services/payme
 import ScreenHeader from '../components/ScreenHeader';
 import { collection, query, where, getDocs } from 'firebase/firestore';
 import { db } from '../config/firebase';
+import { formatDate } from '../utils/dateUtils';
 
 export default function MyTasksScreen() {
   const navigation = useNavigation();
+  const { currentUser, userProfile } = useAuth();
   const [acceptedOrders, setAcceptedOrders] = useState([]);
   const [deliveredOrders, setDeliveredOrders] = useState([]);
-  const [currentUser, setCurrentUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [activeTab, setActiveTab] = useState('current'); // 'current' or 'delivered'
+  const [expandedBundles, setExpandedBundles] = useState(new Set());
+  const [currentOrderIndexes, setCurrentOrderIndexes] = useState({});
+
+  const toggleBundle = (bundleId) => {
+    setExpandedBundles(prev => {
+      const newSet = new Set(prev);
+      if (newSet.has(bundleId)) {
+        newSet.delete(bundleId);
+      } else {
+        newSet.add(bundleId);
+      }
+      return newSet;
+    });
+  };
+
+  // Group orders by bundle
+  const currentOrders = React.useMemo(() => {
+    // Get the correct array based on active tab
+    const orders = activeTab === 'current' ? acceptedOrders : deliveredOrders;
+    
+    // Create a map to group orders by bundle key
+    const bundleMap = new Map();
+    
+    orders.forEach(order => {
+      if (!order || !order.id) {
+        console.warn('Found invalid order:', order);
+        return;
+      }
+
+      if (order.bundleInfo?.isBundled && order.bundleInfo?.bundleKey) {
+        const key = order.bundleInfo.bundleKey;
+        if (!bundleMap.has(key)) {
+          bundleMap.set(key, {
+            id: key,
+            isBundle: true,
+            orders: [],
+            status: order.status,
+            bundleInfo: order.bundleInfo
+          });
+        }
+        bundleMap.get(key).orders.push(order);
+      } else {
+        // For non-bundled orders, use the order ID as key
+        bundleMap.set(order.id, {
+          id: order.id,
+          isBundle: false,
+          orders: [order],
+          status: order.status
+        });
+      }
+    });
+
+    return Array.from(bundleMap.values());
+  }, [activeTab, acceptedOrders, deliveredOrders]);
+
+  // Add isEmpty calculation to useMemo as well
+  const isEmpty = React.useMemo(() => {
+    return !currentOrders || currentOrders.length === 0;
+  }, [currentOrders]);
 
   // Add focus effect to reload orders when screen is focused
   useFocusEffect(
     React.useCallback(() => {
-      if (currentUser) {
+      if (userProfile) {
         loadOrders();
       }
-    }, [currentUser])
+    }, [userProfile])
   );
 
+  // Remove loadCurrentUser and related effect
   useEffect(() => {
-    loadCurrentUser();
-  }, []);
-
-  useEffect(() => {
-    if (currentUser) {
+    if (userProfile) {
       loadOrders();
     }
-  }, [currentUser]);
-
-  const loadCurrentUser = async () => {
-    try {
-      const userDataString = await AsyncStorage.getItem('currentUser');
-      if (userDataString) {
-        setCurrentUser(JSON.parse(userDataString));
-      }
-    } catch (error) {
-      console.error('Error loading user:', error);
-    }
-  };
+  }, [userProfile]);
 
   const loadOrders = async () => {
     try {
       console.log('🔍 Starting to load orders...');
-      console.log('👤 Current user ID:', currentUser.id);
+      console.log('�� Current user ID:', userProfile.id);
 
       // Direct query to get all orders for this driver
       const ordersQuery = query(
         collection(db, 'orders'),
-        where('driverId', '==', currentUser.id)
+        where('driverId', '==', userProfile.id)
       );
       
       const querySnapshot = await getDocs(ordersQuery);
@@ -134,7 +185,7 @@ export default function MyTasksScreen() {
     try {
       // Log the chat info to see its structure
       console.log('Chat info:', chatInfo);
-      console.log('Current user:', currentUser);
+      console.log('Current user:', userProfile);
 
       // If we already have a conversationId, just navigate to it
       if (chatInfo.conversationId) {
@@ -211,7 +262,7 @@ export default function MyTasksScreen() {
       console.log('🔄 Starting order status update:', {
         orderId,
         newStatus,
-        currentUser: currentUser?.id,
+        currentUser: userProfile?.id,
         acceptedOrdersCount: acceptedOrders?.length,
         timestamp: new Date().toISOString()
       });
@@ -243,7 +294,7 @@ export default function MyTasksScreen() {
 
       // Update order status
       console.log('📝 Calling updateOrderStatus...');
-      await updateOrderStatus(orderId, newStatus, currentUser.id);
+      await updateOrderStatus(orderId, newStatus, userProfile.id);
       console.log('✅ Order status updated successfully');
 
       // If order is marked as delivered, process payments
@@ -251,7 +302,7 @@ export default function MyTasksScreen() {
         console.log('💰 Starting payment processing for delivered order:', {
           orderId,
           customerId: order.userId,
-          driverId: currentUser.id,
+          driverId: userProfile.id,
           timestamp: new Date().toISOString()
         });
         
@@ -303,17 +354,17 @@ export default function MyTasksScreen() {
           // Then, transfer funds to driver
           console.log('💸 Initiating driver transfer:', {
             orderId,
-            driverId: currentUser.id,
+            driverId: userProfile.id,
             amount: transferAmount,
             timestamp: new Date().toISOString()
           });
 
-          const driverTransfer = await transferFundsToDriver(currentUser.id, transferAmount, orderId);
+          const driverTransfer = await transferFundsToDriver(userProfile.id, transferAmount, orderId);
           console.log('✅ Driver transfer completed successfully:', {
             orderId,
             transferId: driverTransfer.id,
             amount: transferAmount,
-            driverId: currentUser.id,
+            driverId: userProfile.id,
             timestamp: new Date().toISOString()
           });
 
@@ -321,7 +372,7 @@ export default function MyTasksScreen() {
           console.log('🎉 Complete payment flow successful:', {
             orderId,
             customerId: order.userId,
-            driverId: currentUser.id,
+            driverId: userProfile.id,
             amount: transferAmount,
             customerPaymentId: customerPayment.id,
             driverTransferId: driverTransfer.id,
@@ -333,7 +384,7 @@ export default function MyTasksScreen() {
             error: paymentError.message,
             stack: paymentError.stack,
             orderId,
-            driverId: currentUser.id,
+            driverId: userProfile.id,
             amount: transferAmount,
             customerId: order.userId,
             timestamp: new Date().toISOString(),
@@ -364,7 +415,7 @@ export default function MyTasksScreen() {
         stack: error.stack,
         orderId,
         newStatus,
-        currentUser: currentUser?.id,
+        currentUser: userProfile?.id,
         acceptedOrdersCount: acceptedOrders?.length,
         timestamp: new Date().toISOString(),
         errorDetails: {
@@ -410,15 +461,149 @@ export default function MyTasksScreen() {
     </View>
   );
 
-  const renderOrderItem = ({ item: order }) => (
-    <MyTaskOrderCard
-      order={order}
-      currentUser={currentUser}
-      onChatPress={handleOpenChat}
-      onStatusUpdate={handleOrderStatusUpdate}
-      showDistance={true}
-    />
-  );
+  const renderOrderItem = ({ item: orderGroup }) => {
+    if (!orderGroup) return null;
+
+    const isBundle = orderGroup.isBundle;
+    const orders = orderGroup.orders;
+    const currentIndex = currentOrderIndexes[orderGroup.id] || 0;
+    const currentOrder = orders[currentIndex];
+    const showNavigation = orders.length > 1;
+
+    return (
+      <View style={styles.orderGroupContainer}>
+        <View style={styles.bundleHeader}>
+          <View style={styles.bundleHeaderLeft}>
+            <Ionicons name="cube-outline" size={20} color="#007AFF" />
+            <Text style={styles.bundleHeaderText}>
+              Order {currentIndex + 1} of {orders.length}
+            </Text>
+          </View>
+          {showNavigation && (
+            <View style={styles.bundleHeaderRight}>
+              <TouchableOpacity 
+                style={[styles.navButton, currentIndex === 0 && styles.navButtonDisabled]}
+                onPress={() => {
+                  if (currentIndex > 0) {
+                    setCurrentOrderIndexes({
+                      ...currentOrderIndexes,
+                      [orderGroup.id]: currentIndex - 1
+                    });
+                  }
+                }}
+                disabled={currentIndex === 0}
+              >
+                <Ionicons 
+                  name="chevron-back" 
+                  size={24} 
+                  color={currentIndex === 0 ? "#ccc" : "#007AFF"} 
+                />
+              </TouchableOpacity>
+              <TouchableOpacity 
+                style={[styles.navButton, currentIndex === orders.length - 1 && styles.navButtonDisabled]}
+                onPress={() => {
+                  if (currentIndex < orders.length - 1) {
+                    setCurrentOrderIndexes({
+                      ...currentOrderIndexes,
+                      [orderGroup.id]: currentIndex + 1
+                    });
+                  }
+                }}
+                disabled={currentIndex === orders.length - 1}
+              >
+                <Ionicons 
+                  name="chevron-forward" 
+                  size={24} 
+                  color={currentIndex === orders.length - 1 ? "#ccc" : "#007AFF"} 
+                />
+              </TouchableOpacity>
+            </View>
+          )}
+        </View>
+
+        <GestureHandlerRootView>
+          <Swipeable
+            key={currentOrder.id}
+            renderRightActions={showNavigation && currentIndex < orders.length - 1 ? () => (
+              <View style={styles.swipeActionContainer}>
+                <Ionicons name="chevron-forward" size={24} color="#007AFF" />
+                <Text style={styles.swipeActionText}>Next Order</Text>
+              </View>
+            ) : null}
+            renderLeftActions={showNavigation && currentIndex > 0 ? () => (
+              <View style={styles.swipeActionContainer}>
+                <Ionicons name="chevron-back" size={24} color="#007AFF" />
+                <Text style={styles.swipeActionText}>Previous Order</Text>
+              </View>
+            ) : null}
+            onSwipeableWillOpen={(direction) => {
+              if (!showNavigation) return;
+              
+              if (direction === 'right' && currentIndex < orders.length - 1) {
+                setCurrentOrderIndexes({
+                  ...currentOrderIndexes,
+                  [orderGroup.id]: currentIndex + 1
+                });
+              } else if (direction === 'left' && currentIndex > 0) {
+                setCurrentOrderIndexes({
+                  ...currentOrderIndexes,
+                  [orderGroup.id]: currentIndex - 1
+                });
+              }
+            }}
+            friction={1}
+            leftThreshold={30}
+            rightThreshold={30}
+            overshootLeft={false}
+            overshootRight={false}
+            useNativeAnimations={true}
+          >
+            <MyTaskOrderCard
+              order={currentOrder}
+              currentUser={userProfile}
+              onChatPress={handleOpenChat}
+              onStatusUpdate={handleOrderStatusUpdate}
+              showDistance={true}
+              style={styles.orderCard}
+              hideHeader={true}
+              onRouteError={(error) => {
+                if (error?.message?.includes('ZERO_RESULTS')) {
+                  console.warn('No route found for order:', currentOrder.id, error);
+                  Alert.alert(
+                    'Route Unavailable',
+                    'Unable to calculate route for this delivery. The location might be inaccessible by road.',
+                    [{ text: 'OK' }]
+                  );
+                } else {
+                  console.error('Route calculation error:', error);
+                }
+              }}
+            />
+          </Swipeable>
+        </GestureHandlerRootView>
+
+        {showNavigation && (
+          <View style={styles.pageIndicator}>
+            {orders.map((_, index) => (
+              <TouchableOpacity
+                key={index}
+                onPress={() => {
+                  setCurrentOrderIndexes({
+                    ...currentOrderIndexes,
+                    [orderGroup.id]: index
+                  });
+                }}
+                style={[
+                  styles.pageIndicatorDot,
+                  index === currentIndex && styles.pageIndicatorDotActive
+                ]}
+              />
+            ))}
+          </View>
+        )}
+      </View>
+    );
+  };
 
   if (loading) {
     return (
@@ -427,9 +612,6 @@ export default function MyTasksScreen() {
       </View>
     );
   }
-
-  const currentOrders = activeTab === 'current' ? acceptedOrders : deliveredOrders;
-  const isEmpty = currentOrders.length === 0;
 
   return (
     <View style={styles.container}>
@@ -557,7 +739,14 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   orderCard: {
-    marginBottom: 20,
+    borderRadius: 0,
+    marginBottom: 0,
+    shadowColor: 'transparent',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0,
+    shadowRadius: 0,
+    elevation: 0,
+    backgroundColor: '#fff',
   },
   orderActions: {
     marginTop: 10,
@@ -565,28 +754,23 @@ const styles = StyleSheet.create({
   actionButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#007AFF',
-    padding: 12,
+    paddingVertical: 8,
+    paddingHorizontal: 16,
     borderRadius: 8,
-    marginBottom: 8,
+    minWidth: 100,
+    justifyContent: 'center',
   },
-  secondaryButton: {
-    backgroundColor: '#fff',
-    borderWidth: 1,
-    borderColor: '#007AFF',
+  chatButton: {
+    backgroundColor: '#007AFF',
+  },
+  completeButton: {
+    backgroundColor: '#34C759',
   },
   actionButtonText: {
     color: '#fff',
-    fontSize: 16,
+    fontSize: 14,
     fontWeight: '600',
     marginLeft: 8,
-  },
-  secondaryButtonText: {
-    color: '#007AFF',
-  },
-  buttonDisabled: {
-    opacity: 0.5,
   },
   locationControls: {
     marginBottom: 8,
@@ -635,5 +819,93 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
     marginLeft: 4,
+  },
+  orderGroupContainer: {
+    backgroundColor: '#fff',
+    borderRadius: 12,
+    marginBottom: 16,
+    overflow: 'hidden',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 3,
+  },
+  bundleHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 12,
+    backgroundColor: '#F0F7FF',
+    borderBottomWidth: 1,
+    borderBottomColor: '#E5E5EA',
+  },
+  bundleHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  bundleHeaderRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  bundleHeaderText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#007AFF',
+    marginLeft: 8,
+  },
+  navButton: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#fff',
+    justifyContent: 'center',
+    alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.1,
+    shadowRadius: 2,
+    elevation: 2,
+  },
+  navButtonDisabled: {
+    backgroundColor: '#f8f9fa',
+    shadowOpacity: 0,
+    elevation: 0,
+  },
+  pageIndicator: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingVertical: 12,
+    backgroundColor: '#fff',
+    gap: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#E5E5EA',
+  },
+  pageIndicatorDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#D1D1D6',
+    opacity: 0.5,
+  },
+  pageIndicatorDotActive: {
+    backgroundColor: '#007AFF',
+    opacity: 1,
+    transform: [{ scale: 1.2 }],
+  },
+  swipeActionContainer: {
+    width: 100,
+    height: '100%',
+    backgroundColor: '#F0F7FF',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  swipeActionText: {
+    color: '#007AFF',
+    fontSize: 12,
+    fontWeight: '500',
+    marginTop: 4,
   },
 }); 

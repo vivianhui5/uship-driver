@@ -15,12 +15,13 @@ import {
   RefreshControl
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useAuth } from '../context/AuthContext';
 import StripeConnectSetup from '../components/StripeConnectSetup';
 import { getConnectAccountBalance, createPayoutToBank, updateExternalPayoutAccount, getTransactionHistory } from '../services/paymentService';
 import ScreenHeader from '../components/ScreenHeader';
 
-export default function ProfileScreen({ currentUser, onLogout, updateUser, navigation }) {
+export default function ProfileScreen({ currentUser, onLogout, navigation }) {
+  const { refreshProfile } = useAuth();
   // Edit profile modal states
   const [showEditProfileModal, setShowEditProfileModal] = useState(false);
   const [editingProfile, setEditingProfile] = useState(false);
@@ -106,17 +107,8 @@ export default function ProfileScreen({ currentUser, onLogout, updateUser, navig
         updatedAt: new Date()
       });
 
-      // Update local storage
-      const updatedUser = {
-        ...currentUser,
-        username: profileForm.username,
-        email: profileForm.email,
-        phoneNumber: profileForm.phoneNumber,
-        role: profileForm.role
-      };
-      
-      await AsyncStorage.setItem('currentUser', JSON.stringify(updatedUser));
-      updateUser(updatedUser);
+      // Refresh the profile in context
+      await refreshProfile();
 
       Alert.alert('Success', 'Profile updated successfully');
       setShowEditProfileModal(false);

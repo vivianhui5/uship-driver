@@ -23,6 +23,7 @@ const NegotiationModal = ({
   onSubmit
 }) => {
   const [negotiationType, setNegotiationType] = useState('accept'); // 'accept' or 'counter'
+  const [selectedBundleOrder, setSelectedBundleOrder] = useState(null); // For bundle negotiations
   const [pickupAddress, setPickupAddress] = useState('');
   const [destinationAddress, setDestinationAddress] = useState('');
   const [proposedPrice, setProposedPrice] = useState('');
@@ -32,100 +33,101 @@ const NegotiationModal = ({
   useEffect(() => {
     if (order && visible) {
       console.log('🔍 Initializing NegotiationModal with order:', order);
-      // Pre-populate with order data
-      setPickupAddress(order.pickupAddress || '');
-      setDestinationAddress(order.destinationAddress || '');
-      setProposedPrice(order.bidPrice?.toString() || '');
+      // Reset selected bundle order when modal opens
+      setSelectedBundleOrder(null);
+      setNegotiationType('accept');
       
-      // Fetch coordinates for existing addresses
-      const fetchCoordinates = async (address, type) => {
-        try {
-          const response = await fetch(
-            `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(address)}&key=${GOOGLE_PLACES_API_KEY}`
-          );
-          const data = await response.json();
-          
-          if (data.results && data.results[0]?.geometry?.location) {
-            const location = data.results[0].geometry.location;
-            const coords = {
-              lat: location.lat,
-              lng: location.lng
-            };
-            console.log(`📍 Fetched coordinates for ${type}:`, coords);
-            if (type === 'pickup') {
-              setPickupCoords(coords);
-            } else {
-              setDestinationCoords(coords);
-            }
-          }
-        } catch (error) {
-          console.error(`Error fetching coordinates for ${type}:`, error);
-        }
-      };
-
-      if (order.pickupAddress) {
+      // For bundles, don't pre-populate fields until an order is selected
+      if (!order.isBundle) {
+        setPickupAddress(order.pickupAddress || '');
+        setDestinationAddress(order.destinationAddress || '');
+        setProposedPrice(order.bidPrice?.toString() || '');
         fetchCoordinates(order.pickupAddress, 'pickup');
-      }
-      if (order.destinationAddress) {
         fetchCoordinates(order.destinationAddress, 'destination');
       }
-      
-      setNegotiationType('accept');
     }
   }, [order, visible]);
 
+  // Update form when a bundle order is selected
+  useEffect(() => {
+    if (selectedBundleOrder) {
+      setPickupAddress(selectedBundleOrder.pickupAddress || '');
+      setDestinationAddress(selectedBundleOrder.destinationAddress || '');
+      setProposedPrice(selectedBundleOrder.bidPrice?.toString() || '');
+      fetchCoordinates(selectedBundleOrder.pickupAddress, 'pickup');
+      fetchCoordinates(selectedBundleOrder.destinationAddress, 'destination');
+    }
+  }, [selectedBundleOrder]);
+
+  const fetchCoordinates = async (address, type) => {
+    if (!address) return;
+    
+    try {
+      const response = await fetch(
+        `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(address)}&key=${GOOGLE_PLACES_API_KEY}`
+      );
+      const data = await response.json();
+      
+      if (data.results && data.results[0]?.geometry?.location) {
+        const location = data.results[0].geometry.location;
+        const coords = {
+          lat: location.lat,
+          lng: location.lng
+        };
+        console.log(`📍 Fetched coordinates for ${type}:`, coords);
+        if (type === 'pickup') {
+          setPickupCoords(coords);
+        } else {
+          setDestinationCoords(coords);
+        }
+      }
+    } catch (error) {
+      console.error(`Error fetching coordinates for ${type}:`, error);
+    }
+  };
+
   const handleSubmit = async () => {
     console.log('📝 Starting handleSubmit...');
-    console.log('Current state:', {
-      negotiationType,
-      pickupAddress,
-      destinationAddress,
-      proposedPrice,
-      pickupCoords,
-      destinationCoords
-    });
+    
+    if (order.isBundle && !selectedBundleOrder && negotiationType === 'counter') {
+      Alert.alert('Error', 'Please select an order from the bundle to negotiate');
+      return;
+    }
 
     if (negotiationType === 'counter') {
-      console.log('🔄 Processing counter offer...');
       // Validate required fields for counter-offer
       if (!pickupAddress) {
-        console.log('❌ Missing pickup address');
         Alert.alert('Error', 'Please select a pickup address from the suggestions');
         return;
       }
       if (!destinationAddress) {
-        console.log('❌ Missing destination address');
         Alert.alert('Error', 'Please select a destination address from the suggestions');
         return;
       }
       if (!proposedPrice.trim()) {
-        console.log('❌ Missing proposed price');
         Alert.alert('Error', 'Please enter a proposed price');
         return;
       }
       
       const price = parseFloat(proposedPrice);
       if (isNaN(price) || price <= 0) {
-        console.log('❌ Invalid price:', proposedPrice);
         Alert.alert('Error', 'Please enter a valid price');
         return;
       }
 
       if (!pickupCoords?.lat || !pickupCoords?.lng || !destinationCoords?.lat || !destinationCoords?.lng) {
-        console.log('❌ Missing coordinates:', { pickupCoords, destinationCoords });
         Alert.alert('Error', 'Please select valid addresses from the suggestions');
         return;
       }
     }
 
     const negotiationData = {
-      orderId: order.id,
       type: negotiationType,
       pickupAddress: pickupAddress,
       destinationAddress: destinationAddress,
       pickupCoords: pickupCoords,
       destinationCoords: destinationCoords,
-      proposedPrice: negotiationType === 'counter' ? parseFloat(proposedPrice) : order.bidPrice,
+      proposedPrice: negotiationType === 'counter' ? parseFloat(proposedPrice) : (selectedBundleOrder?.bidPrice || order.bidPrice),
       driverInfo: {
         driverId: currentUser.id,
         driverName: currentUser.username,
@@ -133,46 +135,50 @@ const NegotiationModal = ({
       }
     };
 
-    console.log('📦 Prepared negotiation data:', negotiationData);
+    // If this is a bundle negotiation, include the selected order
+    if (order.isBundle) {
+      if (negotiationType === 'accept') {
+        if (selectedBundleOrder) {
+          // Accepting individual order from bundle
+          negotiationData.orderId = selectedBundleOrder.id;
+          negotiationData.originalPrice = selectedBundleOrder.bidPrice;
+        } else {
+          // Accepting entire bundle
+          negotiationData.isBundle = true;
+          negotiationData.bundleOrders = order.bundleOrders;
+          negotiationData.bundleInfo = {
+            totalOrders: order.bundleOrders.length,
+            bundleTotalPrice: order.totalPrice,
+            bundleValueRatio: order.valueRatio,
+            bundleExtraMin: order.extraMin
+          };
+        }
+      } else {
+        // For counter-offers, only include the selected order
+        negotiationData.orderId = selectedBundleOrder.id;
+        negotiationData.originalPrice = selectedBundleOrder.bidPrice;
+      }
+    } else {
+      negotiationData.orderId = order.id;
+      negotiationData.originalPrice = order.bidPrice;
+    }
 
     try {
-      console.log('🚀 Submitting negotiation...');
-    await onSubmit(negotiationData);
-      console.log('✅ Negotiation submitted successfully');
-    onClose();
+      await onSubmit(negotiationData);
+      onClose();
     } catch (error) {
-      console.error('❌ Error submitting negotiation:', error);
+      console.error('Error submitting negotiation:', error);
       Alert.alert('Error', 'Failed to submit negotiation. Please try again.');
     }
   };
 
-  const resetForm = () => {
-    console.log('🔄 Resetting form...');
-    setNegotiationType('accept');
-    setPickupAddress('');
-    setDestinationAddress('');
-    setProposedPrice('');
-    setPickupCoords(null);
-    setDestinationCoords(null);
-  };
-
-  const handleClose = () => {
-    console.log('🔒 Closing modal...');
-    resetForm();
-    onClose();
-  };
-
   const handleAddressSelect = (address, type) => {
-    console.log(`📍 Selected ${type} address:`, address);
     const formattedAddress = address.formatted_address || address.display_name;
     const coords = {
       lat: address.geometry?.location?.lat || address.lat || 0,
       lng: address.geometry?.location?.lng || address.lon || 0
     };
     
-    console.log(`📍 Setting ${type} address to:`, formattedAddress);
-    console.log(`📍 Setting ${type} coordinates to:`, coords);
-
     if (type === 'pickup') {
       setPickupAddress(formattedAddress);
       setPickupCoords(coords);
@@ -188,7 +194,7 @@ const NegotiationModal = ({
     <Modal
       visible={visible}
       animationType="slide"
-      onRequestClose={handleClose}
+      onRequestClose={onClose}
     >
       <KeyboardAvoidingView
         style={styles.container}
@@ -197,21 +203,66 @@ const NegotiationModal = ({
         <View style={styles.header}>
           <TouchableOpacity
             style={styles.closeButton}
-            onPress={handleClose}
+            onPress={onClose}
           >
             <Ionicons name="close" size={24} color="#007AFF" />
           </TouchableOpacity>
-          <Text style={styles.title}>Make Offer</Text>
+          <Text style={styles.title}>
+            {order?.isBundle ? 'Bundle Offer' : 'Make Offer'}
+          </Text>
           <View style={styles.placeholder} />
         </View>
 
         <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
           <View style={styles.orderInfo}>
-            <Text style={styles.orderTitle}>Order #{order.id.slice(-6)}</Text>
-            <Text style={styles.orderDetail}>From: {order.pickupAddress}</Text>
-            <Text style={styles.orderDetail}>To: {order.destinationAddress}</Text>
-            <Text style={styles.orderDetail}>Package: {order.packageDescription}</Text>
-            <Text style={styles.orderDetail}>Customer Price: ${order.bidPrice}</Text>
+            {order?.isBundle ? (
+              <>
+                <Text style={styles.orderTitle}>Bundle of {order.bundleOrders.length} Orders</Text>
+                <Text style={styles.bundleStats}>
+                  Total Value: ${order.totalPrice} • Extra Time: {Math.round(order.extraMin)}min
+                </Text>
+                <Text style={styles.bundleValue}>
+                  Value Ratio: ${order.valueRatio.toFixed(2)}/hr
+                </Text>
+                
+                {/* Bundle Order Selection */}
+                {negotiationType === 'counter' && (
+                  <View style={styles.bundleOrderSelection}>
+                    <Text style={styles.selectionTitle}>Select an order to negotiate:</Text>
+                    {order.bundleOrders.map((bundledOrder, index) => (
+                      <TouchableOpacity
+                        key={bundledOrder.id}
+                        style={[
+                          styles.bundledOrderButton,
+                          selectedBundleOrder?.id === bundledOrder.id && styles.selectedBundledOrder
+                        ]}
+                        onPress={() => setSelectedBundleOrder(bundledOrder)}
+                      >
+                        <View style={styles.bundledOrderContent}>
+                          <Text style={styles.bundledOrderTitle}>Order #{index + 1}</Text>
+                          <Text style={styles.orderDetail}>From: {bundledOrder.pickupAddress}</Text>
+                          <Text style={styles.orderDetail}>To: {bundledOrder.destinationAddress}</Text>
+                          <Text style={styles.orderDetail}>Price: ${bundledOrder.price || bundledOrder.bidPrice}</Text>
+                        </View>
+                        <Ionicons
+                          name={selectedBundleOrder?.id === bundledOrder.id ? "checkmark-circle" : "radio-button-off"}
+                          size={24}
+                          color={selectedBundleOrder?.id === bundledOrder.id ? "#007AFF" : "#666"}
+                        />
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                )}
+              </>
+            ) : (
+              <>
+                <Text style={styles.orderTitle}>Order #{order?.id.slice(-6)}</Text>
+                <Text style={styles.orderDetail}>From: {order?.pickupAddress}</Text>
+                <Text style={styles.orderDetail}>To: {order?.destinationAddress}</Text>
+                <Text style={styles.orderDetail}>Package: {order?.packageDescription}</Text>
+                <Text style={styles.orderDetail}>Customer Price: ${order?.bidPrice}</Text>
+              </>
+            )}
           </View>
 
           {/* Negotiation Type Selection */}
@@ -224,8 +275,8 @@ const NegotiationModal = ({
                 negotiationType === 'accept' && styles.selectedOption
               ]}
               onPress={() => {
-                console.log('📌 Selected accept as-is');
                 setNegotiationType('accept');
+                setSelectedBundleOrder(null);
               }}
             >
               <View style={styles.radioButton}>
@@ -234,7 +285,10 @@ const NegotiationModal = ({
               <View style={styles.radioContent}>
                 <Text style={styles.radioTitle}>Accept as-is</Text>
                 <Text style={styles.radioSubtitle}>
-                  Immediately accept the order with current terms: ${order.bidPrice}
+                  {order.isBundle 
+                    ? `Accept entire bundle for $${order.totalPrice}`
+                    : `Accept the order with current terms: $${order.bidPrice}`
+                  }
                 </Text>
               </View>
             </TouchableOpacity>
@@ -244,10 +298,7 @@ const NegotiationModal = ({
                 styles.radioOption,
                 negotiationType === 'counter' && styles.selectedOption
               ]}
-              onPress={() => {
-                console.log('📌 Selected counter offer');
-                setNegotiationType('counter');
-              }}
+              onPress={() => setNegotiationType('counter')}
             >
               <View style={styles.radioButton}>
                 {negotiationType === 'counter' && <View style={styles.radioSelected} />}
@@ -255,14 +306,17 @@ const NegotiationModal = ({
               <View style={styles.radioContent}>
                 <Text style={styles.radioTitle}>Make counter-offer</Text>
                 <Text style={styles.radioSubtitle}>
-                  Propose changes to pickup, destination, or price
+                  {order.isBundle 
+                    ? 'Select an order from the bundle to negotiate individually'
+                    : 'Propose changes to pickup, destination, or price'
+                  }
                 </Text>
               </View>
             </TouchableOpacity>
           </View>
 
           {/* Counter-offer Details */}
-          {negotiationType === 'counter' && (
+          {negotiationType === 'counter' && (!order.isBundle || selectedBundleOrder) && (
             <View style={styles.section}>
               <Text style={styles.sectionTitle}>Counter-offer Details</Text>
               
@@ -270,14 +324,8 @@ const NegotiationModal = ({
                 label="Pickup Address"
                 placeholder="Enter pickup address"
                 value={pickupAddress}
-                onChangeText={(text) => {
-                  console.log('📝 Updating pickup address:', text);
-                  setPickupAddress(text);
-                }}
-                onSelectAddress={(address) => {
-                  console.log('📍 Pickup address selected:', address);
-                  handleAddressSelect(address, 'pickup');
-                }}
+                onChangeText={setPickupAddress}
+                onSelectAddress={(address) => handleAddressSelect(address, 'pickup')}
                 style={styles.input}
                 required
               />
@@ -286,14 +334,8 @@ const NegotiationModal = ({
                 label="Destination Address"
                 placeholder="Enter destination address"
                 value={destinationAddress}
-                onChangeText={(text) => {
-                  console.log('📝 Updating destination address:', text);
-                  setDestinationAddress(text);
-                }}
-                onSelectAddress={(address) => {
-                  console.log('📍 Destination address selected:', address);
-                  handleAddressSelect(address, 'destination');
-                }}
+                onChangeText={setDestinationAddress}
+                onSelectAddress={(address) => handleAddressSelect(address, 'destination')}
                 style={styles.input}
                 required
               />
@@ -304,10 +346,7 @@ const NegotiationModal = ({
                   style={styles.textInput}
                   placeholder="Enter your price"
                   value={proposedPrice}
-                  onChangeText={(text) => {
-                    console.log('💰 Updating proposed price:', text);
-                    setProposedPrice(text);
-                  }}
+                  onChangeText={setProposedPrice}
                   keyboardType="numeric"
                 />
               </View>
@@ -318,7 +357,7 @@ const NegotiationModal = ({
         <View style={styles.footer}>
           <TouchableOpacity
             style={styles.cancelButton}
-            onPress={handleClose}
+            onPress={onClose}
           >
             <Text style={styles.cancelButtonText}>Cancel</Text>
           </TouchableOpacity>
@@ -327,7 +366,10 @@ const NegotiationModal = ({
             onPress={handleSubmit}
           >
             <Text style={styles.submitButtonText}>
-              {negotiationType === 'accept' ? 'Accept Order' : 'Send Counter-Offer'}
+              {negotiationType === 'accept' 
+                ? (order?.isBundle ? 'Accept Bundle' : 'Accept Order')
+                : 'Send Counter-Offer'
+              }
             </Text>
           </TouchableOpacity>
         </View>
@@ -491,6 +533,51 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     color: '#fff',
   },
+  bundleStats: {
+    fontSize: 14,
+    color: '#666',
+    marginTop: 4,
+  },
+  bundleValue: {
+    fontSize: 14,
+    color: '#007AFF',
+    fontWeight: '500',
+    marginTop: 2,
+  },
+  bundleOrderSelection: {
+    marginTop: 16,
+  },
+  selectionTitle: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#1a1a1a',
+    marginBottom: 12,
+  },
+  bundledOrderButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 12,
+    backgroundColor: '#fff',
+    borderRadius: 8,
+    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: '#e1e5e9',
+  },
+  selectedBundledOrder: {
+    borderColor: '#007AFF',
+    backgroundColor: '#f0f8ff',
+  },
+  bundledOrderContent: {
+    flex: 1,
+    marginRight: 12,
+  },
+  bundledOrderTitle: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#1a1a1a',
+    marginBottom: 4,
+  }
 });
 
 export default NegotiationModal; 

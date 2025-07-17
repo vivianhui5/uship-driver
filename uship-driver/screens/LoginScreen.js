@@ -9,15 +9,16 @@ import {
   KeyboardAvoidingView,
   Platform
 } from 'react-native';
-import { loginDriver, createDriverAccount } from '../services/authService';
+import { useAuth } from '../context/AuthContext';
 
-export default function LoginScreen({ onLogin }) {
+export default function LoginScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [username, setUsername] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
   const [isSignUp, setIsSignUp] = useState(false);
   const [loading, setLoading] = useState(false);
+  const { login, signup } = useAuth();
 
   const handleSubmit = async () => {
     if (!email || !password) {
@@ -45,8 +46,7 @@ export default function LoginScreen({ onLogin }) {
 
   const handleLogin = async () => {
     try {
-      const user = await loginDriver(email, password);
-      onLogin(user);
+      await login(email, password);
     } catch (error) {
       throw error;
     }
@@ -59,11 +59,11 @@ export default function LoginScreen({ onLogin }) {
         phoneNumber
       };
 
-      const user = await createDriverAccount(email, password, userData);
+      // Create driver account (this will create both Firebase Auth user and driver profile)
+      const { createDriverAccount } = await import('../services/authService');
+      await createDriverAccount(email, password, userData);
 
-      Alert.alert('Success', 'Account created successfully!', [
-        { text: 'OK', onPress: () => onLogin(user) }
-      ]);
+      Alert.alert('Success', 'Account created successfully!');
     } catch (error) {
       throw error;
     }

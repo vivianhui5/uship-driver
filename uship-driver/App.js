@@ -2,8 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Ionicons } from '@expo/vector-icons';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { View, Text, Platform, Dimensions, SafeAreaView, StatusBar } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 // Import screens
 import DeliveryScreen from './screens/DeliveryScreen';
@@ -11,36 +11,32 @@ import MyTasksScreen from './screens/MyTasksScreen';
 import MessagingScreen from './screens/MessagingScreen';
 import ProfileScreen from './screens/ProfileScreen';
 import LoginScreen from './screens/LoginScreen';
+import ProfileCreationScreen from './screens/ProfileCreationScreen';
 
 // Import messaging service to get unread count
 import { getUserConversations } from './services/messagingService';
+import { AuthProvider, useAuth } from './context/AuthContext';
 
 const Tab = createBottomTabNavigator();
 
-export default function App() {
-  const [isLoggedIn, setIsLoggedIn] = useState(false);
-  const [currentUser, setCurrentUser] = useState(null);
-  const [loading, setLoading] = useState(true);
+function MainApp() {
+  const { currentUser, userProfile, logout } = useAuth();
   const [totalUnreadCount, setTotalUnreadCount] = useState(0);
 
   useEffect(() => {
-    checkLoginStatus();
-  }, []);
-
-  useEffect(() => {
-    if (currentUser && isLoggedIn) {
+    if (currentUser && userProfile) {
       loadUnreadCount();
       // Set up interval to periodically check for new messages
       const interval = setInterval(loadUnreadCount, 30000); // Check every 30 seconds
       return () => clearInterval(interval);
     }
-  }, [currentUser, isLoggedIn]);
+  }, [currentUser, userProfile]);
 
   const loadUnreadCount = async () => {
-    if (!currentUser) return;
+    if (!userProfile) return;
     
     try {
-      const conversations = await getUserConversations(currentUser.id);
+      const conversations = await getUserConversations(userProfile.id);
       const unreadCount = conversations.reduce((total, conv) => {
         return total + (conv.unreadCount || 0);
       }, 0);
@@ -82,60 +78,35 @@ export default function App() {
     );
   };
 
-  const checkLoginStatus = async () => {
-    try {
-      const userData = await AsyncStorage.getItem('currentUser');
-      if (userData) {
-        setCurrentUser(JSON.parse(userData));
-        setIsLoggedIn(true);
-      }
-    } catch (error) {
-      console.error('Error checking login status:', error);
-    }
-    setLoading(false);
-  };
-
-  const handleLogin = async (user) => {
-    try {
-      await AsyncStorage.setItem('currentUser', JSON.stringify(user));
-      setCurrentUser(user);
-      setIsLoggedIn(true);
-    } catch (error) {
-      console.error('Error saving login:', error);
-    }
-  };
-
   const handleLogout = async () => {
     try {
-      await AsyncStorage.removeItem('currentUser');
-      setCurrentUser(null);
-      setIsLoggedIn(false);
+      await logout();
     } catch (error) {
       console.error('Error logging out:', error);
     }
   };
 
-  const updateUser = async (updatedUser) => {
-    try {
-      await AsyncStorage.setItem('currentUser', JSON.stringify(updatedUser));
-      setCurrentUser(updatedUser);
-    } catch (error) {
-      console.error('Error updating user:', error);
-    }
-  };
-
-  if (loading) {
-    return null;
-  }
-
-  if (!isLoggedIn) {
+  // Show loading while auth state is being determined
+  if (!currentUser) {
     return (
-      <>
+      <GestureHandlerRootView style={{ flex: 1 }}>
         <StatusBar barStyle="dark-content" backgroundColor="#fff" />
         <NavigationContainer>
-          <LoginScreen onLogin={handleLogin} />
+          <LoginScreen />
         </NavigationContainer>
-      </>
+      </GestureHandlerRootView>
+    );
+  }
+
+  // Show profile creation if user is authenticated but profile is not complete
+  if (currentUser && !userProfile) {
+    return (
+      <GestureHandlerRootView style={{ flex: 1 }}>
+        <StatusBar barStyle="dark-content" backgroundColor="#fff" />
+        <NavigationContainer>
+          <ProfileCreationScreen />
+        </NavigationContainer>
+      </GestureHandlerRootView>
     );
   }
 
@@ -159,7 +130,7 @@ export default function App() {
   };
 
   return (
-    <>
+    <GestureHandlerRootView style={{ flex: 1 }}>
       <StatusBar barStyle="dark-content" backgroundColor="#fff" />
       <NavigationContainer>
         <Tab.Navigator
@@ -236,13 +207,21 @@ export default function App() {
           />
           <Tab.Screen 
             name="Profile" 
-            children={({ navigation }) => <ProfileScreen currentUser={currentUser} onLogout={handleLogout} updateUser={updateUser} navigation={navigation} />}
+            children={({ navigation }) => <ProfileScreen currentUser={userProfile} onLogout={handleLogout} navigation={navigation} />}
             options={{
               headerShown: false
             }}
           />
         </Tab.Navigator>
       </NavigationContainer>
-    </>
+    </GestureHandlerRootView>
+  );
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <MainApp />
+    </AuthProvider>
   );
 }

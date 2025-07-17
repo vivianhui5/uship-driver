@@ -1,7 +1,12 @@
 import React, { createContext, useState, useContext, useEffect } from 'react';
-import { onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from 'firebase/auth';
+import { 
+  signInWithEmailAndPassword, 
+  createUserWithEmailAndPassword, 
+  signOut, 
+  onAuthStateChanged 
+} from 'firebase/auth';
 import { auth } from '../config/firebase';
-import { getUserProfile } from '../services/firebase';
+import { getDriverProfile } from '../services/authService';
 
 const AuthContext = createContext({});
 
@@ -15,8 +20,9 @@ export const AuthProvider = ({ children }) => {
   const [loading, setLoading] = useState(true);
 
   // Sign up function
-  const signup = (email, password) => {
-    return createUserWithEmailAndPassword(auth, email, password);
+  const signup = async (email, password) => {
+    const userCredential = await createUserWithEmailAndPassword(auth, email, password);
+    return userCredential;
   };
 
   // Login function
@@ -33,11 +39,12 @@ export const AuthProvider = ({ children }) => {
   const checkUserProfile = async (user) => {
     if (user) {
       try {
-        const profile = await getUserProfile(user.uid);
+        const profile = await getDriverProfile(user.uid);
         setUserProfile(profile);
         return profile;
       } catch (error) {
         console.error('Error checking user profile:', error);
+        // If profile doesn't exist, that's okay - user needs to create one
         setUserProfile(null);
         return null;
       }

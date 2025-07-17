@@ -25,14 +25,22 @@ const OrderCard = ({
   style = {},
   isInBundle = false,
   orderIndex,
-  totalOrders
+  totalOrders,
+  showOfferButton = true
 }) => {
   if (!order) {
     console.log('⚠️ OrderCard received null order');
     return null;
   }
 
-  const price = order.price || order.bidPrice || 0;
+  // Add proper null checks and default values for all numerical fields
+  const price = Number(order.price || order.bidPrice || 0);
+  const length = Number(order.length || 0);
+  const width = Number(order.width || 0);
+  const height = Number(order.height || 0);
+  const weight = Number(order.weight || 0);
+  const extraTime = Number(order.extraTime || 0);
+  
   const deadline = order.deadline?.toDate?.() || order.deadline;
   const createdAt = order.createdAt?.toDate?.() || order.createdAt;
 
@@ -241,9 +249,9 @@ const OrderCard = ({
 
     const { valueRatio = 0, extraMin = 0, totalPrice = price } = order.bundleInfo;
     return {
-      valueRatioText: `$${valueRatio.toFixed(2)}/min`,
-      extraMinText: `${Math.round(extraMin)} min`,
-      totalPriceText: `$${totalPrice.toFixed(2)}`
+      valueRatioText: `$${Number(valueRatio).toFixed(2)}/min`,
+      extraMinText: `${Math.round(Number(extraMin))} min`,
+      totalPriceText: `$${Number(totalPrice).toFixed(2)}`
     };
   };
 
@@ -268,7 +276,7 @@ const OrderCard = ({
             color={getStatusColor(order.status)} 
           />
           <Text style={[styles.statusText, { color: getStatusColor(order.status) }]}>
-            {order.status.replace('-', ' ').toUpperCase()}
+            {(order.status || 'pending').replace('-', ' ').toUpperCase()}
           </Text>
         </View>
         <View style={styles.headerRight}>
@@ -295,14 +303,14 @@ const OrderCard = ({
         </View>
       </View>
 
-      {order.extraTime !== undefined && order.extraTime < 999999 && (
+      {extraTime > 0 && extraTime < 999999 && (
         <View style={styles.timeSection}>
           <Text style={styles.timeLabel}>Extra Driving Time:</Text>
           <Text style={[styles.timeText, { 
-            color: order.extraTime <= 15 ? '#28a745' : 
-                  order.extraTime <= 30 ? '#FFA500' : '#dc3545' 
+            color: extraTime <= 15 ? '#28a745' : 
+                   extraTime <= 30 ? '#FFA500' : '#dc3545' 
           }]}>
-            +{Math.round(order.extraTime)} min
+            +{Math.round(extraTime)} min
           </Text>
         </View>
       )}
@@ -333,13 +341,13 @@ const OrderCard = ({
             <Ionicons name="cube-outline" size={20} color="#666" />
             <Text style={styles.packageLabel}>Dimensions</Text>
             <Text style={styles.packageValue}>
-              {order.length}" × {order.width}" × {order.height}"
+              {length}" × {width}" × {height}"
             </Text>
           </View>
           <View style={styles.packageItem}>
             <Ionicons name="scale-outline" size={20} color="#666" />
             <Text style={styles.packageLabel}>Weight</Text>
-            <Text style={styles.packageValue}>{order.weight} lbs</Text>
+            <Text style={styles.packageValue}>{weight} lbs</Text>
           </View>
         </View>
       </View>
@@ -355,11 +363,8 @@ const OrderCard = ({
       )}
 
       {/* Bundle Information */}
-      {bundleMetrics && (
+      {bundleMetrics && order.bundleInfo?.type === 'bundle' && (
         <View style={styles.bundleInfo}>
-          <Text style={styles.bundleType}>
-            {order.bundleInfo.type === 'bundle' ? '📦 Part of Bundle' : '🚚 Individual Delivery'}
-          </Text>
           <Text style={styles.bundleStats}>
             Total Value: {bundleMetrics.totalPriceText} • 
             Extra Time: {bundleMetrics.extraMinText}
@@ -407,26 +412,18 @@ const OrderCard = ({
         </View>
       )}
 
-      {order.status !== 'delivered' && (
-        <View style={styles.actionButtons}>
-          <TouchableOpacity
-            style={[styles.actionButton, startingLocationShare && styles.buttonDisabled]}
-            onPress={onPress}
-            disabled={startingLocationShare}
-          >
-            <Text style={styles.actionButtonText}>{buttonText}</Text>
-          </TouchableOpacity>
-
-          {onChatPress && (
-            <TouchableOpacity
-              style={[styles.actionButton, styles.secondaryButton]}
-              onPress={() => onChatPress(order)}
-            >
-              <Ionicons name="chatbubble-outline" size={20} color="#007AFF" />
-              <Text style={[styles.actionButtonText, styles.secondaryButtonText]}>Message Customer</Text>
-            </TouchableOpacity>
-          )}
-        </View>
+      {/* Only show the action button if showOfferButton is true */}
+      {showOfferButton && onPress && (
+        <TouchableOpacity
+          style={[
+            styles.actionButton,
+            (order.status === 'delivered' || startingLocationShare) && styles.buttonDisabled
+          ]}
+          onPress={onPress}
+          disabled={order.status === 'delivered' || startingLocationShare}
+        >
+          <Text style={styles.actionButtonText}>{buttonText}</Text>
+        </TouchableOpacity>
       )}
     </View>
   );

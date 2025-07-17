@@ -16,15 +16,43 @@ const SCREEN_WIDTH = Dimensions.get('window').width;
 export default function BundleCard({ bundle, onPress }) {
   const {
     packages,
-    totalPrice,
-    extraMin,
-    valueRatio,
+    totalPrice = 0,
+    extraMin = 0,
+    valueRatio = 0,
     type
-  } = bundle;
+  } = bundle || {};
 
   const isBundle = type === 'bundle';
-  const formattedValueRatio = valueRatio.toFixed(2);
-  const formattedExtraMin = Math.round(extraMin);
+  const formattedValueRatio = Number(valueRatio || 0).toFixed(2);
+  const formattedExtraMin = Math.round(Number(extraMin || 0));
+
+  const handlePress = () => {
+    if (isBundle) {
+      // For bundles, create a proper bundle object with all required fields
+      const bundleData = {
+        id: `bundle-${packages[0].id}`, // Create a unique ID for the bundle
+        isBundle: true,
+        bundleOrders: packages,
+        totalPrice: Number(totalPrice || 0),
+        extraMin: Number(extraMin || 0),
+        valueRatio: Number(valueRatio || 0),
+        type: 'bundle',
+        // Use first order's addresses as default for the bundle
+        pickupAddress: packages[0].pickupAddress,
+        destinationAddress: packages[0].destinationAddress,
+        bidPrice: Number(totalPrice || 0) // Use total price as the bid price for bundles
+      };
+      onPress(bundleData);
+    } else {
+      // For individual orders, pass the order directly
+      onPress(packages[0]);
+    }
+  };
+
+  // If no bundle or packages, don't render anything
+  if (!bundle || !packages || packages.length === 0) {
+    return null;
+  }
 
   return (
     <View
@@ -51,7 +79,7 @@ export default function BundleCard({ bundle, onPress }) {
               {isBundle ? `Bundle (${packages.length} Orders)` : 'Single Order'}
             </Text>
             <Text style={styles.valueText}>
-              ${totalPrice.toFixed(2)} • {formattedExtraMin} min detour
+              ${Number(totalPrice || 0).toFixed(2)} • {formattedExtraMin} min detour
             </Text>
           </View>
         </View>
@@ -85,12 +113,21 @@ export default function BundleCard({ bundle, onPress }) {
               isInBundle={isBundle}
               orderIndex={index + 1}
               totalOrders={packages.length}
-              onPress={() => onPress(order)}
-              buttonText="Make Offer"
+              showOfferButton={false}
             />
           </View>
         ))}
       </ScrollView>
+
+      {/* Bundle Action Button */}
+      <TouchableOpacity
+        style={styles.actionButton}
+        onPress={handlePress}
+      >
+        <Text style={styles.actionButtonText}>
+          {isBundle ? 'Make Bundle Offer' : 'Make Offer'}
+        </Text>
+      </TouchableOpacity>
     </View>
   );
 }
@@ -182,5 +219,17 @@ const styles = StyleSheet.create({
   },
   orderSpacing: {
     marginRight: 16,
+  },
+  actionButton: {
+    backgroundColor: '#007AFF',
+    borderRadius: 8,
+    padding: 12,
+    alignItems: 'center',
+    marginTop: 16,
+  },
+  actionButtonText: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '600',
   },
 }); 

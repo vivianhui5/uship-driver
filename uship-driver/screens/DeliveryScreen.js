@@ -25,11 +25,12 @@ import { sendCompleteMessage, createOrFindConversation } from '../services/messa
 import { acceptOrder } from '../services/orderService';
 import { Ionicons } from '@expo/vector-icons';
 import { Timestamp } from 'firebase/firestore';
+import { useAuth } from '../context/AuthContext';
 
 export default function DeliveryScreen() {
   const navigation = useNavigation();
   const [availableOrders, setAvailableOrders] = useState([]);
-  const [currentUser, setCurrentUser] = useState(null);
+  const { currentUser, userProfile } = useAuth();
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   
@@ -53,14 +54,10 @@ export default function DeliveryScreen() {
   const [isRouteExpanded, setIsRouteExpanded] = useState(true);
 
   useEffect(() => {
-    loadCurrentUser();
-  }, []);
-
-  useEffect(() => {
-    if (currentUser) {
+    if (userProfile) {
       loadAvailableOrders();
     }
-  }, [currentUser]);
+  }, [userProfile]);
 
   // Calculate distances and rank orders when start/destination changes
   useEffect(() => {
@@ -96,17 +93,6 @@ export default function DeliveryScreen() {
       setOrdersWithDistance(sortedOrders);
     }
   }, [selectedStart, selectedDestination, availableOrders]);
-
-  const loadCurrentUser = async () => {
-    try {
-      const userDataString = await AsyncStorage.getItem('currentUser');
-      if (userDataString) {
-        setCurrentUser(JSON.parse(userDataString));
-      }
-    } catch (error) {
-      console.error('Error loading user:', error);
-    }
-  };
 
   const loadAvailableOrders = async () => {
     try {
@@ -146,9 +132,9 @@ export default function DeliveryScreen() {
         });
         
         // Add all orders without filtering
-        orders.push({
-          id: doc.id,
-          ...orderData,
+            orders.push({
+              id: doc.id,
+              ...orderData,
           // Ensure coordinates are in the correct format
           pickupCoords: orderData.pickupCoords ? {
             lat: orderData.pickupCoords.lat,
@@ -158,7 +144,7 @@ export default function DeliveryScreen() {
             lat: orderData.destinationCoords.lat,
             lon: orderData.destinationCoords.lon || orderData.destinationCoords.lng
           } : null
-        });
+            });
       });
 
       console.log(`\n📊 Total orders loaded: ${orders.length}`);
@@ -297,7 +283,7 @@ export default function DeliveryScreen() {
       console.error('Error calculating distances:', error);
       Alert.alert('Error', 'Failed to calculate route distances');
     } finally {
-      setLoadingDistances(false);
+    setLoadingDistances(false);
     }
   };
 
@@ -340,15 +326,48 @@ export default function DeliveryScreen() {
   }, [userStart, userDestination, selectedStart, selectedDestination]);
 
   const handleNegotiateOrder = (order) => {
+    // If this is a bundle, pass the entire bundle info
+    if (order.bundleInfo?.type === 'bundle') {
+      const bundle = processedOrders.find(o => 
+        o.id === `bundle-${order.bundleInfo.bundleKey}`
+      );
+      if (bundle) {
+        setSelectedOrder({
+          ...bundle,
+          isBundle: true,
+          bundleOrders: bundle.bundleOrders,
+          totalPrice: bundle.bundleInfo.totalPrice,
+          extraMin: bundle.bundleInfo.extraMin,
+          valueRatio: bundle.bundleInfo.valueRatio
+        });
+      }
+    } else {
     setSelectedOrder(order);
+    }
     setShowNegotiationModal(true);
   };
 
   const handleNegotiationSubmit = async (negotiationData) => {
     try {
       if (negotiationData.type === 'accept') {
-        // Accept as-is - immediately accept the order
+        // For accepting individual orders from a bundle
+        if (negotiationData.orderId && selectedOrder.isBundle) {
+          const individualOrder = selectedOrder.bundleOrders.find(
+            order => order.id === negotiationData.orderId
+          );
+          if (individualOrder) {
+            await handleAcceptOrder({
+              ...individualOrder,
+              bundleInfo: {
+                ...selectedOrder.bundleInfo,
+                type: 'bundle'
+              }
+            });
+          }
+        } else {
+          // Accept as-is - either whole bundle or individual order
         await handleAcceptOrder(selectedOrder);
+        }
       } else {
         // Send negotiation message - requires customer approval
         await sendNegotiationMessage(selectedOrder, negotiationData);
@@ -364,23 +383,31 @@ export default function DeliveryScreen() {
 
   const sendNegotiationMessage = async (order, proposalData) => {
     try {
+      // For counter-offers of bundle orders, use the selected order's info
+      const targetOrder = proposalData.orderId ? {
+        id: proposalData.orderId,
+        userId: order.bundleOrders.find(o => o.id === proposalData.orderId)?.userId,
+        userName: order.bundleOrders.find(o => o.id === proposalData.orderId)?.userName,
+        userEmail: order.bundleOrders.find(o => o.id === proposalData.orderId)?.userEmail
+      } : order;
+
       // Create or find conversation between driver and customer
       const conversationId = await createOrFindConversation(
-        order.userId,
-        currentUser.id,
+        targetOrder.userId,
+        userProfile.id,
         {
-          name: order.userName,
-          email: order.userEmail
+          name: targetOrder.userName,
+          email: targetOrder.userEmail
         },
         {
-          name: currentUser.username,
-          email: currentUser.email
+          name: userProfile.username,
+          email: userProfile.email
         },
-        order.id
+        targetOrder.id
       );
 
-      // Create counter-offer message (this function should only be called for counter-offers)
-      const messageText = `💼 Counter-offer for Order #${order.id.slice(-6)}:\n\n` +
+      // Create counter-offer message
+      const messageText = `💼 Counter-offer for Order #${targetOrder.id.slice(-6)}:\n\n` +
         `Pickup: ${proposalData.pickupAddress}\n` +
         `Destination: ${proposalData.destinationAddress}\n` +
         `Price: $${proposalData.proposedPrice}\n\n` +
@@ -389,20 +416,21 @@ export default function DeliveryScreen() {
       // Send negotiation message
       const messageData = {
         conversationId: conversationId,
-        senderId: currentUser.id,
-        senderName: currentUser.username,
+        senderId: userProfile.id,
+        senderName: userProfile.username,
         message: messageText,
         messageType: 'negotiation',
         negotiationData: {
-          orderId: order.id,
+          orderId: targetOrder.id,
           pickupAddress: proposalData.pickupAddress,
           destinationAddress: proposalData.destinationAddress,
           proposedPrice: proposalData.proposedPrice,
+          originalPrice: proposalData.originalPrice,
           driverInfo: {
-            driverId: currentUser.id,
-            driverName: currentUser.username,
-            driverEmail: currentUser.email,
-            driverPhone: currentUser.phoneNumber
+            driverId: userProfile.id,
+            driverName: userProfile.username,
+            driverEmail: userProfile.email,
+            driverPhone: userProfile.phoneNumber
           },
           status: 'pending'
         }
@@ -417,40 +445,120 @@ export default function DeliveryScreen() {
 
   const handleAcceptOrder = async (order) => {
     try {
-      console.log('�� Starting to accept order:', order.id);
-      console.log('👤 Current user:', currentUser);
+      console.log('🚀 Starting to accept order:', order);
+      console.log('👤 Current user:', userProfile);
       
       const { db } = await import('../config/firebase');
-      const { doc, updateDoc } = await import('firebase/firestore');
+      const { doc, updateDoc, setDoc } = await import('firebase/firestore');
 
       const driverInfo = {
-        driverId: currentUser.id,
-        driverName: currentUser.username,
-        driverEmail: currentUser.email,
-        driverPhone: currentUser.phoneNumber
+        driverId: userProfile.id,
+        driverName: userProfile.username,
+        driverEmail: userProfile.email,
+        driverPhone: userProfile.phoneNumber
       };
-      console.log('📝 Driver info to be set:', driverInfo);
 
-      // Update the order in Firestore
-      const orderRef = doc(db, 'orders', order.id);
+      // If this is a bundle, accept all orders in the bundle
+      if (order.isBundle && order.bundleOrders) {
+        console.log('📦 Processing bundle acceptance:', {
+          bundleSize: order.bundleOrders.length,
+          totalPrice: order.totalPrice,
+          valueRatio: order.valueRatio
+        });
+
+        // Generate a unique bundle key if not provided
+        const bundleKey = order.bundleInfo?.bundleKey || `bundle-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+
+        // Update all orders in the bundle
+        for (const bundledOrder of order.bundleOrders) {
+          const orderRef = doc(db, 'orders', bundledOrder.id);
       const updateData = {
         status: 'accepted',
-        driverId: currentUser.id,
-        driverName: currentUser.username,
-        driverEmail: currentUser.email,
-        driverPhone: currentUser.phoneNumber,
-        acceptedAt: Timestamp.fromDate(new Date())
-      };
-      console.log('📝 Updating order with data:', updateData);
-      
+        driverId: userProfile.id,
+        driverName: userProfile.username,
+        driverEmail: userProfile.email,
+        driverPhone: userProfile.phoneNumber,
+            acceptedAt: Timestamp.fromDate(new Date()),
+            bundleInfo: {
+              isBundled: true,
+              bundleKey: bundleKey,
+              totalOrders: order.bundleOrders.length,
+              bundleTotalPrice: order.totalPrice || 0,
+              bundleValueRatio: order.valueRatio || 0,
+              bundleExtraMin: order.extraMin || 0
+            }
+          };
+          
+          console.log(`📝 Updating bundled order ${bundledOrder.id} with data:`, updateData);
       await updateDoc(orderRef, updateData);
-      console.log('✅ Order updated successfully');
+          
+          // Create conversation for each order in bundle
+          try {
+            await createConversationForOrder(
+              bundledOrder.id,
+              {
+                userId: bundledOrder.userId,
+                userName: bundledOrder.userName,
+                userEmail: bundledOrder.userEmail,
+                pickupAddress: bundledOrder.pickupAddress,
+                destinationAddress: bundledOrder.destinationAddress
+              },
+              driverInfo
+            );
+          } catch (conversationError) {
+            console.error(`❌ Error creating conversation for bundled order ${bundledOrder.id}:`, conversationError);
+          }
+        }
+
+        Alert.alert(
+          'Success!', 
+          `Bundle of ${order.bundleOrders.length} orders accepted successfully!\n\nConversations have been created with each customer. Check the Messages tab to coordinate pickups and deliveries.`,
+          [
+            { 
+              text: 'View Messages', 
+              onPress: () => navigation.navigate('Messages')
+            },
+            { text: 'OK', style: 'default' }
+          ]
+        );
+      } else {
+        // Single order acceptance - strip the individual- prefix for Firebase
+        const orderId = order.id.replace('individual-', '');
+        const orderRef = doc(db, 'orders', orderId);
+        
+        const orderData = {
+          id: orderId,
+          status: 'accepted',
+          driverId: userProfile.id,
+          driverName: userProfile.username,
+          driverEmail: userProfile.email,
+          driverPhone: userProfile.phoneNumber,
+          acceptedAt: Timestamp.fromDate(new Date()),
+          orderType: 'individual', // Add type as an attribute
+          // Preserve original order data
+          bidPrice: order.bidPrice,
+          pickupAddress: order.pickupAddress,
+          destinationAddress: order.destinationAddress,
+          height: order.height,
+          width: order.width,
+          length: order.length,
+          weight: order.weight,
+          notes: order.notes,
+          userId: order.userId,
+          userName: order.userName,
+          userEmail: order.userEmail,
+          type: order.type,
+          createdAt: order.createdAt,
+          updatedAt: Timestamp.fromDate(new Date())
+        };
+        
+        // Use setDoc with merge option to create or update the document
+        await setDoc(orderRef, orderData, { merge: true });
 
       // Create conversation between customer and driver
       try {
-        console.log('💬 Creating conversation for order:', order.id);
         const conversationId = await createConversationForOrder(
-          order.id,
+            orderId,
           {
             userId: order.userId,
             userName: order.userName,
@@ -460,7 +568,6 @@ export default function DeliveryScreen() {
           },
           driverInfo
         );
-        console.log('✅ Conversation created with ID:', conversationId);
 
         Alert.alert(
           'Success!', 
@@ -485,10 +592,10 @@ export default function DeliveryScreen() {
           'Order Accepted!', 
           'Order accepted successfully! You can contact the customer manually if needed.'
         );
+        }
       }
       
-      // Refresh the list to remove the accepted order
-      console.log('🔄 Refreshing available orders list');
+      // Refresh the list to remove the accepted order(s)
       loadAvailableOrders();
 
     } catch (error) {
@@ -593,33 +700,39 @@ export default function DeliveryScreen() {
     // For individual orders
     if (order.bundleInfo?.type === 'individual') {
       return (
-        <BundleCard
-          key={`individual-${order.id}`}
-          bundle={{
-            packages: [order],
-            totalPrice: order.bundleInfo.totalPrice,
-            extraMin: order.bundleInfo.extraMin,
-            valueRatio: order.bundleInfo.valueRatio,
-            type: 'individual'
-          }}
-          onPress={handleNegotiateOrder}
-        />
+        <View style={styles.orderItemContainer}>
+          <BundleCard
+            key={`individual-${order.id}`}
+            bundle={{
+              packages: [order],
+              totalPrice: order.bundleInfo.totalPrice,
+              extraMin: order.bundleInfo.extraMin,
+              valueRatio: order.bundleInfo.valueRatio,
+              type: 'individual'
+            }}
+            onPress={handleNegotiateOrder}
+            style={styles.bundleCard}
+          />
+        </View>
       );
     }
 
     // For bundles
     return (
-      <BundleCard
-        key={`bundle-${order.bundleInfo.bundleKey}`}
-        bundle={{
-          packages: order.bundleOrders,
-          totalPrice: order.bundleInfo.totalPrice,
-          extraMin: order.bundleInfo.extraMin,
-          valueRatio: order.bundleInfo.valueRatio,
-          type: 'bundle'
-        }}
-        onPress={handleNegotiateOrder}
-      />
+      <View style={styles.orderItemContainer}>
+        <BundleCard
+          key={`bundle-${order.bundleInfo.bundleKey}`}
+          bundle={{
+            packages: order.bundleOrders,
+            totalPrice: order.bundleInfo.totalPrice,
+            extraMin: order.bundleInfo.extraMin,
+            valueRatio: order.bundleInfo.valueRatio,
+            type: 'bundle'
+          }}
+          onPress={handleNegotiateOrder}
+          style={styles.bundleCard}
+        />
+      </View>
     );
   };
 
@@ -645,68 +758,66 @@ export default function DeliveryScreen() {
           onPress={() => setIsRouteExpanded(!isRouteExpanded)}
         >
           <View style={styles.routeHeader}>
-            <View style={styles.routeHeaderLeft}>
-              <View style={styles.routeIconContainer}>
-                <Ionicons name="map-outline" size={20} color="#007AFF" />
-              </View>
-              <View>
-                <Text style={styles.routeHeaderText}>Route Planning</Text>
-                <Text style={styles.routeHeaderSubtext}>
-                  Provide your route for optimal delivery tasks.
-                </Text>
-              </View>
+          <View style={styles.routeHeaderLeft}>
+            <View style={styles.routeIconContainer}>
+              <Ionicons name="map-outline" size={20} color="#007AFF" />
             </View>
-            <View style={styles.routeHeaderRight}>
-              <Ionicons
-                name={isRouteExpanded ? 'chevron-up' : 'chevron-down'}
-                size={20}
-                color="#666"
-              />
+            <View>
+              <Text style={styles.routeHeaderText}>Enter Route</Text>
+              <Text style={styles.routeHeaderSubtext}>
+                Provide your route for optimal delivery tasks.
+              </Text>
             </View>
           </View>
-          
-          {isRouteExpanded && (
-            <View style={styles.routeContent}>
-              <AddressInput
-                label="From:"
-                placeholder="Where are you starting from?"
-                value={userStart}
-                onChangeText={setUserStart}
-                onSelectAddress={handleStartAddressSelect}
-                style={styles.addressInput}
-              />
+          <View style={styles.routeHeaderRight}>
+            <Ionicons
+              name={isRouteExpanded ? 'chevron-up' : 'chevron-down'}
+              size={20}
+              color="#666"
+            />
+          </View>
+          </View>
+        
+        {isRouteExpanded && (
+          <View style={styles.routeContent}>
+            <AddressInput
+              label="From:"
+              placeholder="Where are you starting from?"
+              value={userStart}
+              onChangeText={setUserStart}
+              onSelectAddress={handleStartAddressSelect}
+            />
 
-              <AddressInput
-                label="To:"
-                placeholder="Where are you going?"
-                value={userDestination}
-                onChangeText={setUserDestination}
-                onSelectAddress={handleDestinationAddressSelect}
-                style={styles.addressInput}
-              />
+            <AddressInput
+              label="To:"
+              placeholder="Where are you going?"
+              value={userDestination}
+              onChangeText={setUserDestination}
+              onSelectAddress={handleDestinationAddressSelect}
+            />
 
-              {loadingDistances && (
-                <View style={styles.calculatingContainer}>
-                  <ActivityIndicator color="#007AFF" size="small" />
-                  <Text style={styles.calculatingText}>Calculating driving times...</Text>
-                </View>
-              )}
+            {loadingDistances && (
+              <View style={styles.calculatingContainer}>
+                <ActivityIndicator color="#007AFF" size="small" />
+                <Text style={styles.calculatingText}>Calculating driving times...</Text>
+              </View>
+            )}
 
-              {selectedStart && selectedDestination && !loadingDistances && (
-                <View style={styles.routeStatsContainer}>
-                  <View style={styles.routeStatsContent}>
-                    <Ionicons name="checkmark-circle" size={20} color="#28a745" />
-                    <Text style={styles.routeSetText}>
-                      Showing all tasks with detour times
-                    </Text>
-                  </View>
-                  <Text style={styles.filterStatsText}>
-                    Found {ordersWithDistance.length} tasks
+            {selectedStart && selectedDestination && !loadingDistances && (
+              <View style={styles.routeStatsContainer}>
+                <View style={styles.routeStatsContent}>
+                  <Ionicons name="checkmark-circle" size={20} color="#28a745" />
+                  <Text style={styles.routeSetText}>
+                    Showing all tasks with detour times
                   </Text>
                 </View>
-              )}
-            </View>
-          )}
+                <Text style={styles.filterStatsText}>
+                  Found {ordersWithDistance.length} tasks
+                </Text>
+              </View>
+            )}
+          </View>
+        )}
         </TouchableOpacity>
       </View>
       
@@ -760,7 +871,7 @@ export default function DeliveryScreen() {
         visible={showNegotiationModal}
         onClose={() => setShowNegotiationModal(false)}
         order={selectedOrder}
-        currentUser={currentUser}
+        currentUser={userProfile}
         onSubmit={handleNegotiationSubmit}
       />
     </View>
@@ -770,7 +881,7 @@ export default function DeliveryScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#f5f5f5',
+    backgroundColor: '#f8f9fa',
     marginTop: Platform.OS === 'ios' ? 50 : 40,
   },
   header: {
@@ -802,23 +913,22 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    paddingHorizontal: 20,
+    padding: 20,
   },
   emptyText: {
     fontSize: 18,
     color: '#666',
-    textAlign: 'center',
-    marginBottom: 10,
+    marginTop: 16,
+    marginBottom: 8,
   },
   emptySubtext: {
     fontSize: 14,
     color: '#999',
     textAlign: 'center',
-    marginTop: 8,
   },
   listContainer: {
-    paddingBottom: 20,
-    paddingHorizontal: 20,
+    padding: 16,
+    paddingBottom: 32,
   },
   routeSection: {
     marginBottom: 20,
@@ -830,17 +940,19 @@ const styles = StyleSheet.create({
     shadowColor: '#000',
     shadowOffset: {
       width: 0,
-      height: 2,
+      height: 1,
     },
-    shadowOpacity: 0.1,
-    shadowRadius: 3.84,
-    elevation: 5,
+    shadowOpacity: 0.05,
+    shadowRadius: 2,
+    elevation: 2,
+    overflow: 'hidden',
   },
   routeHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     padding: 16,
+    backgroundColor: '#fff',
   },
   routeHeaderLeft: {
     flexDirection: 'row',
@@ -882,9 +994,14 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: '#E5E5EA',
     padding: 16,
+    backgroundColor: '#fff',
   },
   addressInput: {
     marginBottom: 12,
+    backgroundColor: '#f8f9fa',
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#E5E5EA',
   },
   calculatingContainer: {
     flexDirection: 'row',
@@ -893,6 +1010,8 @@ const styles = StyleSheet.create({
     padding: 12,
     backgroundColor: '#f8f9fa',
     borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#E5E5EA',
   },
   calculatingText: {
     fontSize: 14,
@@ -904,6 +1023,8 @@ const styles = StyleSheet.create({
     padding: 12,
     backgroundColor: '#f8f9fa',
     borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#E5E5EA',
   },
   routeStatsContent: {
     flexDirection: 'row',
@@ -927,10 +1048,140 @@ const styles = StyleSheet.create({
     padding: 12,
     marginBottom: 16,
     borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#E5E5EA',
   },
   statsText: {
     fontSize: 14,
     color: '#666',
     textAlign: 'center',
+  },
+  tabBarWrapper: {
+    paddingHorizontal: 16,
+    marginBottom: 16,
+  },
+  tabBar: {
+    flexDirection: 'row',
+    padding: 4,
+    gap: 4,
+    backgroundColor: '#fff',
+    borderRadius: 12,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 2,
+    elevation: 2,
+  },
+  tab: {
+    flex: 1,
+    paddingVertical: 12,
+    alignItems: 'center',
+    borderRadius: 8,
+    backgroundColor: 'transparent',
+  },
+  activeTab: {
+    backgroundColor: '#007AFF',
+  },
+  tabText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#666',
+  },
+  activeTabText: {
+    color: '#fff',
+  },
+  orderItemContainer: {
+    backgroundColor: '#fff',
+    borderRadius: 12,
+    marginBottom: 16,
+    overflow: 'hidden',
+    shadowColor: '#000',
+    shadowOffset: {
+      width: 0,
+      height: 1,
+    },
+    shadowOpacity: 0.05,
+    shadowRadius: 2,
+    elevation: 2,
+  },
+  bundleCard: {
+    borderRadius: 0,
+    shadowColor: 'transparent',
+    shadowOffset: {
+      width: 0,
+      height: 0,
+    },
+    shadowOpacity: 0,
+    shadowRadius: 0,
+    elevation: 0,
+    backgroundColor: '#fff',
+    margin: 0,
+    marginBottom: 0,
+  },
+  navButton: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#fff',
+    justifyContent: 'center',
+    alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  navButtonDisabled: {
+    backgroundColor: '#f8f9fa',
+    shadowOpacity: 0,
+    elevation: 0,
+  },
+  pageIndicator: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingVertical: 12,
+    backgroundColor: '#fff',
+    gap: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#E5E5EA',
+  },
+  pageIndicatorDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#D1D1D6',
+    opacity: 0.5,
+  },
+  pageIndicatorDotActive: {
+    backgroundColor: '#007AFF',
+    opacity: 1,
+    transform: [{ scale: 1.2 }],
+  },
+  swipeActionContainer: {
+    width: 100,
+    height: '100%',
+    backgroundColor: '#F0F7FF',
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    borderColor: '#E5E5EA',
+  },
+  swipeActionText: {
+    color: '#007AFF',
+    fontSize: 12,
+    fontWeight: '500',
+    marginTop: 4,
+  },
+  orderCard: {
+    borderRadius: 0,
+    marginBottom: 0,
+    shadowColor: 'transparent',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0,
+    shadowRadius: 0,
+    elevation: 0,
+    backgroundColor: '#fff',
   },
 }); 
