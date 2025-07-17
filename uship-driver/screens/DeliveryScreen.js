@@ -446,17 +446,19 @@ export default function DeliveryScreen() {
   const handleAcceptOrder = async (order) => {
     try {
       console.log('🚀 Starting to accept order:', order);
-      console.log('👤 Current user:', userProfile);
+      console.log('👤 userProfile:', userProfile);
+      console.log('👤 currentUser:', currentUser);
       
       const { db } = await import('../config/firebase');
       const { doc, updateDoc, setDoc } = await import('firebase/firestore');
 
       const driverInfo = {
-        driverId: userProfile.id,
-        driverName: userProfile.username,
-        driverEmail: userProfile.email,
-        driverPhone: userProfile.phoneNumber
+        driverId: userProfile?.id,
+        driverName: userProfile?.username,
+        driverEmail: userProfile?.email,
+        driverPhone: userProfile?.phoneNumber
       };
+      console.log('🚚 driverInfo to be written:', driverInfo);
 
       // If this is a bundle, accept all orders in the bundle
       if (order.isBundle && order.bundleOrders) {
@@ -472,12 +474,12 @@ export default function DeliveryScreen() {
         // Update all orders in the bundle
         for (const bundledOrder of order.bundleOrders) {
           const orderRef = doc(db, 'orders', bundledOrder.id);
-      const updateData = {
-        status: 'accepted',
-        driverId: userProfile.id,
-        driverName: userProfile.username,
-        driverEmail: userProfile.email,
-        driverPhone: userProfile.phoneNumber,
+          const updateData = {
+            status: 'accepted',
+            driverId: userProfile?.id,
+            driverName: userProfile?.username,
+            driverEmail: userProfile?.email,
+            driverPhone: userProfile?.phoneNumber,
             acceptedAt: Timestamp.fromDate(new Date()),
             bundleInfo: {
               isBundled: true,
@@ -488,9 +490,8 @@ export default function DeliveryScreen() {
               bundleExtraMin: order.extraMin || 0
             }
           };
-          
           console.log(`📝 Updating bundled order ${bundledOrder.id} with data:`, updateData);
-      await updateDoc(orderRef, updateData);
+          await updateDoc(orderRef, updateData);
           
           // Create conversation for each order in bundle
           try {
@@ -525,14 +526,13 @@ export default function DeliveryScreen() {
         // Single order acceptance - strip the individual- prefix for Firebase
         const orderId = order.id.replace('individual-', '');
         const orderRef = doc(db, 'orders', orderId);
-        
         const orderData = {
           id: orderId,
           status: 'accepted',
-          driverId: userProfile.id,
-          driverName: userProfile.username,
-          driverEmail: userProfile.email,
-          driverPhone: userProfile.phoneNumber,
+          driverId: userProfile?.id,
+          driverName: userProfile?.username,
+          driverEmail: userProfile?.email,
+          driverPhone: userProfile?.phoneNumber,
           acceptedAt: Timestamp.fromDate(new Date()),
           orderType: 'individual', // Add type as an attribute
           // Preserve original order data
@@ -547,11 +547,17 @@ export default function DeliveryScreen() {
           userId: order.userId,
           userName: order.userName,
           userEmail: order.userEmail,
-          type: order.type,
+          type: order.type || 'individual',
           createdAt: order.createdAt,
           updatedAt: Timestamp.fromDate(new Date())
         };
-        
+        // Remove any undefined fields from orderData
+        Object.keys(orderData).forEach(key => {
+          if (orderData[key] === undefined) {
+            delete orderData[key];
+          }
+        });
+        console.log('📝 Writing orderData to Firestore (no undefined fields):', orderData);
         // Use setDoc with merge option to create or update the document
         await setDoc(orderRef, orderData, { merge: true });
 
