@@ -128,6 +128,8 @@ export default function DeliveryScreen() {
           createdAt: orderData.createdAt?.toDate?.() || orderData.createdAt,
           pickupCoords: orderData.pickupCoords,
           destinationCoords: orderData.destinationCoords,
+          pickupAddress: orderData.pickupAddress,
+          destinationAddress: orderData.destinationAddress,
           price: orderData.price || orderData.bidPrice
         });
         
@@ -189,101 +191,116 @@ export default function DeliveryScreen() {
   const handleCalculateDistances = async () => {
     setLoadingDistances(true);
     try {
-      // Normalize coordinates for consistency
-      const startCoords = [
-        selectedStart.coords.lat,
-        selectedStart.coords.lon || selectedStart.coords.lng
-      ];
-      const endCoords = [
-        selectedDestination.coords.lat,
-        selectedDestination.coords.lon || selectedDestination.coords.lng
-      ];
+      // Normalize coordinates for consistency - use 'lng' property that calculateOrderDistances expects
+      const startCoords = {
+        lat: selectedStart.coords.lat,
+        lng: selectedStart.coords.lon || selectedStart.coords.lng
+      };
+      const endCoords = {
+        lat: selectedDestination.coords.lat,
+        lng: selectedDestination.coords.lon || selectedDestination.coords.lng
+      };
 
       // Debug log the coordinates
       console.log('🚗 Route coordinates:', {
         start: {
           coords: selectedStart.coords,
-          array: startCoords
+          normalized: startCoords
         },
         end: {
           coords: selectedDestination.coords,
-          array: endCoords
+          normalized: endCoords
         }
       });
 
-      // Normalize order coordinates
-      const normalizedOrders = availableOrders.map(order => ({
-        ...order,
-        pickupCoords: order.pickupCoords ? {
-          lat: order.pickupCoords.lat,
-          lon: order.pickupCoords.lon || order.pickupCoords.lng
-        } : null,
-        destinationCoords: order.destinationCoords ? {
-          lat: order.destinationCoords.lat,
-          lon: order.destinationCoords.lon || order.destinationCoords.lng
-        } : null
-      }));
-
-      // Debug log the orders
-      console.log('📦 Available orders:', normalizedOrders.map(order => ({
-        id: order.id,
-        pickup: order.pickupCoords,
-        destination: order.destinationCoords
-      })));
-
-      const { results, stats } = await optimizeDeliveryBundles(
-        normalizedOrders,
-        startCoords,
-        endCoords,
-        80, // epsKm
-        2  // minSamples
-      );
-      
-      // Convert optimization results to order format
-      const processedOrders = results.map(result => {
-        // For bundles, add bundle info to each package
-        if (result.type === 'bundle') {
-          return result.packages.map(pkg => ({
-            ...pkg,
-            bundleInfo: {
-              type: 'bundle',
-              totalPrice: result.totalPrice,
-              extraMin: result.extraMin,
-              valueRatio: result.valueRatio,
-              totalDistance: result.totalDistance,
-              packageCount: result.packages.length,
-              bundleKey: `${result.totalPrice}-${result.extraMin}-${result.valueRatio}`
-            }
-          }));
+      // Get orders that have either coordinates OR addresses (for geocoding)
+      const normalizedOrders = availableOrders.filter(order => {
+        // Check if order has coordinates
+        const hasValidCoords = order.pickupCoords && order.destinationCoords && 
+                              order.pickupCoords.lat && (order.pickupCoords.lon || order.pickupCoords.lng) && 
+                              order.destinationCoords.lat && (order.destinationCoords.lon || order.destinationCoords.lng);
+        
+        // Check if order has addresses (for geocoding)
+        const hasValidAddresses = order.pickupAddress && order.destinationAddress &&
+                                 order.pickupAddress.trim() !== '' && order.destinationAddress.trim() !== '';
+        
+        const isValid = hasValidCoords || hasValidAddresses;
+        
+        if (!isValid) {
+          console.log('⚠️ Skipping order with missing coordinates AND addresses:', order.id, {
+            pickupCoords: order.pickupCoords,
+            destinationCoords: order.destinationCoords,
+            pickupAddress: order.pickupAddress,
+            destinationAddress: order.destinationAddress
+          });
+        } else if (!hasValidCoords && hasValidAddresses) {
+          console.log('✅ Including order with addresses (will geocode):', order.id, {
+            pickupAddress: order.pickupAddress,
+            destinationAddress: order.destinationAddress
+          });
         }
         
-        // For individual orders
-        return {
-          ...result.packages[0],
-          bundleInfo: {
-            type: 'individual',
-            totalPrice: result.totalPrice,
-            extraMin: result.extraMin,
-            valueRatio: result.valueRatio,
-            totalDistance: result.totalDistance,
-            packageCount: 1
-          }
-        };
-      }).flat(); // Flatten array since bundles return arrays
-
-      console.log('📊 Processed orders:', {
-        total: processedOrders.length,
-        bundles: processedOrders.filter(o => o.bundleInfo.type === 'bundle').length,
-        individual: processedOrders.filter(o => o.bundleInfo.type === 'individual').length,
-        stats
+        return isValid;
       });
 
-      setOrdersWithDistance(processedOrders);
+      console.log('📦 Available orders:', normalizedOrders.map(order => ({
+        id: order.id,
+        pickup: { lat: order.pickupCoords.lat, lon: order.pickupCoords.lon || order.pickupCoords.lng },
+        destination: { lat: order.destinationCoords.lat, lon: order.destinationCoords.lon || order.destinationCoords.lng }
+      })));
+
+      // Calculate distances for each order individually
+      const ordersWithDistances = await Promise.all(
+        normalizedOrders.map(async (order) => {
+          try {
+            // calculateOrderDistances expects orders with pickupAddress and destinationAddress
+            // It will geocode these addresses to get coordinates
+            const ordersWithTimeData = await calculateOrderDistances([order], startCoords, endCoords, coordinateCache, setCoordinateCache);
+            const orderWithTime = ordersWithTimeData[0]; // Get the first (and only) order back
+            
+            return {
+              ...order,
+              bundleInfo: {
+                type: 'individual',
+                totalPrice: order.price || order.bidPrice || 0,
+                extraMin: orderWithTime?.extraTime || 0,
+                valueRatio: (order.price || order.bidPrice || 0) / Math.max(orderWithTime?.extraTime || 999999, 1),
+                packageCount: 1,
+                totalDistance: orderWithTime?.totalDistance || 0
+              }
+            };
+          } catch (error) {
+            console.log('⚠️ Error calculating distance for order:', order.id, error.message);
+            return {
+              ...order,
+              bundleInfo: {
+                type: 'individual',
+                totalPrice: order.price || order.bidPrice || 0,
+                extraMin: 999999, // Fallback for failed calculations
+                valueRatio: (order.price || order.bidPrice || 0) / 999999,
+                packageCount: 1,
+                totalDistance: 0
+              }
+            };
+          }
+        })
+      );
+
+      console.log('📊 Orders with distances (individual only):', {
+        total: ordersWithDistances.length,
+        sample: ordersWithDistances.slice(0, 2).map(o => ({
+          id: o.id,
+          price: o.price,
+          bundleInfo: o.bundleInfo
+        }))
+      });
+
+      setOrdersWithDistance(ordersWithDistances);
     } catch (error) {
-      console.error('Error calculating distances:', error);
-      Alert.alert('Error', 'Failed to calculate route distances');
+      console.error('❌ Error calculating distances:', error);
+      Alert.alert('Error', 'Failed to calculate distances for orders');
     } finally {
-    setLoadingDistances(false);
+      setLoadingDistances(false);
     }
   };
 
@@ -326,24 +343,8 @@ export default function DeliveryScreen() {
   }, [userStart, userDestination, selectedStart, selectedDestination]);
 
   const handleNegotiateOrder = (order) => {
-    // If this is a bundle, pass the entire bundle info
-    if (order.bundleInfo?.type === 'bundle') {
-      const bundle = processedOrders.find(o => 
-        o.id === `bundle-${order.bundleInfo.bundleKey}`
-      );
-      if (bundle) {
-        setSelectedOrder({
-          ...bundle,
-          isBundle: true,
-          bundleOrders: bundle.bundleOrders,
-          totalPrice: bundle.bundleInfo.totalPrice,
-          extraMin: bundle.bundleInfo.extraMin,
-          valueRatio: bundle.bundleInfo.valueRatio
-        });
-      }
-    } else {
+    // Since bundling is disabled, all orders are individual
     setSelectedOrder(order);
-    }
     setShowNegotiationModal(true);
   };
 
@@ -653,44 +654,47 @@ export default function DeliveryScreen() {
 
   // Process orders to group bundles together
   const [processedOrders, renderedBundles, bundleCounts] = React.useMemo(() => {
-    const bundles = new Map();
-    const individuals = [];
-    const rendered = new Set();
-    const bundleKeys = new Set();
-    const allItems = [];
-
-    ordersWithDistance.forEach(order => {
-      if (order.bundleInfo?.type === 'bundle') {
-        const key = order.bundleInfo.bundleKey;
-        if (!bundles.has(key)) {
-          bundles.set(key, {
-            ...order,
-            id: `bundle-${key}`, // Unique ID for bundles
-            bundleOrders: [order],
-            valueRatio: order.bundleInfo.valueRatio
-          });
-        } else {
-          bundles.get(key).bundleOrders.push(order);
-        }
-        bundleKeys.add(key);
-      } else {
-        individuals.push({
-          ...order,
-          id: `individual-${order.id}`, // Unique ID for individuals
-          valueRatio: order.bundleInfo.valueRatio
-        });
+    // Since bundling is disabled, treat all orders as individuals
+    // Filter out orders with excessive detour times (over 3 hours = 180 minutes)
+    const MAX_DETOUR_MINUTES = 180;
+    
+    const reasonableOrders = ordersWithDistance.filter(order => {
+      const detourTime = order.bundleInfo?.extraMin || 999999;
+      const isReasonable = detourTime <= MAX_DETOUR_MINUTES;
+      
+      if (!isReasonable) {
+        console.log(`🚫 Filtering out order ${order.id}: ${Math.round(detourTime)} min detour (${(detourTime/60).toFixed(1)} hours)`);
       }
+      
+      return isReasonable;
+    });
+    
+    const individuals = reasonableOrders.map(order => ({
+      ...order,
+      id: `individual-${order.id}`, // Unique ID for individuals
+      valueRatio: order.bundleInfo?.valueRatio || 0
+    }));
+
+    // Sort by value ratio (highest first - best value for time)
+    individuals.sort((a, b) => b.valueRatio - a.valueRatio);
+
+    console.log('📈 Processed orders summary:', {
+      total: ordersWithDistance.length,
+      afterFiltering: reasonableOrders.length,
+      filtered: ordersWithDistance.length - reasonableOrders.length,
+      topOrders: individuals.slice(0, 3).map(o => ({
+        id: o.id.replace('individual-', ''),
+        detour: `${Math.round(o.bundleInfo?.extraMin || 0)} min`,
+        price: o.price || o.bidPrice,
+        valueRatio: o.valueRatio.toFixed(3)
+      }))
     });
 
-    // Combine bundles and individuals and sort by value ratio
-    allItems.push(...bundles.values(), ...individuals);
-    allItems.sort((a, b) => b.valueRatio - a.valueRatio);
-
     return [
-      allItems,
-      rendered,
+      individuals,
+      new Set(), // No bundles rendered
       {
-        bundleCount: bundleKeys.size,
+        bundleCount: 0, // No bundles
         individualCount: individuals.length
       }
     ];
@@ -703,37 +707,17 @@ export default function DeliveryScreen() {
       price: order.price || order.bidPrice
     });
 
-    // For individual orders
-    if (order.bundleInfo?.type === 'individual') {
-      return (
-        <View style={styles.orderItemContainer}>
-          <BundleCard
-            key={`individual-${order.id}`}
-            bundle={{
-              packages: [order],
-              totalPrice: order.bundleInfo.totalPrice,
-              extraMin: order.bundleInfo.extraMin,
-              valueRatio: order.bundleInfo.valueRatio,
-              type: 'individual'
-            }}
-            onPress={handleNegotiateOrder}
-            style={styles.bundleCard}
-          />
-        </View>
-      );
-    }
-
-    // For bundles
+    // Only render individual orders (bundling is disabled)
     return (
       <View style={styles.orderItemContainer}>
         <BundleCard
-          key={`bundle-${order.bundleInfo.bundleKey}`}
+          key={`individual-${order.id}`}
           bundle={{
-            packages: order.bundleOrders,
-            totalPrice: order.bundleInfo.totalPrice,
-            extraMin: order.bundleInfo.extraMin,
-            valueRatio: order.bundleInfo.valueRatio,
-            type: 'bundle'
+            packages: [order],
+            totalPrice: order.bundleInfo?.totalPrice || order.price || order.bidPrice || 0,
+            extraMin: order.bundleInfo?.extraMin || 0,
+            valueRatio: order.bundleInfo?.valueRatio || 0,
+            type: 'individual'
           }}
           onPress={handleNegotiateOrder}
           style={styles.bundleCard}
@@ -863,8 +847,7 @@ export default function DeliveryScreen() {
             ordersWithDistance.length > 0 && selectedStart && selectedDestination ? (
               <View style={styles.statsContainer}>
                 <Text style={styles.statsText}>
-                  Found {bundleCounts.bundleCount} bundles and{' '}
-                  {bundleCounts.individualCount} individual orders
+                  Found {bundleCounts.individualCount} individual orders
                 </Text>
               </View>
             ) : null
