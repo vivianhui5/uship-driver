@@ -247,7 +247,7 @@ const OrderCard = ({
   const getBundleMetrics = () => {
     if (!order.bundleInfo) return null;
 
-    const { valueRatio = 0, extraMin = 0, totalPrice = price } = order.bundleInfo;
+    const { valueRatio = 0, extraMin = 0, totalPrice = price } = order.bundleInfo || {};
     return {
       valueRatioText: `$${Number(valueRatio).toFixed(2)}/min`,
       extraMinText: `${Math.round(Number(extraMin))} min`,

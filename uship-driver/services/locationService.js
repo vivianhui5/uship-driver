@@ -64,18 +64,30 @@ export const requestLocationPermissions = async () => {
  */
 export const startLiveLocationSharing = async (orderId, driverId) => {
   try {
-    // Request location permissions
-    const { status } = await Location.requestForegroundPermissionsAsync();
-    if (status !== 'granted') {
-      throw new Error('Location permission not granted');
+    console.log('🚀 Starting location sharing for order:', orderId);
+    
+    // Request location permissions with better error handling
+    const permissions = await requestLocationPermissions();
+    if (!permissions.foreground) {
+      throw new Error('Location permission not granted. Please enable location access in Settings.');
     }
     
-    // Get initial location
+    // Check if location services are enabled
+    const isLocationEnabled = await Location.hasServicesEnabledAsync();
+    if (!isLocationEnabled) {
+      throw new Error('Location services are disabled. Please enable location services in your device settings.');
+    }
+    
+    console.log('📍 Getting initial location...');
+    
+    // Get initial location with improved options and timeout
     const location = await Location.getCurrentPositionAsync({
-      accuracy: Location.Accuracy.High
+      accuracy: Platform.OS === 'ios' ? Location.Accuracy.BestForNavigation : Location.Accuracy.High,
+      timeout: 15000, // 15 second timeout
+      maximumAge: 10000, // Accept cached location up to 10 seconds old
     });
 
-    console.log('Initial location coordinates:', {
+    console.log('✅ Initial location received:', {
       latitude: location.coords.latitude,
       longitude: location.coords.longitude,
       accuracy: location.coords.accuracy,
@@ -91,16 +103,18 @@ export const startLiveLocationSharing = async (orderId, driverId) => {
       }
     });
 
-    // Start watching location
+    console.log('🔄 Starting location watching...');
+    
+    // Start watching location with improved settings
     const subscription = await Location.watchPositionAsync(
       {
-        accuracy: Location.Accuracy.High,
+        accuracy: Platform.OS === 'ios' ? Location.Accuracy.BestForNavigation : Location.Accuracy.High,
         timeInterval: 10000, // Update every 10 seconds
         distanceInterval: 10 // Update if moved 10 meters
       },
       async (newLocation) => {
         try {
-          console.log('Location update:', {
+          console.log('📍 Location update:', {
             latitude: newLocation.coords.latitude,
             longitude: newLocation.coords.longitude,
             accuracy: newLocation.coords.accuracy,
@@ -117,17 +131,28 @@ export const startLiveLocationSharing = async (orderId, driverId) => {
             }
           });
         } catch (error) {
-          console.error('Error updating driver location:', error);
+          console.error('❌ Error updating driver location:', error);
         }
       }
     );
 
     // Store subscription for cleanup
     activeSubscriptions[orderId] = subscription;
+    console.log('✅ Location sharing started successfully');
 
     return true;
   } catch (error) {
-    console.error('Error starting location sharing:', error);
+    console.error('❌ Error starting location sharing:', error);
+    
+    // Provide more helpful error messages
+    if (error.message.includes('Location request failed')) {
+      throw new Error('Unable to get your current location. Please ensure location services are enabled and try again.');
+    } else if (error.message.includes('timeout')) {
+      throw new Error('Location request timed out. Please try again or move to an area with better GPS signal.');
+    } else if (error.message.includes('permission')) {
+      throw new Error('Location permission is required. Please enable location access in your device settings and try again.');
+    }
+    
     throw error;
   }
 };
@@ -234,16 +259,28 @@ export const subscribeToDriverLocation = (orderId, callback) => {
 
 export const getCurrentLocation = async () => {
   try {
+    console.log('🚀 Getting current location...');
+    
     const permissions = await requestLocationPermissions();
     if (!permissions.foreground) {
-      throw new Error('Location permission not granted');
+      throw new Error('Location permission not granted. Please enable location access in Settings.');
     }
 
+    // Check if location services are enabled
+    const isLocationEnabled = await Location.hasServicesEnabledAsync();
+    if (!isLocationEnabled) {
+      throw new Error('Location services are disabled. Please enable location services in your device settings.');
+    }
+
+    console.log('📍 Requesting location with timeout...');
+
     const location = await Location.getCurrentPositionAsync({
-      accuracy: Location.Accuracy.BestForNavigation,
+      accuracy: Platform.OS === 'ios' ? Location.Accuracy.BestForNavigation : Location.Accuracy.High,
+      timeout: 15000, // 15 second timeout
+      maximumAge: 10000, // Accept cached location up to 10 seconds old
     });
 
-    console.log('Current location:', {
+    console.log('✅ Current location received:', {
       latitude: location.coords.latitude,
       longitude: location.coords.longitude,
       accuracy: location.coords.accuracy,
@@ -259,7 +296,17 @@ export const getCurrentLocation = async () => {
       timestamp: new Date()
     };
   } catch (error) {
-    console.error('Error getting current location:', error);
+    console.error('❌ Error getting current location:', error);
+    
+    // Provide more helpful error messages
+    if (error.message.includes('Location request failed')) {
+      throw new Error('Unable to get your current location. Please ensure location services are enabled and try again.');
+    } else if (error.message.includes('timeout')) {
+      throw new Error('Location request timed out. Please try again or move to an area with better GPS signal.');
+    } else if (error.message.includes('permission')) {
+      throw new Error('Location permission is required. Please enable location access in your device settings and try again.');
+    }
+    
     throw error;
   }
 };

@@ -224,27 +224,79 @@ export const isOrderWithinRouteRange = (order, userStart, userEnd, maxDeviationM
   const { pickupCoords, destinationCoords } = order;
   
   if (!pickupCoords || !destinationCoords) {
+    console.log(`❌ Order ${order.id}: Missing coordinates`);
     return false; // Can't evaluate without coordinates
   }
+
+  console.log(`\n🔍 Checking route compatibility for order ${order.id}:`, {
+    pickup: `[${(pickupCoords?.lat || 0).toFixed(4)}, ${(pickupCoords?.lon || 0).toFixed(4)}]`,
+    dropoff: `[${(destinationCoords?.lat || 0).toFixed(4)}, ${(destinationCoords?.lon || 0).toFixed(4)}]`,
+    routeStart: `[${(userStart?.lat || 0).toFixed(4)}, ${(userStart?.lng || 0).toFixed(4)}]`,
+    routeEnd: `[${(userEnd?.lat || 0).toFixed(4)}, ${(userEnd?.lng || 0).toFixed(4)}]`
+  });
+
+  // Calculate normalized route vector (user's direction of travel)
+  const routeVector = {
+    lat: userEnd.lat - userStart.lat,
+    lon: userEnd.lng - userStart.lng
+  };
+
+  // Calculate package vector (from pickup to dropoff)
+  const packageVector = {
+    lat: destinationCoords.lat - pickupCoords.lat,
+    lon: destinationCoords.lon - pickupCoords.lon
+  };
+
+  // Calculate dot product between route vector and package vector
+  const latComponent = routeVector.lat * packageVector.lat;
+  const lonComponent = routeVector.lon * packageVector.lon;
+  const dotProduct = latComponent + lonComponent;
   
-  // Calculate distances from pickup and dropoff to user's route line
-  const pickupDistanceFromRoute = distanceFromPointToLine(pickupCoords, userStart, userEnd);
-  const dropoffDistanceFromRoute = distanceFromPointToLine(destinationCoords, userStart, userEnd);
+  console.log('📐 Vector analysis:', {
+    routeVector: `[${(routeVector?.lat || 0).toFixed(4)}, ${(routeVector?.lon || 0).toFixed(4)}]`,
+    packageVector: `[${(packageVector?.lat || 0).toFixed(4)}, ${(packageVector?.lon || 0).toFixed(4)}]`,
+    components: {
+      lat: (latComponent || 0).toFixed(4),
+      lon: (lonComponent || 0).toFixed(4)
+    },
+    dotProduct: (dotProduct || 0).toFixed(4)
+  });
+
+  // Check direction first - if dot product is negative, package goes in opposite direction
+  if (dotProduct <= 0) {
+    console.log('❌ Rejected: Package direction opposes route direction');
+    return false;
+  }
+
+  // Only proceed with bounding box check if direction is valid
+  const padding = 1; // ~111km padding in degrees
+  const minLat = Math.min(userStart.lat, userEnd.lat) - padding;
+  const maxLat = Math.max(userStart.lat, userEnd.lat) + padding;
+  const minLon = Math.min(userStart.lng, userEnd.lng) - padding;
+  const maxLon = Math.max(userStart.lng, userEnd.lng) + padding;
+
+  // Check if both pickup and dropoff are within bounds
+  const pickupInBounds = 
+    pickupCoords.lat >= minLat && pickupCoords.lat <= maxLat &&
+    pickupCoords.lon >= minLon && pickupCoords.lon <= maxLon;
+
+  const dropoffInBounds = 
+    destinationCoords.lat >= minLat && destinationCoords.lat <= maxLat &&
+    destinationCoords.lon >= minLon && destinationCoords.lon <= maxLon;
+
+  console.log('📦 Bounding box check:', {
+    bounds: {
+      lat: `[${(minLat || 0).toFixed(4)}, ${(maxLat || 0).toFixed(4)}]`,
+      lon: `[${(minLon || 0).toFixed(4)}, ${(maxLon || 0).toFixed(4)}]`
+    },
+    pickupInBounds,
+    dropoffInBounds
+  });
+
+  const isValid = pickupInBounds && dropoffInBounds;
+  console.log(isValid ? '✅ Package accepted' : '❌ Package rejected: Outside bounds');
   
-  // Also check if points are within reasonable distance of start/end points
-  const pickupToStart = calculateDistance(pickupCoords.lat, pickupCoords.lon, userStart.lat, userStart.lon);
-  const pickupToEnd = calculateDistance(pickupCoords.lat, pickupCoords.lon, userEnd.lat, userEnd.lon);
-  const dropoffToStart = calculateDistance(destinationCoords.lat, destinationCoords.lon, userStart.lat, userStart.lon);
-  const dropoffToEnd = calculateDistance(destinationCoords.lat, destinationCoords.lon, userEnd.lat, userEnd.lon);
-  
-  // Order is considered reasonable if:
-  // 1. Both pickup and dropoff are within maxDeviationMiles of the route line, OR
-  // 2. Either pickup or dropoff is close to start/end points (within maxDeviationMiles)
-  const withinRouteCorridor = pickupDistanceFromRoute <= maxDeviationMiles && dropoffDistanceFromRoute <= maxDeviationMiles;
-  const nearStartEnd = (pickupToStart <= maxDeviationMiles || pickupToEnd <= maxDeviationMiles) && 
-                       (dropoffToStart <= maxDeviationMiles || dropoffToEnd <= maxDeviationMiles);
-  
-  return withinRouteCorridor || nearStartEnd;
+  return isValid;
 };
 
 /**
@@ -259,6 +311,19 @@ export const isOrderWithinRouteRange = (order, userStart, userEnd, maxDeviationM
  */
 export const preFilterOrdersByRoute = async (orders, userStart, userEnd, cache, setCacheCallback, maxDeviationMiles = 15) => {
   console.log(`🔍 Pre-filtering ${orders.length} orders within ${maxDeviationMiles} miles of route...`);
+  
+  // Validate route coordinates
+  console.log('🔍 Route coordinates for filtering:', {
+    userStart,
+    userEnd,
+    startValid: userStart?.lat !== undefined && userStart?.lng !== undefined,
+    endValid: userEnd?.lat !== undefined && userEnd?.lng !== undefined
+  });
+  
+  if (!userStart?.lat || !userStart?.lng || !userEnd?.lat || !userEnd?.lng) {
+    console.warn('⚠️ Invalid route coordinates for filtering, returning all orders');
+    return orders;
+  }
   
   // Log automatic filtering decision
   if (orders.length > 100) {
@@ -367,6 +432,7 @@ export const calculateOrderDistances = async (orders, startCoords, endCoords, ca
             return { 
               ...order, 
               extraTime: 999999,
+              detourTime: 999999,
               extraTimeText: 'Missing coordinates',
               pickupCoords: null,
               destinationCoords: null
@@ -405,6 +471,7 @@ export const calculateOrderDistances = async (orders, startCoords, endCoords, ca
             return {
               ...order,
               extraTime: 999999,
+              detourTime: 999999,
               extraTimeText: 'Invalid coordinates',
               pickupCoords: normalizedPickup,
               destinationCoords: normalizedDestination
@@ -417,22 +484,46 @@ export const calculateOrderDistances = async (orders, startCoords, endCoords, ca
           const pickupToDropoff = await getDrivingDistanceAndTime(normalizedPickup, normalizedDestination, cache, setCacheCallback);
           const dropoffToEnd = await getDrivingDistanceAndTime(normalizedDestination, normalizedEnd, cache, setCacheCallback);
 
-          const directTime = directRoute.duration;
-          const detourTime = startToPickup.duration + pickupToDropoff.duration + dropoffToEnd.duration;
+          const directTime = directRoute?.duration || 0;
+          const detourTime = (startToPickup?.duration || 0) + (pickupToDropoff?.duration || 0) + (dropoffToEnd?.duration || 0);
           const extraTime = detourTime - directTime;
 
+          // Validate that we got valid duration values
+          if (!directTime || !detourTime || extraTime < 0) {
+            console.warn('⚠️ Invalid duration values for order:', order.id, {
+              directTime,
+              detourTime,
+              extraTime,
+              segments: { startToPickup: startToPickup?.duration, pickupToDropoff: pickupToDropoff?.duration, dropoffToEnd: dropoffToEnd?.duration }
+            });
+            return {
+              ...order,
+              extraTime: 999999,
+              detourTime: 999999,
+              extraTimeText: 'Route calculation failed',
+              pickupCoords: normalizedPickup,
+              destinationCoords: normalizedDestination
+            };
+          }
+
           console.log('⏱️ Time calculation for order:', order.id, {
-            directTime,
-            detourTime,
-            extraTime
+            directRoute: `${Math.round(directTime)} min`,
+            withDelivery: `${Math.round(detourTime)} min`,
+            extraDetour: `${Math.round(extraTime)} min`,
+            segments: {
+              startToPickup: `${Math.round(startToPickup.duration)} min`,
+              pickupToDropoff: `${Math.round(pickupToDropoff.duration)} min`, 
+              dropoffToEnd: `${Math.round(dropoffToEnd.duration)} min`
+            }
           });
 
           return {
             ...order,
             extraTime: extraTime, // Extra time in minutes
+            detourTime: extraTime, // Same as extraTime, for compatibility
             extraTimeText: `${Math.round(extraTime)} min`,
             directTime: directTime,
-            detourTime: detourTime,
+            totalDetourTime: detourTime, // Total time including delivery
             pickupCoords: normalizedPickup,
             destinationCoords: normalizedDestination,
             routeSegments: {
@@ -447,6 +538,7 @@ export const calculateOrderDistances = async (orders, startCoords, endCoords, ca
           return { 
             ...order, 
             extraTime: 999999,
+            detourTime: 999999,
             extraTimeText: 'Error calculating time',
             pickupCoords: order.pickupCoords || null,
             destinationCoords: order.destinationCoords || null
@@ -465,6 +557,97 @@ export const calculateOrderDistances = async (orders, startCoords, endCoords, ca
     console.error('Error calculating order times:', error);
     return orders;
   }
+};
+
+/**
+ * Update orders in database that have addresses but missing coordinates
+ * @param {Array} orders - Array of orders to check and update
+ * @returns {Promise<Array>} Array of orders that were updated
+ */
+export const updateMissingCoordinates = async (orders) => {
+  console.log(`🔄 Checking ${orders.length} orders for missing coordinates...`);
+  
+  const { db } = await import('../config/firebase');
+  const { doc, updateDoc } = await import('firebase/firestore');
+  
+  // Find orders that have addresses but missing coordinates
+  const ordersNeedingCoords = orders.filter(order => {
+    const hasAddresses = order.pickupAddress && order.destinationAddress &&
+                        order.pickupAddress.trim() !== '' && order.destinationAddress.trim() !== '';
+    const missingCoords = !order.pickupCoords || !order.destinationCoords;
+    return hasAddresses && missingCoords;
+  });
+  
+  if (ordersNeedingCoords.length === 0) {
+    console.log('✅ All orders already have coordinates');
+    return [];
+  }
+  
+  console.log(`📍 Found ${ordersNeedingCoords.length} orders missing coordinates. Geocoding...`);
+  
+  const updatedOrders = [];
+  
+  // Process orders in batches to avoid rate limiting
+  const batchSize = 5;
+  for (let i = 0; i < ordersNeedingCoords.length; i += batchSize) {
+    const batch = ordersNeedingCoords.slice(i, i + batchSize);
+    
+    await Promise.all(batch.map(async (order) => {
+      try {
+        console.log(`📍 Geocoding order ${order.id}: ${order.pickupAddress} → ${order.destinationAddress}`);
+        
+        // Geocode pickup address
+        const pickupResponse = await fetch(
+          `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(order.pickupAddress)}&key=${process.env.GOOGLE_MAPS_API_KEY || 'AIzaSyDZOSWQ-hiIccwcqywwBoBXw7NOEr5CPHo'}`
+        );
+        const pickupData = await pickupResponse.json();
+        
+        // Geocode destination address
+        const destinationResponse = await fetch(
+          `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(order.destinationAddress)}&key=${process.env.GOOGLE_MAPS_API_KEY || 'AIzaSyDZOSWQ-hiIccwcqywwBoBXw7NOEr5CPHo'}`
+        );
+        const destinationData = await destinationResponse.json();
+        
+        if (pickupData.results?.[0] && destinationData.results?.[0]) {
+          const pickupCoords = {
+            lat: pickupData.results[0].geometry.location.lat,
+            lon: pickupData.results[0].geometry.location.lng
+          };
+          const destinationCoords = {
+            lat: destinationData.results[0].geometry.location.lat,
+            lon: destinationData.results[0].geometry.location.lng
+          };
+          
+          // Update the order in Firestore
+          const orderRef = doc(db, 'orders', order.id);
+          await updateDoc(orderRef, {
+            pickupCoords,
+            destinationCoords,
+            updatedAt: new Date()
+          });
+          
+          console.log(`✅ Updated coordinates for order ${order.id}`);
+          updatedOrders.push({
+            ...order,
+            pickupCoords,
+            destinationCoords
+          });
+        } else {
+          console.log(`❌ Failed to geocode addresses for order ${order.id}`);
+        }
+      } catch (error) {
+        console.error(`❌ Error updating coordinates for order ${order.id}:`, error);
+      }
+    }));
+    
+    // Add delay between batches to respect rate limits
+    if (i + batchSize < ordersNeedingCoords.length) {
+      await new Promise(resolve => setTimeout(resolve, 1000));
+    }
+  }
+  
+  console.log(`🎉 Successfully updated coordinates for ${updatedOrders.length} orders`);
+  return updatedOrders;
 };
 
 /**

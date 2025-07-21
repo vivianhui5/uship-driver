@@ -23,8 +23,10 @@ export default function BundleCard({ bundle, onPress }) {
   } = bundle || {};
 
   const isBundle = type === 'bundle';
-  const formattedValueRatio = Number(valueRatio || 0).toFixed(2);
-  const formattedExtraMin = Math.round(Number(extraMin || 0));
+  const safeValueRatio = Number(valueRatio) || 0;
+  const safeExtraMin = Number(extraMin) || 0;
+  const formattedValueRatio = safeValueRatio.toFixed(2);
+  const formattedExtraMin = Math.round(safeExtraMin);
 
   const handlePress = () => {
     if (isBundle) {

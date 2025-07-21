@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TextInput, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { GOOGLE_MAPS_API_KEY } from '../config/keys';
 
@@ -9,13 +9,13 @@ export default function AddressInput({
   value,
   onChangeText,
   onSelectAddress,
-  style 
+  style,
+  icon = 'location-outline'
 }) {
   const [predictions, setPredictions] = useState([]);
   const [showPredictions, setShowPredictions] = useState(false);
 
   const searchAddress = async (text) => {
-    console.log('🔍 Searching for address:', text);
     onChangeText(text);
     
     if (!text.trim()) {
@@ -33,7 +33,6 @@ export default function AddressInput({
       const data = await response.json();
       
       if (data.predictions) {
-        console.log('📍 Found predictions:', data.predictions);
         setPredictions(data.predictions);
         setShowPredictions(true);
       }
@@ -44,114 +43,84 @@ export default function AddressInput({
 
   const handleSelectAddress = async (placeId) => {
     try {
-      // First get the formatted address from Places API
-      const placesResponse = await fetch(
-        `https://maps.googleapis.com/maps/api/place/details/json?place_id=${placeId}&fields=formatted_address,name&key=${GOOGLE_MAPS_API_KEY}`
+      const response = await fetch(
+        `https://maps.googleapis.com/maps/api/place/details/json?place_id=${placeId}&fields=formatted_address,geometry&key=${GOOGLE_MAPS_API_KEY}`
       );
-      const placesData = await placesResponse.json();
+      const data = await response.json();
       
-      if (placesData.result) {
-        console.log('📍 Selected address details:', placesData.result);
-        const formattedAddress = placesData.result.formatted_address;
+      if (data.result) {
+        const address = data.result.formatted_address;
+        const coords = {
+          lat: data.result.geometry?.location?.lat,
+          lng: data.result.geometry?.location?.lng
+        };
         
-        // Then get coordinates using Geocoding API
-        const geocodeResponse = await fetch(
-          `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(formattedAddress)}&key=${GOOGLE_MAPS_API_KEY}`
-        );
-        const geocodeData = await geocodeResponse.json();
+        console.log('📍 Place details API response:', {
+          address,
+          coords,
+          fullGeometry: data.result.geometry
+        });
         
-        if (geocodeData.results && geocodeData.results[0]?.geometry?.location) {
-          const location = geocodeData.results[0].geometry.location;
-          console.log('📍 Geocoding result:', geocodeData.results[0]);
-          const address = {
-            formatted_address: formattedAddress,
-            geometry: {
-              location: {
-                lat: location.lat,
-                lng: location.lng
-              }
-            }
-          };
-          console.log('📍 Structured address with coordinates:', address);
-          onChangeText(address.formatted_address);
-          onSelectAddress(address);
-          setShowPredictions(false);
-          setPredictions([]);
-        } else {
-          console.error('❌ No geometry data in geocode response:', geocodeData);
-          // Try one more time with the prediction description
-          const prediction = predictions.find(p => p.place_id === placeId);
-          if (prediction) {
-            const retryResponse = await fetch(
-              `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(prediction.description)}&key=${GOOGLE_MAPS_API_KEY}`
-            );
-            const retryData = await retryResponse.json();
-            if (retryData.results && retryData.results[0]?.geometry?.location) {
-              const location = retryData.results[0].geometry.location;
-              const address = {
-                formatted_address: prediction.description,
-                geometry: {
-                  location: {
-                    lat: location.lat,
-                    lng: location.lng
-                  }
-                }
-              };
-              console.log('📍 Retry successful with coordinates:', address);
-              onChangeText(address.formatted_address);
-              onSelectAddress(address);
-              setShowPredictions(false);
-              setPredictions([]);
-            }
-          }
-        }
+        onChangeText(address);
+        onSelectAddress({
+          formatted_address: address,
+          geometry: data.result.geometry, // Pass full geometry object
+          coords: coords
+        });
+        setShowPredictions(false);
+        setPredictions([]);
+      } else {
+        console.error('❌ No result in place details response:', data);
       }
     } catch (error) {
-      console.error('Error fetching address details:', error);
+      console.error('Error getting place details:', error);
     }
   };
 
   return (
     <View style={[styles.container, style]}>
       <Text style={styles.label}>{label}</Text>
-      <View style={styles.inputContainer}>
-        <Ionicons name="location-outline" size={20} color="#666" style={styles.icon} />
-      <TextInput
+      <View style={styles.inputWrapper}>
+        <Ionicons name={icon} size={20} color="#666" style={styles.inputIcon} />
+        <TextInput
           style={styles.input}
-        placeholder={placeholder}
-        value={value}
+          placeholder={placeholder}
+          value={value}
           onChangeText={searchAddress}
-          autoCapitalize="none"
-          autoCorrect={false}
+          placeholderTextColor="#999"
         />
         {value ? (
-          <TouchableOpacity 
-            onPress={() => {
-              onChangeText('');
-              setPredictions([]);
-              setShowPredictions(false);
-            }}
-            style={styles.clearButton}
-          >
-            <Ionicons name="close-circle" size={20} color="#666" />
+          <TouchableOpacity onPress={() => {
+            onChangeText('');
+            setPredictions([]);
+            setShowPredictions(false);
+          }}>
+            <Ionicons name="close-circle" size={20} color="#999" />
           </TouchableOpacity>
         ) : null}
       </View>
       
       {showPredictions && predictions.length > 0 && (
         <View style={styles.predictionsContainer}>
-          {predictions.map((prediction) => (
+          <ScrollView 
+            style={styles.predictionsScrollView}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+            nestedScrollEnabled={true}
+          >
+            {predictions.slice(0, 5).map((prediction) => (
               <TouchableOpacity
-              key={prediction.place_id}
-              style={styles.predictionItem}
-              onPress={() => handleSelectAddress(prediction.place_id)}
+                key={prediction.place_id}
+                style={styles.predictionItem}
+                onPress={() => handleSelectAddress(prediction.place_id)}
               >
-              <Ionicons name="location-outline" size={16} color="#666" style={styles.predictionIcon} />
-              <Text style={styles.predictionText} numberOfLines={1}>
-                {prediction.description}
-              </Text>
+                <Ionicons name="location-outline" size={16} color="#007AFF" />
+                <Text style={styles.predictionText} numberOfLines={2}>
+                  {prediction.description}
+                </Text>
               </TouchableOpacity>
             ))}
+          </ScrollView>
         </View>
       )}
     </View>
@@ -160,66 +129,61 @@ export default function AddressInput({
 
 const styles = StyleSheet.create({
   container: {
-    marginBottom: 10,
+    marginBottom: 20,
   },
   label: {
     fontSize: 14,
-    fontWeight: '600',
-    color: '#333',
-    marginBottom: 5,
+    color: '#666',
+    marginBottom: 8,
+    fontWeight: '500',
   },
-  inputContainer: {
+  inputWrapper: {
     flexDirection: 'row',
     alignItems: 'center',
+    backgroundColor: '#f8f9fa',
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#ddd',
-    borderRadius: 8,
-    backgroundColor: '#fff',
-    paddingHorizontal: 10,
+    borderColor: '#e1e5e9',
+    paddingHorizontal: 12,
+    minHeight: 48,
   },
-  icon: {
-    marginRight: 8,
+  inputIcon: {
+    marginRight: 12,
   },
   input: {
     flex: 1,
-    height: 40,
     fontSize: 16,
     color: '#333',
-  },
-  clearButton: {
-    padding: 4,
+    paddingVertical: 12,
   },
   predictionsContainer: {
-    position: 'absolute',
-    top: '100%',
-    left: 0,
-    right: 0,
     backgroundColor: '#fff',
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: '#ddd',
+    borderColor: '#e1e5e9',
     marginTop: 4,
     maxHeight: 200,
-    zIndex: 1000,
-    elevation: 3,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 3.84,
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 5,
+    overflow: 'hidden',
+  },
+  predictionsScrollView: {
+    maxHeight: 200,
   },
   predictionItem: {
     flexDirection: 'row',
     alignItems: 'center',
     padding: 12,
     borderBottomWidth: 1,
-    borderBottomColor: '#eee',
-  },
-  predictionIcon: {
-    marginRight: 8,
+    borderBottomColor: '#f0f0f0',
   },
   predictionText: {
     flex: 1,
     fontSize: 14,
     color: '#333',
+    marginLeft: 8,
   },
 });
