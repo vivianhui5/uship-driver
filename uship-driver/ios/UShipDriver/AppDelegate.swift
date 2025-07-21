@@ -1,6 +1,7 @@
 import Expo
 import React
 import ReactAppDependencyProvider
+import GoogleMaps
 
 @UIApplicationMain
 public class AppDelegate: ExpoAppDelegate {
@@ -20,6 +21,11 @@ public class AppDelegate: ExpoAppDelegate {
     reactNativeDelegate = delegate
     reactNativeFactory = factory
     bindReactNativeFactory(factory)
+
+    // Configure Google Maps
+    let googleMapsApiKey = "REDACTED"
+    print("🗺️ Configuring Google Maps with API key: \(String(googleMapsApiKey.prefix(10)))...")
+    GMSServices.provideAPIKey(googleMapsApiKey)
 
 #if os(iOS) || os(tvOS)
     window = UIWindow(frame: UIScreen.main.bounds)

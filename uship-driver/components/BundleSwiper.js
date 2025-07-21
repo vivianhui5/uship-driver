@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { PanGestureHandler, State } from 'react-native-gesture-handler';
 import { Ionicons } from '@expo/vector-icons';
-import MapView, { Marker, Polyline } from 'react-native-maps';
+import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
 import MyTaskOrderCard from './MyTaskOrderCard';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
@@ -178,6 +178,7 @@ export default function BundleSwiper({ bundle, onAccept, onReject }) {
             {bundle.type === 'bundle' && (
               <View style={styles.mapContainer}>
                 <MapView
+                  provider={PROVIDER_GOOGLE}
                   style={styles.map}
                   initialRegion={getMapRegion()}
                   onMapReady={() => setMapReady(true)}
