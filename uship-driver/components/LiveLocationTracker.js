@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { View, Text, StyleSheet, Alert, TouchableOpacity, Platform, Dimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
@@ -11,6 +11,7 @@ export default function LiveLocationTracker({ orderId, destinationCoords, onClos
   const [eta, setEta] = useState(null);
   const [isActive, setIsActive] = useState(false);
   const [error, setError] = useState(null);
+  const mapRef = useRef(null);
 
   useEffect(() => {
     if (!orderId) {
@@ -108,6 +109,17 @@ export default function LiveLocationTracker({ orderId, destinationCoords, onClos
     }
   };
 
+  const recenterMap = () => {
+    if (mapRef.current && driverLocation) {
+      mapRef.current.animateToRegion({
+        latitude: driverLocation.latitude,
+        longitude: driverLocation.longitude,
+        latitudeDelta: 0.005,
+        longitudeDelta: 0.005,
+      }, 1000);
+    }
+  };
+
   if (error) {
     return (
       <View style={[compact ? styles.compactContainer : styles.container, styles.errorContainer]}>
@@ -119,7 +131,11 @@ export default function LiveLocationTracker({ orderId, destinationCoords, onClos
   if (!driverLocation) {
     return (
       <View style={[compact ? styles.compactContainer : styles.container, styles.loadingContainer]}>
-        <Text style={styles.loadingText}>Loading location...</Text>
+        <Ionicons name="location-outline" size={32} color="#ccc" />
+        <Text style={styles.loadingText}>Waiting for driver location...</Text>
+        <Text style={styles.loadingSubtext}>
+          Location sharing will begin when the driver starts the route
+        </Text>
       </View>
     );
   }
@@ -155,6 +171,7 @@ export default function LiveLocationTracker({ orderId, destinationCoords, onClos
         <View style={styles.locationInfo}>
           <View style={styles.mapContainer}>
             <MapView
+              ref={mapRef}
               provider={PROVIDER_GOOGLE}
               style={styles.map}
               initialRegion={{
@@ -201,6 +218,15 @@ export default function LiveLocationTracker({ orderId, destinationCoords, onClos
                 </Marker>
               )}
             </MapView>
+            
+            {/* Recenter button overlay */}
+            <TouchableOpacity 
+              style={styles.recenterButton}
+              onPress={recenterMap}
+              activeOpacity={0.7}
+            >
+              <Ionicons name="locate" size={20} color="#007AFF" />
+            </TouchableOpacity>
           </View>
 
           <View style={styles.coordinatesContainer}>
@@ -262,36 +288,51 @@ export default function LiveLocationTracker({ orderId, destinationCoords, onClos
 const styles = StyleSheet.create({
   container: {
     backgroundColor: '#fff',
-    borderRadius: 8,
-    padding: 16,
-    marginVertical: 8,
+    borderRadius: 12,
+    margin: 16,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.1,
     shadowRadius: 4,
     elevation: 3,
   },
+  compactContainer: {
+    backgroundColor: '#fff',
+    borderRadius: 8,
+    margin: 8,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.1,
+    shadowRadius: 2,
+    elevation: 2,
+  },
   header: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 12,
+    justifyContent: 'space-between',
+    padding: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: '#e1e8ed',
   },
   title: {
+    flex: 1,
     fontSize: 16,
     fontWeight: '600',
-    color: '#333',
+    color: '#1a1a1a',
+    marginLeft: 8,
   },
   closeButton: {
     padding: 4,
   },
   statusContainer: {
-    marginBottom: 16,
+    padding: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: '#e1e8ed',
   },
   statusIndicator: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 4,
+    marginBottom: 8,
   },
   activeIndicator: {
     width: 8,
@@ -304,197 +345,162 @@ const styles = StyleSheet.create({
     backgroundColor: '#FF9500',
   },
   statusText: {
-    fontSize: 16,
+    fontSize: 14,
     color: '#28a745',
-    fontWeight: '600',
+    fontWeight: '500',
   },
   pausedStatusText: {
     color: '#FF9500',
   },
   lastUpdateText: {
-    fontSize: 14,
+    fontSize: 12,
     color: '#666',
   },
+  pausedNote: {
+    fontSize: 12,
+    color: '#FF9500',
+    marginTop: 4,
+    fontStyle: 'italic',
+  },
   locationInfo: {
-    marginTop: 12,
+    padding: 16,
   },
   mapContainer: {
     height: 200,
     borderRadius: 8,
     overflow: 'hidden',
     marginBottom: 12,
+    position: 'relative',
   },
   map: {
-    ...StyleSheet.absoluteFillObject,
+    flex: 1,
+  },
+  recenterButton: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+    backgroundColor: '#fff',
+    borderRadius: 20,
+    width: 40,
+    height: 40,
+    justifyContent: 'center',
+    alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 4,
+    elevation: 4,
+    borderWidth: 1,
+    borderColor: '#E5E5EA',
   },
   markerContainer: {
-    backgroundColor: 'white',
-    padding: 4,
-    borderRadius: 20,
-    borderWidth: 2,
-    borderColor: '#007AFF',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   destinationMarkerContainer: {
-    backgroundColor: 'white',
-    padding: 4,
-    borderRadius: 20,
-    borderWidth: 2,
-    borderColor: '#FF9500',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   coordinatesContainer: {
+    backgroundColor: '#f8f9fa',
+    borderRadius: 8,
+    padding: 12,
     marginBottom: 8,
   },
   coordinatesLabel: {
     fontSize: 14,
-    fontWeight: 'bold',
-    color: '#333',
-    marginBottom: 2,
+    fontWeight: '600',
+    color: '#1a1a1a',
+    marginBottom: 8,
   },
   coordinatesGrid: {
-    backgroundColor: '#f0f0f0',
-    padding: 8,
-    borderRadius: 6,
-    marginTop: 4,
+    gap: 4,
   },
   coordinateRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 4,
   },
   coordinateLabel: {
-    fontSize: 14,
+    fontSize: 12,
     color: '#666',
     fontWeight: '500',
   },
   coordinateValue: {
-    fontSize: 14,
-    color: '#333',
-    fontFamily: 'monospace',
-    fontWeight: '600',
+    fontSize: 12,
+    color: '#1a1a1a',
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
   },
   accuracyText: {
-    fontSize: 12,
-    color: '#999',
-    marginTop: 2,
+    fontSize: 11,
+    color: '#888',
+    marginTop: 4,
+  },
+  headingText: {
+    fontSize: 11,
+    color: '#888',
   },
   speedContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 8,
+    backgroundColor: '#f0f7ff',
+    borderRadius: 6,
+    padding: 8,
   },
   speedText: {
-    fontSize: 14,
+    fontSize: 12,
     color: '#007AFF',
+    fontWeight: '500',
     marginLeft: 4,
-    fontWeight: '600',
   },
   etaContainer: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    backgroundColor: '#fff3cd',
-    padding: 12,
+    backgroundColor: '#f0f7ff',
     borderRadius: 8,
-    borderLeftWidth: 4,
-    borderLeftColor: '#FF9500',
+    padding: 12,
+    marginTop: 8,
   },
-  etaInfo: {
-    marginLeft: 8,
-    flex: 1,
+  etaLabel: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#007AFF',
+    marginBottom: 4,
   },
   etaText: {
-    fontSize: 14,
-    fontWeight: 'bold',
-    color: '#FF9500',
-    flexWrap: 'wrap',
+    fontSize: 16,
+    color: '#007AFF',
+    fontWeight: '500',
   },
   distanceText: {
     fontSize: 12,
     color: '#666',
     marginTop: 2,
   },
-  inactiveContainer: {
-    alignItems: 'center',
-    padding: 20,
-  },
-  inactiveText: {
-    fontSize: 16,
-    color: '#666',
-    marginBottom: 4,
-  },
-  inactiveSubtext: {
-    fontSize: 14,
-    color: '#999',
-    textAlign: 'center',
-  },
-  pausedNote: {
-    fontSize: 14,
-    color: '#FF9500',
-    textAlign: 'left',
-    marginTop: 4,
-  },
-  headingText: {
-    fontSize: 12,
-    color: '#666',
-    marginTop: 4,
-    fontStyle: 'italic',
-  },
-  compactContainer: {
-    backgroundColor: '#fff',
-    borderRadius: 8,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: '#e1e5e9',
-  },
-  errorContainer: {
-    alignItems: 'center',
-    padding: 20,
-  },
-  errorText: {
-    fontSize: 16,
-    color: '#666',
-    marginBottom: 4,
-  },
   loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
     alignItems: 'center',
-    padding: 20,
+    padding: 40,
   },
   loadingText: {
     fontSize: 16,
     color: '#666',
-  },
-  pausedText: {
-    color: '#FF9500',
-    fontStyle: 'italic',
-  },
-  infoRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  infoLabel: {
-    fontSize: 14,
-    color: '#666',
-  },
-  infoValue: {
-    fontSize: 14,
-    fontWeight: '500',
-    color: '#333',
-  },
-  viewMapButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#007AFF',
-    padding: 12,
-    borderRadius: 8,
     marginTop: 12,
+    marginBottom: 4,
   },
-  viewMapButtonText: {
-    color: '#fff',
+  loadingSubtext: {
     fontSize: 14,
-    fontWeight: '600',
-    marginLeft: 8,
+    color: '#999',
+    textAlign: 'center',
+    lineHeight: 20,
+  },
+  errorContainer: {
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  errorText: {
+    fontSize: 14,
+    color: '#dc3545',
+    textAlign: 'center',
   },
 }); 

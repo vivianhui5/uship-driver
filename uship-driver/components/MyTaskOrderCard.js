@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, TouchableOpacity, Alert } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import OrderCard from './OrderCard';
 import { updateOrderStatus } from '../services/orderService';
-import { startLiveLocationSharing, stopLiveLocationSharing, pauseLiveLocationSharing, resumeLiveLocationSharing } from '../services/locationService';
+import { startLiveLocationSharing, stopLiveLocationSharing, pauseLiveLocationSharing, resumeLiveLocationSharing, getCurrentLocation, calculateDistance } from '../services/locationService';
 import { sendCompleteMessage, createOrFindConversation } from '../services/messagingService';
 import { formatDate } from '../utils/dateUtils';
 
@@ -143,92 +143,206 @@ const MyTaskOrderCard = ({
   };
 
   const handleStatusUpdate = async () => {
-    let title, message, newStatus, notificationMessage;
+    if (!order || !currentUser) {
+      Alert.alert('Error', 'Missing order or user information');
+      return;
+    }
 
+    // Determine the next status based on current status
+    let newStatus;
     switch (order.status) {
       case 'accepted':
-        title = 'Update Order Status';
-        message = 'Have you successfully picked up the package from the customer?';
         newStatus = 'picked-up';
-        notificationMessage = '📦 Package has been picked up! Your delivery is now in progress.';
         break;
-
       case 'picked-up':
-        title = 'Start Delivery Route';
-        message = 'Are you ready to start the delivery route?\n\nThis will begin sharing your live location with the customer so they can track your progress.';
         newStatus = 'on-the-way';
-        notificationMessage = '🚚 Your delivery is now on the way! You can track the package\'s location in real-time.';
         break;
-
       case 'on-the-way':
-        title = 'Complete Delivery';
-        message = 'Have you successfully delivered the package to the customer?';
         newStatus = 'delivered';
-        notificationMessage = '✅ Your package has been delivered! Thank you for using UShip.';
         break;
-
       default:
         return;
     }
 
+    const statusMessages = {
+      'accepted': 'Are you sure you want to mark this package as picked up?',
+      'picked-up': 'Ready to start your route and share your location with the customer?',
+      'on-the-way': 'Are you sure you want to mark this delivery as completed?'
+    };
+
+    const notificationMessages = {
+      'accepted': `${currentUser.username} has picked up your package and is preparing for delivery.`,
+      'picked-up': `${currentUser.username} is now on the way to deliver your package. You can track their live location.`,
+      'on-the-way': `${currentUser.username} has successfully delivered your package.`
+    };
+
+    const title = newStatus === 'delivered' ? 'Complete Delivery' : 'Update Status';
+    const message = statusMessages[order.status] || 'Are you sure you want to update this order status?';
+    const notificationMessage = notificationMessages[order.status] || 'Order status updated';
+
+    // If completing delivery, verify driver location
+    if (order.status === 'on-the-way' && newStatus === 'delivered') {
+      console.log('🔍 DELIVERY COMPLETION DETECTED - Starting location verification...');
+      console.log('🔍 Order status:', order.status, '→', newStatus);
+      
+      try {
+        console.log('📍 Getting driver current location...');
+        
+        // Get driver's current location
+        const driverLocation = await getCurrentLocation();
+        console.log('📍 Driver current location received:', {
+          latitude: driverLocation.latitude,
+          longitude: driverLocation.longitude,
+          accuracy: driverLocation.accuracy
+        });
+
+        // Get delivery destination coordinates
+        const destinationCoords = order.destinationCoords;
+        console.log('🎯 Order destination coordinates:', destinationCoords);
+        console.log('🎯 Order object keys:', Object.keys(order));
+
+        if (destinationCoords && destinationCoords.lat && destinationCoords.lon) {
+          console.log('✅ Destination coordinates found - calculating distance...');
+          
+          // Calculate distance between driver and destination
+          const distanceKm = calculateDistance(
+            driverLocation.latitude,
+            driverLocation.longitude,
+            destinationCoords.lat,
+            destinationCoords.lon
+          );
+          
+          const distanceMiles = distanceKm * 0.621371; // Convert km to miles
+          console.log(`📏 Distance calculation complete:`);
+          console.log(`📏 Distance: ${distanceKm.toFixed(3)} km / ${distanceMiles.toFixed(3)} miles`);
+          console.log(`📏 Threshold: 0.5 miles`);
+          console.log(`📏 Is far away: ${distanceMiles > 0.5}`);
+
+          // Check if driver is within 0.5 miles of destination
+          if (distanceMiles > 0.5) {
+            console.warn(`⚠️ LOCATION VERIFICATION TRIGGERED!`);
+            console.warn(`⚠️ Driver is ${distanceMiles.toFixed(2)} miles away from delivery location`);
+            
+            // Show location verification popup
+            Alert.alert(
+              'Location Verification',
+              `You appear to be ${distanceMiles.toFixed(2)} miles away from the delivery location.\n\nDestination: ${order.destinationAddress}\n\nAre you sure you have completed the delivery at the correct address?`,
+              [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                  text: 'Yes, I\'m Sure',
+                  style: 'destructive',
+                  onPress: () => proceedWithDeliveryCompletion(newStatus, notificationMessage)
+                }
+              ]
+            );
+            return; // Don't proceed with normal flow
+          } else {
+            console.log('✅ Driver is within acceptable range of delivery location');
+            console.log('✅ Proceeding with normal delivery completion flow');
+          }
+        } else {
+          console.warn('⚠️ No destination coordinates available for verification');
+          console.warn('⚠️ destinationCoords:', destinationCoords);
+          console.warn('⚠️ order.destinationAddress:', order.destinationAddress);
+        }
+      } catch (locationError) {
+        console.error('❌ Could not verify location:', locationError);
+        console.error('❌ Error details:', {
+          message: locationError.message,
+          stack: locationError.stack
+        });
+        // Don't block delivery completion if location check fails
+        console.log('📦 Proceeding with delivery completion despite location check failure');
+      }
+    } else {
+      console.log('🔍 Location verification skipped:', {
+        currentStatus: order.status,
+        newStatus: newStatus,
+        isDeliveryCompletion: order.status === 'on-the-way' && newStatus === 'delivered'
+      });
+    }
+
+    // Normal confirmation flow
     Alert.alert(title, message, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Confirm',
-        onPress: async () => {
-          try {
-            if (order.status === 'picked-up') {
-              // Update UI immediately
-              setStartingLocationShare(true);
-              setLocationSharingActive(true);
-              
-              // Start location sharing in the background
-              startLiveLocationSharing(order.id, currentUser.id).catch(error => {
-                console.error('Error starting location sharing:', error);
-                setLocationSharingActive(false);
-                Alert.alert(
-                  'Location Sharing Error',
-                  'Could not start live location sharing. The route will still begin, but location tracking may not be available.',
-                  [
-                    { text: 'OK' }
-                  ]
-                );
-              });
-
-              // Update order status immediately
-              await updateOrderStatus(order.id, newStatus, currentUser.id);
-              await sendOrderUpdateMessage(notificationMessage);
-              // Update the order status in the parent component
-              onStatusUpdate?.(order.id, newStatus);
-            } else {
-              if (order.status === 'on-the-way' && locationSharingActive) {
-                // Stop location sharing in the background
-                stopLiveLocationSharing(order.id).catch(error => {
-                  console.error('Error stopping location sharing:', error);
-                });
-                setLocationSharingActive(false);
-                setLocationSharingPaused(false);
-              }
-              
-              // Update order status immediately
-              await updateOrderStatus(order.id, newStatus, currentUser.id);
-              await sendOrderUpdateMessage(notificationMessage);
-              // Update the order status in the parent component
-              onStatusUpdate?.(order.id, newStatus);
-            }
-          } catch (error) {
-            console.error('Error updating order status:', error);
-            Alert.alert('Error', 'Failed to update order status');
-            // Revert UI state on error
-            if (order.status === 'picked-up') {
-              setLocationSharingActive(false);
-            }
-          } finally {
-            setStartingLocationShare(false);
-          }
-        }
+        onPress: () => proceedWithDeliveryCompletion(newStatus, notificationMessage)
       }
     ]);
+  };
+
+  const proceedWithDeliveryCompletion = async (newStatus, notificationMessage) => {
+    try {
+      if (order.status === 'picked-up') {
+        // Update UI immediately
+        setStartingLocationShare(true);
+        setLocationSharingActive(true);
+        
+        console.log('🚀 Starting location sharing for order:', order.id);
+        
+        // Start location sharing in the background with better error handling
+        try {
+          await startLiveLocationSharing(order.id, currentUser.id);
+          console.log('✅ Location sharing started successfully');
+        } catch (locationError) {
+          console.error('❌ Error starting location sharing:', locationError);
+          setLocationSharingActive(false);
+          
+          // Show more specific error messages
+          let errorMessage = 'Could not start live location sharing. ';
+          if (locationError.message.includes('permission')) {
+            errorMessage += 'Please enable location permissions in your device settings.';
+          } else if (locationError.message.includes('disabled')) {
+            errorMessage += 'Please enable location services in your device settings.';
+          } else if (locationError.message.includes('timeout')) {
+            errorMessage += 'Location request timed out. Please ensure you have a good GPS signal.';
+          } else {
+            errorMessage += 'Please check your location settings and try again.';
+          }
+          
+          Alert.alert(
+            'Location Sharing Error',
+            errorMessage + '\n\nThe delivery will still be marked as started, but location tracking may not be available.',
+            [
+              { text: 'OK' }
+            ]
+          );
+        }
+
+        // Update order status even if location sharing fails
+        await updateOrderStatus(order.id, newStatus, currentUser.id);
+        await sendOrderUpdateMessage(notificationMessage);
+        onStatusUpdate?.(order.id, newStatus);
+      } else {
+        if (order.status === 'on-the-way' && locationSharingActive) {
+          // Stop location sharing in the background
+          try {
+            await stopLiveLocationSharing(order.id);
+            console.log('✅ Location sharing stopped successfully');
+          } catch (error) {
+            console.error('❌ Error stopping location sharing:', error);
+          }
+          setLocationSharingActive(false);
+          setLocationSharingPaused(false);
+        }
+        
+        // Update order status immediately
+        await updateOrderStatus(order.id, newStatus, currentUser.id);
+        await sendOrderUpdateMessage(notificationMessage);
+        onStatusUpdate?.(order.id, newStatus);
+      }
+    } catch (error) {
+      console.error('❌ Error updating order status:', error);
+      Alert.alert('Error', 'Failed to update order status. Please try again.');
+      // Revert UI state on error
+      if (order.status === 'picked-up') {
+        setLocationSharingActive(false);
+      }
+    } finally {
+      setStartingLocationShare(false);
+    }
   };
 
   const handlePauseLocationSharing = async () => {

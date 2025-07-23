@@ -65,6 +65,19 @@ export const requestLocationPermissions = async () => {
 export const startLiveLocationSharing = async (orderId, driverId) => {
   try {
     console.log('🚀 Starting location sharing for order:', orderId);
+    console.log('🧪 DEBUG: Driver ID:', driverId);
+    console.log('🧪 DEBUG: Platform:', Platform.OS);
+    console.log('🧪 DEBUG: Device info:', {
+      platform: Platform.OS,
+      version: Platform.Version,
+      isSimulator: Platform.OS === 'ios' && Platform.isPad === false && Platform.isTVOS === false
+    });
+    
+    // First, clear any existing location data for this order
+    console.log('🧹 Clearing existing location data for order:', orderId);
+    await updateDoc(doc(db, 'orders', orderId), {
+      driverLocation: null
+    });
     
     // Request location permissions with better error handling
     const permissions = await requestLocationPermissions();
@@ -78,58 +91,132 @@ export const startLiveLocationSharing = async (orderId, driverId) => {
       throw new Error('Location services are disabled. Please enable location services in your device settings.');
     }
     
-    console.log('📍 Getting initial location...');
+    console.log('📍 Getting initial location with high accuracy...');
+    console.log('🧪 DEBUG: Location request options:', {
+      accuracy: Platform.OS === 'ios' ? 'BestForNavigation' : 'Highest',
+      timeout: 20000,
+      maximumAge: 0 // Force fresh location, no cache
+    });
     
     // Get initial location with improved options and timeout
     const location = await Location.getCurrentPositionAsync({
-      accuracy: Platform.OS === 'ios' ? Location.Accuracy.BestForNavigation : Location.Accuracy.High,
-      timeout: 15000, // 15 second timeout
-      maximumAge: 10000, // Accept cached location up to 10 seconds old
+      accuracy: Platform.OS === 'ios' ? Location.Accuracy.BestForNavigation : Location.Accuracy.Highest,
+      timeout: 20000, // 20 second timeout
+      maximumAge: 0, // Force fresh location, no cached data
     });
 
-    console.log('✅ Initial location received:', {
+    console.log('✅ RAW location data from device GPS:', {
       latitude: location.coords.latitude,
       longitude: location.coords.longitude,
       accuracy: location.coords.accuracy,
-      timestamp: new Date().toISOString()
+      altitude: location.coords.altitude,
+      speed: location.coords.speed,
+      heading: location.coords.heading,
+      timestamp: new Date().toISOString(),
+      platform: Platform.OS,
+      coords: location.coords // Full coords object for debugging
     });
+
+    // Enhanced San Francisco detection with specific coordinates
+    const lat = location.coords.latitude;
+    const lon = location.coords.longitude;
+    
+    console.log('🔍 LOCATION ANALYSIS:');
+    console.log('📍 Coordinates:', `${lat}, ${lon}`);
+    console.log('📍 Accuracy:', `±${location.coords.accuracy}m`);
+    
+    // Check for various San Francisco area coordinates
+    const sfChecks = [
+      { name: 'Apple Park (Simulator default)', lat: 37.334886, lon: -122.008988 },
+      { name: 'SF Downtown', lat: 37.7749, lon: -122.4194 },
+      { name: 'SF Financial District', lat: 37.7946, lon: -122.3999 },
+      { name: 'Current received coords', lat: lat, lon: lon }
+    ];
+    
+    sfChecks.forEach(check => {
+      const distance = Math.sqrt(Math.pow(lat - check.lat, 2) + Math.pow(lon - check.lon, 2)) * 111000; // rough meters
+      console.log(`📍 Distance to ${check.name}: ${Math.round(distance)}m`);
+    });
+    
+    if ((Math.abs(lat - 37.7749) < 0.1 && Math.abs(lon - (-122.4194)) < 0.1) ||
+        (Math.abs(lat - 37.334886) < 0.1 && Math.abs(lon - (-122.008988)) < 0.1) ||
+        (lat >= 37.3 && lat <= 37.9 && lon >= -122.5 && lon <= -122.0)) {
+      console.warn('⚠️ WARNING: Location appears to be in San Francisco Bay Area');
+      console.warn('📱 DEBUGGING TIPS:');
+      console.warn('   • If testing on iOS Simulator: Use a real device for accurate GPS');
+      console.warn('   • If using real device: Check Settings > Privacy & Security > Location Services');
+      console.warn('   • Verify you are not using a VPN that might affect location');
+      console.warn('   • Check if any location spoofing/mocking apps are running');
+    }
+
+    // Validate location accuracy
+    if (location.coords.accuracy > 100) {
+      console.warn('⚠️ Location accuracy is poor:', location.coords.accuracy, 'meters');
+      // Still proceed but log the warning
+    }
+
+    const driverLocationData = {
+      latitude: location.coords.latitude,
+      longitude: location.coords.longitude,
+      accuracy: location.coords.accuracy,
+      altitude: location.coords.altitude,
+      speed: location.coords.speed,
+      heading: location.coords.heading,
+      timestamp: new Date().toISOString(),
+      source: 'device-gps',
+      platform: Platform.OS
+    };
+
+    console.log('💾 Saving location data to Firebase:', driverLocationData);
 
     // Update order with initial location
     await updateDoc(doc(db, 'orders', orderId), {
-      driverLocation: {
-        latitude: location.coords.latitude,
-        longitude: location.coords.longitude,
-        timestamp: new Date().toISOString()
-      }
+      driverLocation: driverLocationData
     });
 
-    console.log('🔄 Starting location watching...');
+    console.log('🔄 Starting location watching with high accuracy...');
     
     // Start watching location with improved settings
     const subscription = await Location.watchPositionAsync(
       {
-        accuracy: Platform.OS === 'ios' ? Location.Accuracy.BestForNavigation : Location.Accuracy.High,
-        timeInterval: 10000, // Update every 10 seconds
-        distanceInterval: 10 // Update if moved 10 meters
+        accuracy: Platform.OS === 'ios' ? Location.Accuracy.BestForNavigation : Location.Accuracy.Highest,
+        timeInterval: 5000, // Update every 5 seconds for better tracking
+        distanceInterval: 5 // Update if moved 5 meters
       },
       async (newLocation) => {
         try {
-          console.log('📍 Location update:', {
+          console.log('📍 Location update from GPS:', {
             latitude: newLocation.coords.latitude,
             longitude: newLocation.coords.longitude,
             accuracy: newLocation.coords.accuracy,
             speed: newLocation.coords.speed,
             heading: newLocation.coords.heading,
-            timestamp: new Date().toISOString()
+            timestamp: new Date().toISOString(),
+            platform: Platform.OS
           });
 
-          await updateDoc(doc(db, 'orders', orderId), {
-            driverLocation: {
+          // Only update if location is reasonably accurate
+          if (newLocation.coords.accuracy <= 200) {
+            const updateData = {
               latitude: newLocation.coords.latitude,
               longitude: newLocation.coords.longitude,
-              timestamp: new Date().toISOString()
-            }
-          });
+              accuracy: newLocation.coords.accuracy,
+              altitude: newLocation.coords.altitude,
+              speed: newLocation.coords.speed,
+              heading: newLocation.coords.heading,
+              timestamp: new Date().toISOString(),
+              source: 'device-gps-update',
+              platform: Platform.OS
+            };
+
+            console.log('💾 Updating Firebase with new location:', updateData);
+            
+            await updateDoc(doc(db, 'orders', orderId), {
+              driverLocation: updateData
+            });
+          } else {
+            console.warn('⚠️ Skipping location update due to poor accuracy:', newLocation.coords.accuracy, 'meters');
+          }
         } catch (error) {
           console.error('❌ Error updating driver location:', error);
         }
@@ -259,7 +346,7 @@ export const subscribeToDriverLocation = (orderId, callback) => {
 
 export const getCurrentLocation = async () => {
   try {
-    console.log('🚀 Getting current location...');
+    console.log('🚀 Getting current location with high accuracy...');
     
     const permissions = await requestLocationPermissions();
     if (!permissions.foreground) {
@@ -272,27 +359,36 @@ export const getCurrentLocation = async () => {
       throw new Error('Location services are disabled. Please enable location services in your device settings.');
     }
 
-    console.log('📍 Requesting location with timeout...');
+    console.log('📍 Requesting location with extended timeout...');
 
     const location = await Location.getCurrentPositionAsync({
-      accuracy: Platform.OS === 'ios' ? Location.Accuracy.BestForNavigation : Location.Accuracy.High,
-      timeout: 15000, // 15 second timeout
-      maximumAge: 10000, // Accept cached location up to 10 seconds old
+      accuracy: Platform.OS === 'ios' ? Location.Accuracy.BestForNavigation : Location.Accuracy.Highest,
+      timeout: 20000, // 20 second timeout
+      maximumAge: 5000, // Accept cached location up to 5 seconds old
     });
 
     console.log('✅ Current location received:', {
       latitude: location.coords.latitude,
       longitude: location.coords.longitude,
       accuracy: location.coords.accuracy,
+      altitude: location.coords.altitude,
       speed: location.coords.speed,
       heading: location.coords.heading,
       timestamp: new Date().toISOString()
     });
 
+    // Validate location accuracy
+    if (location.coords.accuracy > 100) {
+      console.warn('⚠️ Location accuracy is poor:', location.coords.accuracy, 'meters');
+    }
+
     return {
       latitude: location.coords.latitude,
       longitude: location.coords.longitude,
       accuracy: location.coords.accuracy,
+      altitude: location.coords.altitude,
+      speed: location.coords.speed,
+      heading: location.coords.heading,
       timestamp: new Date()
     };
   } catch (error) {
