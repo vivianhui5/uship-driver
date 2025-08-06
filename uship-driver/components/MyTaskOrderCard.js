@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, TouchableOpacity, Alert } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import OrderCard from './OrderCard';
 import { updateOrderStatus } from '../services/orderService';
-import { startLiveLocationSharing, stopLiveLocationSharing, pauseLiveLocationSharing, resumeLiveLocationSharing, getCurrentLocation, calculateDistance } from '../services/locationService';
+import { startLiveLocationSharing, stopLiveLocationSharing, pauseLiveLocationSharing, resumeLiveLocationSharing, getCurrentLocation, getAccurateDistance } from '../services/locationService';
 import { sendCompleteMessage, createOrFindConversation } from '../services/messagingService';
 import { formatDate } from '../utils/dateUtils';
 
@@ -65,6 +65,42 @@ const MyTaskOrderCard = ({
       default:
         return '#666';
     }
+  };
+
+  // Helper function to extract destination coordinates from order data
+  const getDestinationCoordinates = (order) => {
+    console.log('🔍 Extracting destination coordinates from order:', {
+      orderKeys: Object.keys(order),
+      destinationCoords: order.destinationCoords,
+      destinationAddress: order.destinationAddress
+    });
+
+    // Check multiple possible coordinate formats
+    const possibleCoords = [
+      order.destinationCoords,
+      order.destinationCoordinates,
+      order.destination_coords,
+      order.delivery_coords,
+      order.deliveryCoords
+    ];
+
+    for (const coords of possibleCoords) {
+      if (coords && typeof coords === 'object') {
+        // Check lat/lon format
+        if (typeof coords.lat === 'number' && typeof coords.lon === 'number') {
+          console.log('✅ Found coordinates in lat/lon format:', coords);
+          return { lat: coords.lat, lon: coords.lon };
+        }
+        // Check latitude/longitude format
+        if (typeof coords.latitude === 'number' && typeof coords.longitude === 'number') {
+          console.log('✅ Found coordinates in latitude/longitude format:', coords);
+          return { lat: coords.latitude, lon: coords.longitude };
+        }
+      }
+    }
+
+    console.warn('❌ No valid coordinates found in any format');
+    return null;
   };
 
   // Update pause state when order data changes
@@ -184,82 +220,139 @@ const MyTaskOrderCard = ({
     if (order.status === 'on-the-way' && newStatus === 'delivered') {
       console.log('🔍 DELIVERY COMPLETION DETECTED - Starting location verification...');
       console.log('🔍 Order status:', order.status, '→', newStatus);
+      console.log('🔍 Order data for verification:', {
+        orderId: order.id,
+        destinationAddress: order.destinationAddress,
+        destinationCoords: order.destinationCoords,
+        hasDestinationCoords: !!(order.destinationCoords && order.destinationCoords.lat && order.destinationCoords.lon)
+      });
       
       try {
-        console.log('📍 Getting driver current location...');
+        console.log('📍 Attempting to get driver current location...');
+        console.log('📍 Location request started at:', new Date().toISOString());
         
-        // Get driver's current location
-        const driverLocation = await getCurrentLocation();
-        console.log('📍 Driver current location received:', {
+        // Get driver's current location with timeout
+        const driverLocation = await Promise.race([
+          getCurrentLocation(),
+          new Promise((_, reject) => 
+            setTimeout(() => reject(new Error('Location request timeout after 15 seconds')), 15000)
+          )
+        ]);
+        
+        console.log('📍 Driver current location received successfully:', {
           latitude: driverLocation.latitude,
           longitude: driverLocation.longitude,
-          accuracy: driverLocation.accuracy
+          accuracy: driverLocation.accuracy,
+          timestamp: new Date().toISOString()
         });
 
-        // Get delivery destination coordinates
-        const destinationCoords = order.destinationCoords;
-        console.log('🎯 Order destination coordinates:', destinationCoords);
-        console.log('🎯 Order object keys:', Object.keys(order));
+        // Get delivery destination coordinates using helper
+        const destinationCoords = getDestinationCoordinates(order);
+        console.log('🎯 Extracted destination coordinates:', destinationCoords);
 
-        if (destinationCoords && destinationCoords.lat && destinationCoords.lon) {
-          console.log('✅ Destination coordinates found - calculating distance...');
+        if (destinationCoords && destinationCoords.lat && destinationCoords.lon && 
+            typeof destinationCoords.lat === 'number' && typeof destinationCoords.lon === 'number') {
+          console.log('✅ Destination coordinates found and valid - calculating distance...');
           
-          // Calculate distance between driver and destination
-          const distanceKm = calculateDistance(
-            driverLocation.latitude,
-            driverLocation.longitude,
-            destinationCoords.lat,
-            destinationCoords.lon
-          );
-          
-          const distanceMiles = distanceKm * 0.621371; // Convert km to miles
-          console.log(`📏 Distance calculation complete:`);
-          console.log(`📏 Distance: ${distanceKm.toFixed(3)} km / ${distanceMiles.toFixed(3)} miles`);
-          console.log(`📏 Threshold: 0.5 miles`);
-          console.log(`📏 Is far away: ${distanceMiles > 0.5}`);
-
-          // Check if driver is within 0.5 miles of destination
-          if (distanceMiles > 0.5) {
-            console.warn(`⚠️ LOCATION VERIFICATION TRIGGERED!`);
-            console.warn(`⚠️ Driver is ${distanceMiles.toFixed(2)} miles away from delivery location`);
+          try {
+            // Test the distance calculation function first
+            console.log('🧪 Getting accurate driving distance using Google Maps...');
             
-            // Show location verification popup
-            Alert.alert(
-              'Location Verification',
-              `You appear to be ${distanceMiles.toFixed(2)} miles away from the delivery location.\n\nDestination: ${order.destinationAddress}\n\nAre you sure you have completed the delivery at the correct address?`,
-              [
-                { text: 'Cancel', style: 'cancel' },
-                {
-                  text: 'Yes, I\'m Sure',
-                  style: 'destructive',
-                  onPress: () => proceedWithDeliveryCompletion(newStatus, notificationMessage)
-                }
-              ]
+            // Get accurate driving distance from Google Maps
+            const distanceResult = await getAccurateDistance(
+              driverLocation.latitude,
+              driverLocation.longitude,
+              destinationCoords.lat,
+              destinationCoords.lon,
+              'imperial' // Use miles
             );
-            return; // Don't proceed with normal flow
-          } else {
-            console.log('✅ Driver is within acceptable range of delivery location');
-            console.log('✅ Proceeding with normal delivery completion flow');
+            
+            // Validate the distance result
+            if (typeof distanceResult.distance !== 'number' || isNaN(distanceResult.distance) || distanceResult.distance < 0) {
+              throw new Error(`Invalid distance result: ${distanceResult.distance}`);
+            }
+            
+            const distanceMiles = distanceResult.distance;
+            console.log(`📏 Distance calculation complete:`);
+            console.log(`📏 Driver location: ${driverLocation.latitude}, ${driverLocation.longitude}`);
+            console.log(`📏 Destination location: ${destinationCoords.lat}, ${destinationCoords.lon}`);
+            console.log(`📏 Distance: ${distanceResult.distanceText} (${distanceResult.source})`);
+            console.log(`📏 Threshold: 0.5 miles`);
+            console.log(`📏 Is far away: ${distanceMiles > 0.5} (distance > 0.5 miles)`);
+
+            // Check if driver is within 0.5 miles of destination
+            if (distanceMiles > 0.5) {
+              console.warn(`⚠️ LOCATION VERIFICATION TRIGGERED!`);
+              console.warn(`⚠️ Driver is ${distanceMiles.toFixed(2)} miles away from delivery location`);
+              console.warn(`⚠️ Distance source: ${distanceResult.source}`);
+              console.warn(`⚠️ Showing verification popup now...`);
+              
+              // Show location verification popup with distance source info
+              const distanceInfo = distanceResult.source === 'google_maps_api' 
+                ? `driving distance (${distanceResult.distanceText})`
+                : `straight-line distance (${distanceResult.distanceText})`;
+              
+              Alert.alert(
+                'Location Verification',
+                `You appear to be ${distanceMiles.toFixed(2)} miles away from the delivery location (${distanceInfo}).\n\nDestination: ${order.destinationAddress}\n\nAre you sure you have completed the delivery at the correct address?`,
+                [
+                  { text: 'Cancel', style: 'cancel' },
+                  {
+                    text: 'Yes, I\'m Sure',
+                    style: 'destructive',
+                    onPress: () => {
+                      console.log('✅ User confirmed delivery despite distance');
+                      proceedWithDeliveryCompletion(newStatus, notificationMessage);
+                    }
+                  }
+                ]
+              );
+              console.log('📱 Location verification popup displayed');
+              return; // Don't proceed with normal flow
+            } else {
+              console.log('✅ Driver is within acceptable range of delivery location');
+              console.log('✅ Proceeding with normal delivery completion flow');
+            }
+          } catch (distanceError) {
+            console.error('❌ Error calculating distance:', {
+              error: distanceError.message,
+              driverLat: driverLocation.latitude,
+              driverLon: driverLocation.longitude,
+              destLat: destinationCoords.lat,
+              destLon: destinationCoords.lon
+            });
+            console.log('📦 Proceeding with delivery completion despite distance calculation error');
           }
         } else {
-          console.warn('⚠️ No destination coordinates available for verification');
-          console.warn('⚠️ destinationCoords:', destinationCoords);
-          console.warn('⚠️ order.destinationAddress:', order.destinationAddress);
+          console.warn('⚠️ LOCATION VERIFICATION SKIPPED - Invalid or missing destination coordinates');
+          console.warn('⚠️ Destination coords details:', {
+            exists: !!destinationCoords,
+            hasLat: !!(destinationCoords && destinationCoords.lat),
+            hasLon: !!(destinationCoords && destinationCoords.lon),
+            latValue: destinationCoords?.lat,
+            lonValue: destinationCoords?.lon,
+            destinationAddress: order.destinationAddress
+          });
+          console.warn('⚠️ Delivery will proceed without location verification');
         }
       } catch (locationError) {
-        console.error('❌ Could not verify location:', locationError);
-        console.error('❌ Error details:', {
-          message: locationError.message,
-          stack: locationError.stack
+        console.error('❌ LOCATION VERIFICATION FAILED:', {
+          error: locationError.message,
+          errorType: locationError.name,
+          stack: locationError.stack,
+          timestamp: new Date().toISOString()
         });
-        // Don't block delivery completion if location check fails
-        console.log('📦 Proceeding with delivery completion despite location check failure');
+        
+        // Show user that location check failed but delivery can still proceed
+        console.log('📦 Location verification failed, but delivery completion will proceed');
+        console.log('📦 Possible reasons: GPS disabled, no permission, timeout, or poor signal');
       }
     } else {
       console.log('🔍 Location verification skipped:', {
         currentStatus: order.status,
         newStatus: newStatus,
-        isDeliveryCompletion: order.status === 'on-the-way' && newStatus === 'delivered'
+        isDeliveryCompletion: order.status === 'on-the-way' && newStatus === 'delivered',
+        reason: order.status !== 'on-the-way' ? 'Not in transit' : 'Not marking as delivered'
       });
     }
 
@@ -274,12 +367,12 @@ const MyTaskOrderCard = ({
   };
 
   const proceedWithDeliveryCompletion = async (newStatus, notificationMessage) => {
-    try {
-      if (order.status === 'picked-up') {
-        // Update UI immediately
-        setStartingLocationShare(true);
-        setLocationSharingActive(true);
-        
+          try {
+            if (order.status === 'picked-up') {
+              // Update UI immediately
+              setStartingLocationShare(true);
+              setLocationSharingActive(true);
+              
         console.log('🚀 Starting location sharing for order:', order.id);
         
         // Start location sharing in the background with better error handling
@@ -288,7 +381,7 @@ const MyTaskOrderCard = ({
           console.log('✅ Location sharing started successfully');
         } catch (locationError) {
           console.error('❌ Error starting location sharing:', locationError);
-          setLocationSharingActive(false);
+                setLocationSharingActive(false);
           
           // Show more specific error messages
           let errorMessage = 'Could not start live location sharing. ';
@@ -302,47 +395,47 @@ const MyTaskOrderCard = ({
             errorMessage += 'Please check your location settings and try again.';
           }
           
-          Alert.alert(
-            'Location Sharing Error',
+                Alert.alert(
+                  'Location Sharing Error',
             errorMessage + '\n\nThe delivery will still be marked as started, but location tracking may not be available.',
-            [
-              { text: 'OK' }
-            ]
-          );
+                  [
+                    { text: 'OK' }
+                  ]
+                );
         }
 
         // Update order status even if location sharing fails
-        await updateOrderStatus(order.id, newStatus, currentUser.id);
-        await sendOrderUpdateMessage(notificationMessage);
-        onStatusUpdate?.(order.id, newStatus);
-      } else {
-        if (order.status === 'on-the-way' && locationSharingActive) {
-          // Stop location sharing in the background
+              await updateOrderStatus(order.id, newStatus, currentUser.id);
+              await sendOrderUpdateMessage(notificationMessage);
+              onStatusUpdate?.(order.id, newStatus);
+            } else {
+              if (order.status === 'on-the-way' && locationSharingActive) {
+                // Stop location sharing in the background
           try {
             await stopLiveLocationSharing(order.id);
             console.log('✅ Location sharing stopped successfully');
           } catch (error) {
             console.error('❌ Error stopping location sharing:', error);
           }
-          setLocationSharingActive(false);
-          setLocationSharingPaused(false);
-        }
-        
-        // Update order status immediately
-        await updateOrderStatus(order.id, newStatus, currentUser.id);
-        await sendOrderUpdateMessage(notificationMessage);
-        onStatusUpdate?.(order.id, newStatus);
-      }
-    } catch (error) {
+                setLocationSharingActive(false);
+                setLocationSharingPaused(false);
+              }
+              
+              // Update order status immediately
+              await updateOrderStatus(order.id, newStatus, currentUser.id);
+              await sendOrderUpdateMessage(notificationMessage);
+              onStatusUpdate?.(order.id, newStatus);
+            }
+          } catch (error) {
       console.error('❌ Error updating order status:', error);
       Alert.alert('Error', 'Failed to update order status. Please try again.');
-      // Revert UI state on error
-      if (order.status === 'picked-up') {
-        setLocationSharingActive(false);
-      }
-    } finally {
-      setStartingLocationShare(false);
-    }
+            // Revert UI state on error
+            if (order.status === 'picked-up') {
+              setLocationSharingActive(false);
+            }
+          } finally {
+            setStartingLocationShare(false);
+          }
   };
 
   const handlePauseLocationSharing = async () => {

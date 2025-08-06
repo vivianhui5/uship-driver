@@ -6,6 +6,34 @@ import { subscribeToDriverLocation, getEstimatedArrivalTime, calculateDistance }
 import { onSnapshot } from 'firebase/firestore';
 
 export default function LiveLocationTracker({ orderId, destinationCoords, onClose, compact = false, isPaused = false }) {
+  // Add prop validation and debugging
+  console.log('LiveLocationTracker props:', {
+    orderId,
+    destinationCoords,
+    onClose: typeof onClose,
+    compact,
+    isPaused
+  });
+
+  // Validate orderId
+  if (!orderId) {
+    console.warn('LiveLocationTracker: orderId is missing');
+    return (
+      <View style={[compact ? styles.compactContainer : styles.container, styles.errorContainer]}>
+        <Text style={styles.errorText}>Error: Order ID is required</Text>
+      </View>
+    );
+  }
+
+  // Ensure all props are safe
+  const safeProps = {
+    orderId: String(orderId || ''),
+    destinationCoords: destinationCoords || null,
+    onClose: onClose || null,
+    compact: Boolean(compact),
+    isPaused: Boolean(isPaused)
+  };
+
   const [driverLocation, setDriverLocation] = useState(null);
   const [lastUpdate, setLastUpdate] = useState(null);
   const [eta, setEta] = useState(null);
@@ -14,30 +42,42 @@ export default function LiveLocationTracker({ orderId, destinationCoords, onClos
   const mapRef = useRef(null);
 
   useEffect(() => {
-    if (!orderId) {
+    if (!safeProps.orderId) {
       // If no orderId, wait for actual driver location before showing anything
       return;
     }
 
-    console.log('Starting location tracking for order:', orderId);
+    console.log('Starting location tracking for order:', safeProps.orderId);
     
     // Subscribe to driver location updates
-    const unsubscribe = subscribeToDriverLocation(orderId, (location, paused = false) => {
+    const unsubscribe = subscribeToDriverLocation(safeProps.orderId, async (location, paused = false) => {
       if (location) {
+        console.log('Received real driver location:', {
+          latitude: location.latitude,
+          longitude: location.longitude,
+          timestamp: location.timestamp
+        });
         setDriverLocation(location);
         setLastUpdate(new Date());
         setIsActive(true);
         
         // Calculate ETA from driver location to real destination coordinates
-        if (destinationCoords && (destinationCoords.latitude || destinationCoords.lat) && (destinationCoords.longitude || destinationCoords.lon)) {
+        if (safeProps.destinationCoords && (safeProps.destinationCoords.latitude || safeProps.destinationCoords.lat) && (safeProps.destinationCoords.longitude || safeProps.destinationCoords.lon)) {
           // Normalize coordinate format for the calculation
           const normalizedDestination = {
-            latitude: destinationCoords.latitude || destinationCoords.lat,
-            longitude: destinationCoords.longitude || destinationCoords.lon
+            latitude: safeProps.destinationCoords.latitude || safeProps.destinationCoords.lat,
+            longitude: safeProps.destinationCoords.longitude || safeProps.destinationCoords.lon
           };
           
-          const etaInfo = getEstimatedArrivalTime(location, normalizedDestination);
-          setEta(etaInfo);
+          try {
+            console.log('🚗 Calculating ETA using Google Maps...');
+            const etaInfo = await getEstimatedArrivalTime(location, normalizedDestination);
+            setEta(etaInfo);
+            console.log('✅ ETA calculated:', etaInfo);
+          } catch (error) {
+            console.error('❌ Error calculating ETA:', error);
+            setEta(null);
+          }
         } else {
           setEta(null);
         }
@@ -48,45 +88,16 @@ export default function LiveLocationTracker({ orderId, destinationCoords, onClos
       console.log('Cleaning up location subscription');
       unsubscribe();
     };
-  }, [orderId, destinationCoords]);
-
-  const setDummyData = () => {
-    // Only set dummy data if we don't have real location data
-    if (!driverLocation) {
-    const dummyDriverLocation = {
-        latitude: 37.7749, // Default to San Francisco
-        longitude: -122.4194,
-      timestamp: new Date(),
-      accuracy: 12,
-        speed: 25,
-      heading: 45
-    };
-    
-    setDriverLocation(dummyDriverLocation);
-    setLastUpdate(new Date());
-    setIsActive(true);
-    }
-    
-    // Calculate ETA if we have destination coordinates
-    if (destinationCoords && (destinationCoords.latitude || destinationCoords.lat) && (destinationCoords.longitude || destinationCoords.lon)) {
-      const normalizedDestination = {
-        latitude: destinationCoords.latitude || destinationCoords.lat,
-        longitude: destinationCoords.longitude || destinationCoords.lon
-      };
-      
-      const etaInfo = getEstimatedArrivalTime(driverLocation, normalizedDestination);
-      setEta(etaInfo);
-    } else {
-      setEta(null);
-    }
-  };
+  }, [safeProps.orderId, safeProps.destinationCoords]);
 
   const formatETA = (minutes) => {
+    if (!minutes || typeof minutes !== 'number') return 'Unknown';
+    
     if (minutes < 60) {
-      return `${minutes} minutes`;
+      return `${Math.round(minutes)} minutes`;
     } else {
       const hours = Math.floor(minutes / 60);
-      const remainingMinutes = minutes % 60;
+      const remainingMinutes = Math.round(minutes % 60);
       if (remainingMinutes === 0) {
         return `${hours} hour${hours > 1 ? 's' : ''}`;
       } else {
@@ -97,15 +108,21 @@ export default function LiveLocationTracker({ orderId, destinationCoords, onClos
 
   const formatLastUpdate = () => {
     if (!lastUpdate) return 'Never';
-    const now = new Date();
-    const diffInSeconds = Math.floor((now - lastUpdate) / 1000);
     
-    if (diffInSeconds < 60) {
-      return `${diffInSeconds} seconds ago`;
-    } else if (diffInSeconds < 3600) {
-      return `${Math.floor(diffInSeconds / 60)} minutes ago`;
-    } else {
-      return lastUpdate.toLocaleTimeString();
+    try {
+      const now = new Date();
+      const diffInSeconds = Math.floor((now - lastUpdate) / 1000);
+      
+      if (diffInSeconds < 60) {
+        return `${diffInSeconds} seconds ago`;
+      } else if (diffInSeconds < 3600) {
+        return `${Math.floor(diffInSeconds / 60)} minutes ago`;
+      } else {
+        return lastUpdate.toLocaleTimeString();
+      }
+    } catch (error) {
+      console.warn('Error formatting last update:', error);
+      return 'Unknown';
     }
   };
 
@@ -122,15 +139,15 @@ export default function LiveLocationTracker({ orderId, destinationCoords, onClos
 
   if (error) {
     return (
-      <View style={[compact ? styles.compactContainer : styles.container, styles.errorContainer]}>
+      <View style={[safeProps.compact ? styles.compactContainer : styles.container, styles.errorContainer]}>
         <Text style={styles.errorText}>Error: {error}</Text>
-        </View>
+      </View>
     );
   }
 
   if (!driverLocation) {
     return (
-      <View style={[compact ? styles.compactContainer : styles.container, styles.loadingContainer]}>
+      <View style={[safeProps.compact ? styles.compactContainer : styles.container, styles.loadingContainer]}>
         <Ionicons name="location-outline" size={32} color="#ccc" />
         <Text style={styles.loadingText}>Waiting for driver location...</Text>
         <Text style={styles.loadingSubtext}>
@@ -141,12 +158,12 @@ export default function LiveLocationTracker({ orderId, destinationCoords, onClos
   }
 
   return (
-    <View style={compact ? styles.compactContainer : styles.container}>
+    <View style={safeProps.compact ? styles.compactContainer : styles.container}>
       <View style={styles.header}>
         <Ionicons name="location-outline" size={24} color="#666" />
         <Text style={styles.title}>Live Location Tracking</Text>
-        {onClose && (
-          <TouchableOpacity onPress={onClose} style={styles.closeButton}>
+        {safeProps.onClose && (
+          <TouchableOpacity onPress={safeProps.onClose} style={styles.closeButton}>
             <Ionicons name="close" size={24} color="#666" />
           </TouchableOpacity>
         )}
@@ -154,13 +171,13 @@ export default function LiveLocationTracker({ orderId, destinationCoords, onClos
 
       <View style={styles.statusContainer}>
         <View style={styles.statusIndicator}>
-          <View style={[styles.activeIndicator, isPaused && styles.pausedIndicator]} />
-          <Text style={[styles.statusText, isPaused && styles.pausedStatusText]}>
-            {isPaused ? 'Location sharing paused' : 'Driver location is being tracked'}
+          <View style={[styles.activeIndicator, safeProps.isPaused && styles.pausedIndicator]} />
+          <Text style={[styles.statusText, safeProps.isPaused && styles.pausedStatusText]}>
+            {safeProps.isPaused ? 'Location sharing paused' : 'Driver location is being tracked'}
           </Text>
         </View>
         <Text style={styles.lastUpdateText}>Last update: {formatLastUpdate()}</Text>
-        {isPaused && (
+        {safeProps.isPaused && (
           <Text style={styles.pausedNote}>
             You have temporarily paused location sharing and your customer no longer can see your current location. 
           </Text>
@@ -191,8 +208,8 @@ export default function LiveLocationTracker({ orderId, destinationCoords, onClos
             >
               <Marker
                 coordinate={{
-                  latitude: driverLocation.latitude,
-                  longitude: driverLocation.longitude,
+                  latitude: driverLocation.latitude || 0,
+                  longitude: driverLocation.longitude || 0,
                 }}
                 title="Driver Location"
                 description={`Last updated: ${formatLastUpdate()}`}
@@ -203,11 +220,11 @@ export default function LiveLocationTracker({ orderId, destinationCoords, onClos
                 </View>
               </Marker>
               
-              {destinationCoords && (
+              {destinationCoords && destinationCoords.latitude && destinationCoords.longitude && (
                 <Marker
                   coordinate={{
-                    latitude: destinationCoords.latitude || destinationCoords.lat,
-                    longitude: destinationCoords.longitude || destinationCoords.lon,
+                    latitude: destinationCoords.latitude || destinationCoords.lat || 0,
+                    longitude: destinationCoords.longitude || destinationCoords.lon || 0,
                   }}
                   title="Destination"
                   anchor={{ x: 0.5, y: 1.0 }}
@@ -229,39 +246,13 @@ export default function LiveLocationTracker({ orderId, destinationCoords, onClos
             </TouchableOpacity>
           </View>
 
-          <View style={styles.coordinatesContainer}>
-            <Text style={styles.coordinatesLabel}>Driver Location:</Text>
-            <View style={styles.coordinatesGrid}>
-              <View style={styles.coordinateRow}>
-                <Text style={styles.coordinateLabel}>Latitude:</Text>
-                <Text style={styles.coordinateValue}>
-                  {driverLocation.latitude.toFixed(8)}°
-                </Text>
-              </View>
-              <View style={styles.coordinateRow}>
-                <Text style={styles.coordinateLabel}>Longitude:</Text>
-                <Text style={styles.coordinateValue}>
-                  {driverLocation.longitude.toFixed(8)}°
-            </Text>
-              </View>
-            </View>
-            {driverLocation.accuracy && (
-              <Text style={styles.accuracyText}>
-                Accuracy: ±{Math.round(driverLocation.accuracy)}m
-              </Text>
-            )}
-            {driverLocation.heading !== undefined && (
-              <Text style={styles.headingText}>
-                Heading: {Math.round(driverLocation.heading)}°
-              </Text>
-            )}
-          </View>
+          
 
           {driverLocation.speed && driverLocation.speed > 0 && (
             <View style={styles.speedContainer}>
               <Ionicons name="speedometer-outline" size={16} color="#007AFF" />
               <Text style={styles.speedText}>
-                {Math.round(driverLocation.speed * 3.6)} km/h
+                {Math.round((driverLocation.speed || 0) * 3.6)} km/h
               </Text>
             </View>
           )}
@@ -270,15 +261,10 @@ export default function LiveLocationTracker({ orderId, destinationCoords, onClos
 
       {eta && (
         <View style={styles.etaContainer}>
-          <Ionicons name="time-outline" size={20} color="#FF9500" />
-          <View style={styles.etaInfo}>
-            <Text style={styles.etaText} numberOfLines={2}>
-              Estimated arrival: {formatETA(eta.estimatedMinutes)}
-            </Text>
-            <Text style={styles.distanceText}>
-              Distance: {eta.distance.toFixed(1)} km
-            </Text>
-          </View>
+          <Text style={styles.etaLabel}>Estimated Arrival</Text>
+          <Text style={styles.etaText}>
+            {formatETA(eta.estimatedMinutes)}
+          </Text>
         </View>
       )}
     </View>
@@ -494,12 +480,13 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   errorContainer: {
+    flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 20,
+    padding: 40,
   },
   errorText: {
-    fontSize: 14,
+    fontSize: 16,
     color: '#dc3545',
     textAlign: 'center',
   },

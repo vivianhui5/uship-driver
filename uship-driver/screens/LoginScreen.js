@@ -75,7 +75,7 @@ export default function LoginScreen() {
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
       <View style={styles.formContainer}>
-        <Text style={styles.title}>Uship Drivers</Text>
+        <Text style={styles.title}>BoxRides Drivers</Text>
         <Text style={styles.subtitle}>
           {isSignUp ? 'Create Account' : 'Welcome Back'}
         </Text>

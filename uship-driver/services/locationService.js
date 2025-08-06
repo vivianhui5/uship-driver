@@ -3,6 +3,7 @@ import * as TaskManager from 'expo-task-manager';
 import { db } from '../config/firebase';
 import { doc, updateDoc, onSnapshot, collection, addDoc } from 'firebase/firestore';
 import { Platform } from 'react-native';
+import { GOOGLE_MAPS_API_KEY } from '../config/keys';
 
 const LOCATION_TASK_NAME = 'background-location-task';
 let locationSubscription = null;
@@ -407,6 +408,78 @@ export const getCurrentLocation = async () => {
   }
 };
 
+/**
+ * Get accurate driving distance using Google Maps API with fallback to straight-line distance
+ * @param {number} lat1 - Starting latitude
+ * @param {number} lon1 - Starting longitude  
+ * @param {number} lat2 - Destination latitude
+ * @param {number} lon2 - Destination longitude
+ * @param {string} units - 'metric' or 'imperial' (default: 'imperial')
+ * @returns {Promise<Object>} Object with distance in specified units and source
+ */
+export const getAccurateDistance = async (lat1, lon1, lat2, lon2, units = 'imperial') => {
+  try {
+    console.log('🚗 Getting accurate driving distance from Google Maps...');
+    
+    const origin = `${lat1},${lon1}`;
+    const destination = `${lat2},${lon2}`;
+    
+    const url = `https://maps.googleapis.com/maps/api/distancematrix/json?units=${units}&origins=${origin}&destinations=${destination}&key=${GOOGLE_MAPS_API_KEY}`;
+    
+    console.log('📡 Calling Google Maps Distance Matrix API for distance...');
+    const response = await fetch(url);
+    const data = await response.json();
+    
+    if (data.status === 'OK' && data.rows && data.rows[0] && data.rows[0].elements && data.rows[0].elements[0]) {
+      const element = data.rows[0].elements[0];
+      
+      if (element.status === 'OK') {
+        const distanceValue = units === 'imperial' 
+          ? element.distance.value / 1609.34 // Convert meters to miles
+          : element.distance.value / 1000;    // Convert meters to kilometers
+        
+        const result = {
+          distance: distanceValue,
+          distanceText: element.distance.text,
+          units: units === 'imperial' ? 'miles' : 'km',
+          source: 'google_maps_api'
+        };
+        
+        console.log('✅ Google Maps distance result:', {
+          distance: `${distanceValue.toFixed(2)} ${result.units}`,
+          text: element.distance.text
+        });
+        
+        return result;
+      }
+    }
+    
+    console.warn('⚠️ Google Maps distance API failed, falling back to straight-line calculation');
+    throw new Error('Google Maps distance API failed');
+    
+  } catch (error) {
+    console.error('❌ Error getting Google Maps distance:', error);
+    
+    // Fallback to straight-line distance
+    const straightLineDistance = calculateDistance(lat1, lon1, lat2, lon2); // Returns km
+    const distance = units === 'imperial' ? straightLineDistance * 0.621371 : straightLineDistance;
+    
+    const result = {
+      distance: distance,
+      distanceText: `${distance.toFixed(1)} ${units === 'imperial' ? 'mi' : 'km'} (straight-line)`,
+      units: units === 'imperial' ? 'miles' : 'km',
+      source: 'straight_line_fallback'
+    };
+    
+    console.log('⚠️ Using straight-line distance fallback:', {
+      distance: `${distance.toFixed(2)} ${result.units}`,
+      note: 'This is straight-line distance, not driving distance'
+    });
+    
+    return result;
+  }
+};
+
 export const calculateDistance = (lat1, lon1, lat2, lon2) => {
   const R = 6371; // Radius of the Earth in kilometers
   const dLat = (lat2 - lat1) * Math.PI / 180;
@@ -420,30 +493,104 @@ export const calculateDistance = (lat1, lon1, lat2, lon2) => {
   return distance;
 };
 
-export const getEstimatedArrivalTime = (driverLocation, destinationCoords, averageSpeed = 50) => {
+export const getEstimatedArrivalTime = async (driverLocation, destinationCoords) => {
   if (!driverLocation || !destinationCoords) {
     return null;
   }
   
-  const distance = calculateDistance(
-    driverLocation.latitude,
-    driverLocation.longitude,
-    destinationCoords.latitude,
-    destinationCoords.longitude
-  );
-  
-  // Calculate ETA based on distance and average speed (km/h)
-  const timeInHours = distance / averageSpeed;
-  const timeInMinutes = Math.round(timeInHours * 60);
-  
-  const eta = new Date();
-  eta.setMinutes(eta.getMinutes() + timeInMinutes);
-  
-  const result = {
-    distance: distance,
-    estimatedMinutes: timeInMinutes,
-    estimatedArrival: eta
-  };
-  
-  return result;
+  try {
+    console.log('🚗 Getting accurate ETA and distance from Google Maps...');
+    
+    // Use Google Maps Distance Matrix API for accurate driving time AND distance
+    const origin = `${driverLocation.latitude},${driverLocation.longitude}`;
+    const destination = `${destinationCoords.latitude || destinationCoords.lat},${destinationCoords.longitude || destinationCoords.lon}`;
+    
+    const url = `https://maps.googleapis.com/maps/api/distancematrix/json?units=imperial&origins=${origin}&destinations=${destination}&departure_time=now&traffic_model=best_guess&key=${GOOGLE_MAPS_API_KEY}`;
+    
+    console.log('📡 Calling Google Maps Distance Matrix API...');
+    const response = await fetch(url);
+    const data = await response.json();
+    
+    if (data.status === 'OK' && data.rows && data.rows[0] && data.rows[0].elements && data.rows[0].elements[0]) {
+      const element = data.rows[0].elements[0];
+      
+      if (element.status === 'OK') {
+        const durationInSeconds = element.duration_in_traffic ? element.duration_in_traffic.value : element.duration.value;
+        const durationInMinutes = Math.round(durationInSeconds / 60);
+        const distanceInMiles = element.distance.value / 1609.34; // Convert meters to miles
+        
+        const eta = new Date();
+        eta.setMinutes(eta.getMinutes() + durationInMinutes);
+        
+        const result = {
+          distance: distanceInMiles,
+          estimatedMinutes: durationInMinutes,
+          estimatedArrival: eta,
+          durationText: element.duration_in_traffic ? element.duration_in_traffic.text : element.duration.text,
+          distanceText: element.distance.text,
+          source: 'google_maps_api'
+        };
+        
+        console.log('✅ Google Maps ETA + Distance result:', {
+          distance: `${distanceInMiles.toFixed(1)} miles (${element.distance.text})`,
+          duration: `${durationInMinutes} minutes (${result.durationText})`,
+          eta: eta.toLocaleTimeString(),
+          source: 'Google Maps with traffic'
+        });
+        
+        return result;
+      }
+    }
+    
+    console.warn('⚠️ Google Maps API failed, falling back to simple calculation');
+    throw new Error('Google Maps API failed');
+    
+  } catch (error) {
+    console.error('❌ Error getting Google Maps ETA:', error);
+    
+    // Fallback to straight-line distance calculation
+    const distance = calculateDistance(
+      driverLocation.latitude,
+      driverLocation.longitude,
+      destinationCoords.latitude || destinationCoords.lat,
+      destinationCoords.longitude || destinationCoords.lon
+    );
+    
+    // More realistic speed estimates based on distance
+    let averageSpeed;
+    if (distance < 10) {
+      averageSpeed = 25; // City driving: 25 km/h average
+    } else if (distance < 50) {
+      averageSpeed = 40; // Mixed city/suburban: 40 km/h average  
+    } else {
+      averageSpeed = 60; // Highway driving: 60 km/h average
+    }
+    
+    const timeInHours = distance / averageSpeed;
+    const timeInMinutes = Math.round(timeInHours * 60);
+    
+    const eta = new Date();
+    eta.setMinutes(eta.getMinutes() + timeInMinutes);
+    
+    const distanceInMiles = distance * 0.621371; // Convert km to miles
+    
+    const result = {
+      distance: distanceInMiles,
+      estimatedMinutes: timeInMinutes,
+      estimatedArrival: eta,
+      distanceText: `${distanceInMiles.toFixed(1)} mi (straight-line)`,
+      durationText: `${timeInMinutes} min (estimated)`,
+      source: 'fallback_calculation'
+    };
+    
+    console.log('⚠️ Using fallback ETA calculation:', {
+      distance: `${distanceInMiles.toFixed(1)} miles (straight-line)`,
+      speed: `${averageSpeed} km/h average`,
+      duration: `${timeInMinutes} minutes`,
+      eta: eta.toLocaleTimeString(),
+      source: 'Fallback estimation'
+    });
+    
+    return result;
+  }
 }; 

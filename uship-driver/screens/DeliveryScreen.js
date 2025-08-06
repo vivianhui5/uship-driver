@@ -927,11 +927,11 @@ export default function DeliveryScreen() {
                 <View style={styles.routeStatsContent}>
                   <Ionicons name="checkmark-circle" size={20} color="#28a745" />
                   <Text style={styles.routeSetText}>
-                    Showing all tasks with detour times
+                    Showing optimal deliveries along route
                   </Text>
                 </View>
                 <Text style={styles.filterStatsText}>
-                  Found {ordersWithDistance.length} tasks
+                  Found {ordersWithDistance.length} optimal deliveries
                 </Text>
               </View>
             )}
@@ -972,15 +972,7 @@ export default function DeliveryScreen() {
               )}
             </View>
           }
-          ListHeaderComponent={
-            ordersWithDistance.length > 0 && selectedStart && selectedDestination ? (
-              <View style={styles.statsContainer}>
-                <Text style={styles.statsText}>
-                  Found {bundleCounts.individualCount} orders for your route
-                </Text>
-              </View>
-            ) : null
-          }
+         
         />
       )}
 
