@@ -18,20 +18,32 @@ import {
 export const getUserConversations = async (userId) => {
   try {
     const conversationsRef = collection(db, 'conversations');
-    const querySnapshot = await getDocs(conversationsRef);
-    const allConversations = [];
     
-    querySnapshot.forEach((doc) => {
-      allConversations.push({
-        id: doc.id,
-        ...doc.data(),
+    // Query for conversations where user is participant1
+    const q1 = query(conversationsRef, where('participant1Id', '==', userId));
+    const snapshot1 = await getDocs(q1);
+    
+    // Query for conversations where user is participant2  
+    const q2 = query(conversationsRef, where('participant2Id', '==', userId));
+    const snapshot2 = await getDocs(q2);
+    
+    // Query for conversations where user is in participants array
+    const q3 = query(conversationsRef, where('participants', 'array-contains', userId));
+    const snapshot3 = await getDocs(q3);
+    
+    // Combine results and remove duplicates
+    const conversationMap = new Map();
+    
+    [snapshot1, snapshot2, snapshot3].forEach(snapshot => {
+      snapshot.forEach((doc) => {
+        conversationMap.set(doc.id, {
+          id: doc.id,
+          ...doc.data(),
+        });
       });
     });
-
-    // Filter for conversations involving current user
-    const userConversations = allConversations.filter(data => 
-      data.participant1Id === userId || data.participant2Id === userId
-    );
+    
+    const userConversations = Array.from(conversationMap.values());
 
     // Calculate unread counts for each conversation
     const conversationsWithUnread = await Promise.all(
@@ -171,6 +183,11 @@ export const updateConversationLastMessage = async (conversationId, lastMessage,
  */
 export const createOrFindConversation = async (userId1, userId2, user1Info, user2Info, orderId = null) => {
   try {
+    // Input validation
+    if (!userId1 || !userId2) {
+      throw new Error(`Missing user IDs: userId1=${userId1}, userId2=${userId2}`);
+    }
+
     // Check if conversation already exists between these two users
     const conversationsRef = collection(db, 'conversations');
     const existingConvoQuery = query(
@@ -204,6 +221,7 @@ export const createOrFindConversation = async (userId1, userId2, user1Info, user
       participant2Id: userId2,
       participant2Name: user2Info.name || user2Info.username,
       participant2Email: user2Info.email,
+      participants: [userId1, userId2], // Add participants array for Firestore rules
       lastMessage: '',
       lastMessageAt: new Date(),
       lastMessageBy: '',

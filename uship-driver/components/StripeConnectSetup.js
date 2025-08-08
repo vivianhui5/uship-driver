@@ -10,12 +10,16 @@ import {
   Alert
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { createConnectAccount, createConnectOnboardingLink, getConnectAccountStatus } from '../services/paymentService';
+import { getFunctions, httpsCallable } from 'firebase/functions';
+import { app } from '../config/firebase';
 
 const StripeConnectSetup = ({ visible, onClose, currentUser }) => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [accountStatus, setAccountStatus] = useState(null);
+  
+  // Initialize Firebase Functions
+  const functions = getFunctions(app);
 
   useEffect(() => {
     if (visible && currentUser?.id) {
@@ -26,9 +30,10 @@ const StripeConnectSetup = ({ visible, onClose, currentUser }) => {
   const checkAccountStatus = async () => {
     try {
       console.log('Checking account status for user:', currentUser.id);
-      const status = await getConnectAccountStatus(currentUser.id);
-      console.log('Account status response:', JSON.stringify(status, null, 2));
-      setAccountStatus(status);
+      const getConnectAccountStatus = httpsCallable(functions, 'getConnectAccountStatus');
+      const result = await getConnectAccountStatus({ driverId: currentUser.id });
+      console.log('Account status response:', JSON.stringify(result.data, null, 2));
+      setAccountStatus(result.data);
     } catch (error) {
       console.error('Error checking account status:', {
         error: error.message,
@@ -45,15 +50,17 @@ const StripeConnectSetup = ({ visible, onClose, currentUser }) => {
     
     try {
       // Create Connect account
-      await createConnectAccount(currentUser.id, currentUser);
+      const createConnectAccount = httpsCallable(functions, 'createConnectAccount');
+      await createConnectAccount({ driverId: currentUser.id, driverInfo: currentUser });
       
       // Create onboarding link
-      const { url } = await createConnectOnboardingLink(currentUser.id);
+      const createConnectOnboardingLink = httpsCallable(functions, 'createConnectOnboardingLink');
+      const result = await createConnectOnboardingLink({ driverId: currentUser.id });
       
       // Open the onboarding URL
-      const supported = await Linking.canOpenURL(url);
+      const supported = await Linking.canOpenURL(result.data.url);
       if (supported) {
-        await Linking.openURL(url);
+        await Linking.openURL(result.data.url);
         
         // Show instructions to user
         Alert.alert(

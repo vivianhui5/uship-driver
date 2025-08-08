@@ -1,0 +1,9 @@
+{
+  "projects": {
+    "boxrides": "uship-4a210",
+    "default": "uship-4a210"
+  },
+  "targets": {},
+  "etags": {},
+  "dataconnectEmulatorConfig": {}
+}

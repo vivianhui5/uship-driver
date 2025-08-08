@@ -1,5 +1,9 @@
 import { searchAddresses } from './addressUtils';
-import { GOOGLE_PLACES_API_KEY } from '../config/keys';
+import { getFunctions, httpsCallable } from 'firebase/functions';
+import { app } from '../config/firebase';
+
+// Initialize Firebase Functions
+const functions = getFunctions(app);
 
 /**
  * Calculate distance between two points using Haversine formula (fallback)
@@ -38,10 +42,14 @@ export const getDrivingDistanceAndTime = async (origin, destination, cache, setC
   }
   
   try {
-    const url = `https://maps.googleapis.com/maps/api/distancematrix/json?units=imperial&origins=${origin.lat},${origin.lng}&destinations=${destination.lat},${destination.lng}&key=${GOOGLE_PLACES_API_KEY}`;
-    
-    const response = await fetch(url);
-    const data = await response.json();
+    // Use secure Cloud Function instead of direct API call
+    const calculateDistance = httpsCallable(functions, 'calculateDistance');
+    const result = await calculateDistance({ 
+      origins: `${origin.lat},${origin.lng}`,
+      destinations: `${destination.lat},${destination.lng}`,
+      units: 'imperial'
+    });
+    const data = result.data;
     
     if (data.status === 'OK' && data.rows && data.rows[0] && data.rows[0].elements && data.rows[0].elements[0]) {
       const element = data.rows[0].elements[0];
@@ -596,17 +604,28 @@ export const updateMissingCoordinates = async (orders) => {
       try {
         console.log(`📍 Geocoding order ${order.id}: ${order.pickupAddress} → ${order.destinationAddress}`);
         
-        // Geocode pickup address
-        const pickupResponse = await fetch(
-          `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(order.pickupAddress)}&key=${process.env.GOOGLE_MAPS_API_KEY || 'AIzaSyDZOSWQ-hiIccwcqywwBoBXw7NOEr5CPHo'}`
-        );
-        const pickupData = await pickupResponse.json();
+        // Use secure Cloud Function for geocoding
+        const geocodeAddress = httpsCallable(functions, 'geocodeAddress');
         
-        // Geocode destination address
-        const destinationResponse = await fetch(
-          `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(order.destinationAddress)}&key=${process.env.GOOGLE_MAPS_API_KEY || 'AIzaSyDZOSWQ-hiIccwcqywwBoBXw7NOEr5CPHo'}`
-        );
-        const destinationData = await destinationResponse.json();
+        // Geocode pickup address
+        const pickupResult = await geocodeAddress({ address: order.pickupAddress });
+        const pickupData = pickupResult.data.success ? {
+          results: [{
+            geometry: {
+              location: pickupResult.data.coordinates
+            }
+          }]
+        } : { results: [] };
+        
+        // Geocode destination address  
+        const destinationResult = await geocodeAddress({ address: order.destinationAddress });
+        const destinationData = destinationResult.data.success ? {
+          results: [{
+            geometry: {
+              location: destinationResult.data.coordinates
+            }
+          }]
+        } : { results: [] };
         
         if (pickupData.results?.[0] && destinationData.results?.[0]) {
           const pickupCoords = {

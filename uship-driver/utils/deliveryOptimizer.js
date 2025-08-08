@@ -1,6 +1,9 @@
 import axios from 'axios';
+import { getFunctions, httpsCallable } from 'firebase/functions';
+import { app } from '../config/firebase';
 
-const GOOGLE_API_KEY = "REDACTED";
+// Initialize Firebase Functions
+const functions = getFunctions(app);
 
 // Haversine distance calculation
 export const haversineDistance = (coord1, coord2) => {
@@ -106,13 +109,14 @@ export const getRouteInfo = async (start, pickup, dropoff, end) => {
     const origin = `${start[0]},${start[1]}`;
     const destination = `${end[0]},${end[1]}`;
     
-    let url = `https://maps.googleapis.com/maps/api/directions/json?origin=${origin}&destination=${destination}&key=${GOOGLE_API_KEY}`;
-    if (waypoints) {
-      url += `&waypoints=${waypoints}`;
-    }
-    
-    const response = await axios.get(url);
-    const data = response.data;
+    // Use secure Cloud Function instead of direct API call
+    const getDirections = httpsCallable(functions, 'getDirections');
+    const result = await getDirections({ 
+      origin, 
+      destination,
+      waypoints: waypoints ? waypoints.split('|') : []
+    });
+    const data = result.data;
     
     if (data.status !== "OK") {
       throw new Error(`Google Maps API error: ${data.status}`);
@@ -146,13 +150,15 @@ export const getRouteInfoWithWaypoints = async (start, waypoints, end) => {
       .map(point => `via:${point[0]},${point[1]}`)
       .join('|');
     
-    let url = `https://maps.googleapis.com/maps/api/directions/json?origin=${origin}&destination=${destination}&key=${GOOGLE_API_KEY}`;
-    if (waypointsStr) {
-      url += `&waypoints=${waypointsStr}`;
-    }
-    
-    const response = await axios.get(url);
-    const data = response.data;
+    // Use secure Cloud Function instead of direct API call
+    const getDirections = httpsCallable(functions, 'getDirections');
+    const waypointsArray = waypointsStr ? waypointsStr.split('|').map(wp => wp.replace('via:', '')) : [];
+    const result = await getDirections({ 
+      origin, 
+      destination,
+      waypoints: waypointsArray
+    });
+    const data = result.data;
     
     if (data.status !== "OK") {
       throw new Error(`Google Maps API error: ${data.status}`);
@@ -543,26 +549,19 @@ export const optimizeDeliveryBundles = async (packages, driverStart, driverEnd, 
     let dropoff = null;
 
     try {
-      // Get pickup coordinates
-      const pickupResponse = await fetch(
-        `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(p.pickupAddress)}&key=${GOOGLE_API_KEY}`
-      );
-      const pickupData = await pickupResponse.json();
+      // Use secure Cloud Function for geocoding
+      const geocodeAddress = httpsCallable(functions, 'geocodeAddress');
       
-      if (pickupData.results && pickupData.results[0]?.geometry?.location) {
-        const location = pickupData.results[0].geometry.location;
-        pickup = [location.lat, location.lng];
+      // Get pickup coordinates
+      const pickupResult = await geocodeAddress({ address: p.pickupAddress });
+      if (pickupResult.data.success) {
+        pickup = [pickupResult.data.coordinates.lat, pickupResult.data.coordinates.lng];
       }
 
       // Get destination coordinates
-      const dropoffResponse = await fetch(
-        `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(p.destinationAddress)}&key=${GOOGLE_API_KEY}`
-      );
-      const dropoffData = await dropoffResponse.json();
-      
-      if (dropoffData.results && dropoffData.results[0]?.geometry?.location) {
-        const location = dropoffData.results[0].geometry.location;
-        dropoff = [location.lat, location.lng];
+      const dropoffResult = await geocodeAddress({ address: p.destinationAddress });
+      if (dropoffResult.data.success) {
+        dropoff = [dropoffResult.data.coordinates.lat, dropoffResult.data.coordinates.lng];
       }
     } catch (error) {
       console.error('Error getting coordinates:', error);

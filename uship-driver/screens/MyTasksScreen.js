@@ -37,6 +37,7 @@ export default function MyTasksScreen() {
   const [activeTab, setActiveTab] = useState('current'); // 'current' or 'delivered'
   const [expandedBundles, setExpandedBundles] = useState(new Set());
   const [currentOrderIndexes, setCurrentOrderIndexes] = useState({});
+  const [processingPayments, setProcessingPayments] = useState(new Set());
 
   const toggleBundle = (bundleId) => {
     setExpandedBundles(prev => {
@@ -203,18 +204,37 @@ export default function MyTasksScreen() {
         throw new Error('Order not found');
       }
 
-      // Get the correct user IDs
-      const customerId = order.userId;
-      const driverId = order.driverId;
+      // Get the correct user IDs - try multiple possible field names
+      const customerId = order.userId || order.customerId || order.user?.id;
+      const driverId = order.driverId || order.driver?.id || userProfile?.id;
+
+      // Debug logging to see actual order structure
+      console.log('Order structure debug:', {
+        orderKeys: Object.keys(order),
+        userId: order.userId,
+        customerId: order.customerId,
+        driverId: order.driverId,
+        userProfileId: userProfile?.id,
+        selectedCustomerId: customerId,
+        selectedDriverId: driverId
+      });
 
       // Validate required fields with more detailed error
       if (!customerId) {
-        console.error('Missing customer ID in order:', order);
-        throw new Error('Missing customer ID');
+        console.error('Missing customer ID in order:', {
+          order,
+          availableFields: Object.keys(order),
+          userProfile
+        });
+        throw new Error('Missing customer ID - check order data structure');
       }
       if (!driverId) {
-        console.error('Missing driver ID in order:', order);
-        throw new Error('Missing driver ID');
+        console.error('Missing driver ID in order:', {
+          order,
+          availableFields: Object.keys(order),
+          userProfile
+        });
+        throw new Error('Missing driver ID - check order data structure');
       }
 
       // Ensure all required fields have fallback values
@@ -334,6 +354,9 @@ export default function MyTasksScreen() {
         });
 
         try {
+          // Set processing state to show loading UI
+          setProcessingPayments(prev => new Set(prev).add(orderId));
+          
           // First, process customer payment to business
           console.log('💳 Initiating customer payment process:', {
             orderId,
@@ -379,6 +402,13 @@ export default function MyTasksScreen() {
             timestamp: new Date().toISOString()
           });
 
+          // Clear processing state on success
+          setProcessingPayments(prev => {
+            const newSet = new Set(prev);
+            newSet.delete(orderId);
+            return newSet;
+          });
+
         } catch (paymentError) {
           console.error('❌ Payment processing error:', {
             error: paymentError.message,
@@ -398,6 +428,13 @@ export default function MyTasksScreen() {
             'Payment Error',
             'The order was marked as delivered, but there was an error processing the payments. Please contact support.'
           );
+
+          // Clear processing state on error
+          setProcessingPayments(prev => {
+            const newSet = new Set(prev);
+            newSet.delete(orderId);
+            return newSet;
+          });
         }
       }
       
@@ -566,6 +603,7 @@ export default function MyTasksScreen() {
               showDistance={true}
               style={styles.orderCard}
               hideHeader={true}
+              processingPayment={processingPayments.has(currentOrder.id)}
               onRouteError={(error) => {
                 if (error?.message?.includes('ZERO_RESULTS')) {
                   console.warn('No route found for order:', currentOrder.id, error);

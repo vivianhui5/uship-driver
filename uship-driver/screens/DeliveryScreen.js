@@ -26,6 +26,8 @@ import { acceptOrder } from '../services/orderService';
 import { Ionicons } from '@expo/vector-icons';
 import { Timestamp } from 'firebase/firestore';
 import { useAuth } from '../context/AuthContext';
+import { getFunctions, httpsCallable } from 'firebase/functions';
+import { app } from '../config/firebase';
 
 export default function DeliveryScreen() {
   const navigation = useNavigation();
@@ -49,6 +51,9 @@ export default function DeliveryScreen() {
   
   // Cache for coordinates to avoid repeated API calls
   const [coordinateCache, setCoordinateCache] = useState({});
+  
+  // Initialize Firebase Functions
+  const functions = getFunctions(app);
   
   // Collapsible route section state
   const [isRouteExpanded, setIsRouteExpanded] = useState(true);
@@ -225,13 +230,13 @@ export default function DeliveryScreen() {
       if (!selectedStart?.coords?.lat && userStart) {
         console.log('🔍 Attempting to geocode start address:', userStart);
         try {
-          const response = await fetch(
-            `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(userStart)}&key=${process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY}`
-          );
-          const data = await response.json();
-          if (data.results?.[0]?.geometry?.location) {
-            const location = data.results[0].geometry.location;
-            console.log('✅ Geocoded start coordinates:', location);
+          // Use secure Cloud Function instead of direct API call
+          const geocodeAddress = httpsCallable(functions, 'geocodeAddress');
+          const result = await geocodeAddress({ address: userStart });
+          
+          if (result.data.success && result.data.coordinates) {
+            const location = result.data.coordinates;
+            console.log('✅ Geocoded start coordinates via Cloud Function:', location);
             setSelectedStart({
               address: userStart,
               coords: { lat: location.lat, lon: location.lng }
@@ -245,13 +250,13 @@ export default function DeliveryScreen() {
       if (!selectedDestination?.coords?.lat && userDestination) {
         console.log('🔍 Attempting to geocode destination address:', userDestination);
         try {
-          const response = await fetch(
-            `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(userDestination)}&key=${process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY}`
-          );
-          const data = await response.json();
-          if (data.results?.[0]?.geometry?.location) {
-            const location = data.results[0].geometry.location;
-            console.log('✅ Geocoded destination coordinates:', location);
+          // Use secure Cloud Function instead of direct API call
+          const geocodeAddress = httpsCallable(functions, 'geocodeAddress');
+          const result = await geocodeAddress({ address: userDestination });
+          
+          if (result.data.success && result.data.coordinates) {
+            const location = result.data.coordinates;
+            console.log('✅ Geocoded destination coordinates via Cloud Function:', location);
             setSelectedDestination({
               address: userDestination,
               coords: { lat: location.lat, lon: location.lng }

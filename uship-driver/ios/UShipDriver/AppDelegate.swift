@@ -23,7 +23,10 @@ public class AppDelegate: ExpoAppDelegate {
     bindReactNativeFactory(factory)
 
     // Configure Google Maps
-    let googleMapsApiKey = "REDACTED"
+    // Get API key from environment or bundle
+    guard let googleMapsApiKey = Bundle.main.object(forInfoDictionaryKey: "GOOGLE_MAPS_API_KEY") as? String else {
+      fatalError("Google Maps API key not found in Info.plist")
+    }
     print("🗺️ Configuring Google Maps with API key: \(String(googleMapsApiKey.prefix(10)))...")
     GMSServices.provideAPIKey(googleMapsApiKey)
 

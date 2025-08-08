@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Alert } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Alert, ActivityIndicator, Modal } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import OrderCard from './OrderCard';
 import { updateOrderStatus } from '../services/orderService';
@@ -15,12 +15,14 @@ const MyTaskOrderCard = ({
   showDistance = false,
   style = {},
   hideHeader = false,
-  onRouteError
+  onRouteError,
+  processingPayment = false
 }) => {
   const [locationSharingActive, setLocationSharingActive] = useState(order?.status === 'on-the-way');
   const [locationSharingPaused, setLocationSharingPaused] = useState(order?.locationSharingPaused || false);
   const [startingLocationShare, setStartingLocationShare] = useState(false);
   const [conversationId, setConversationId] = useState(null);
+  const [completingDelivery, setCompletingDelivery] = useState(false);
 
   // Ensure we have valid order data
   if (!order) {
@@ -135,6 +137,18 @@ const MyTaskOrderCard = ({
 
     setupConversation();
   }, [order.id, order.userId, currentUser.id]);
+
+  // Keep showing loading state until payment processing is complete
+  useEffect(() => {
+    if (order?.status === 'delivered' && completingDelivery) {
+      // Keep loading for longer to allow payment processing
+      const timer = setTimeout(() => {
+        setCompletingDelivery(false);
+      }, 8000); // 8 seconds to allow payment processing
+      
+      return () => clearTimeout(timer);
+    }
+  }, [order?.status, completingDelivery]);
 
   const handleChatPress = () => {
     if (conversationId) {
@@ -277,11 +291,11 @@ const MyTaskOrderCard = ({
             console.log(`📏 Driver location: ${driverLocation.latitude}, ${driverLocation.longitude}`);
             console.log(`📏 Destination location: ${destinationCoords.lat}, ${destinationCoords.lon}`);
             console.log(`📏 Distance: ${distanceResult.distanceText} (${distanceResult.source})`);
-            console.log(`📏 Threshold: 0.5 miles`);
-            console.log(`📏 Is far away: ${distanceMiles > 0.5} (distance > 0.5 miles)`);
+            console.log(`📏 Threshold: 0.1 miles`);
+            console.log(`📏 Is far away: ${distanceMiles > 0.1} (distance > 0.1 miles)`);
 
-            // Check if driver is within 0.5 miles of destination
-            if (distanceMiles > 0.5) {
+            // Check if driver is within 0.1 miles of destination
+            if (distanceMiles > 0.1) {
               console.warn(`⚠️ LOCATION VERIFICATION TRIGGERED!`);
               console.warn(`⚠️ Driver is ${distanceMiles.toFixed(2)} miles away from delivery location`);
               console.warn(`⚠️ Distance source: ${distanceResult.source}`);
@@ -368,6 +382,11 @@ const MyTaskOrderCard = ({
 
   const proceedWithDeliveryCompletion = async (newStatus, notificationMessage) => {
           try {
+            // Set loading state immediately for delivery completion
+            if (newStatus === 'delivered') {
+              setCompletingDelivery(true);
+            }
+            
             if (order.status === 'picked-up') {
               // Update UI immediately
               setStartingLocationShare(true);
@@ -435,6 +454,7 @@ const MyTaskOrderCard = ({
             }
           } finally {
             setStartingLocationShare(false);
+            setCompletingDelivery(false);
           }
   };
 
@@ -491,6 +511,7 @@ const MyTaskOrderCard = ({
   const getButtonText = () => {
     if (order.status === 'delivered') return null;
     if (startingLocationShare) return 'Starting Route...';
+    if (completingDelivery || (processingPayment && order.status === 'on-the-way')) return 'Processing Delivery/Payment...';
     
     switch (order.status) {
       case 'accepted':
@@ -532,18 +553,34 @@ const MyTaskOrderCard = ({
       <OrderCard
         order={order}
         showDistance={showDistance}
-        onPress={order.status === 'delivered' ? undefined : handleStatusUpdate}
+        onPress={order.status === 'delivered' || processingPayment || completingDelivery ? undefined : handleStatusUpdate}
         buttonText={order.status === 'delivered' ? undefined : getButtonText()}
         currentUser={currentUser}
         onChatPress={handleChatPress}
         locationSharingActive={locationSharingActive}
         locationSharingPaused={locationSharingPaused}
         startingLocationShare={startingLocationShare}
+        processingPayment={processingPayment || completingDelivery}
         onPauseLocationSharing={handlePauseLocationSharing}
         onResumeLocationSharing={handleResumeLocationSharing}
         onStopLocationSharing={handleStopLocationSharing}
         onRouteError={onRouteError}
       />
+
+      {/* Delivery Completion Loading Modal */}
+      <Modal
+        visible={completingDelivery}
+        transparent={true}
+        animationType="fade"
+      >
+        <View style={styles.loadingOverlay}>
+          <View style={styles.loadingContainer}>
+            <ActivityIndicator size="large" color="#007AFF" />
+            <Text style={styles.loadingText}>Processing Delivery & Payment...</Text>
+            <Text style={styles.loadingSubtext}>Please wait while we complete your delivery and process the payment</Text>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 };
@@ -579,7 +616,35 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#666',
     marginLeft: 8,
-  }
+  },
+  loadingOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  loadingContainer: {
+    backgroundColor: '#fff',
+    padding: 24,
+    borderRadius: 12,
+    alignItems: 'center',
+    maxWidth: 280,
+    margin: 20,
+  },
+  loadingText: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    color: '#333',
+    marginTop: 16,
+    textAlign: 'center',
+  },
+  loadingSubtext: {
+    fontSize: 14,
+    color: '#666',
+    marginTop: 8,
+    textAlign: 'center',
+    lineHeight: 20,
+  },
 });
 
 export default MyTaskOrderCard; 

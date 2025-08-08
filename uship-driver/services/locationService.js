@@ -1,9 +1,12 @@
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
-import { db } from '../config/firebase';
+import { db, app } from '../config/firebase';
 import { doc, updateDoc, onSnapshot, collection, addDoc } from 'firebase/firestore';
 import { Platform } from 'react-native';
-import { GOOGLE_MAPS_API_KEY } from '../config/keys';
+import { getFunctions, httpsCallable } from 'firebase/functions';
+
+// Initialize Firebase Functions
+const functions = getFunctions(app);
 
 const LOCATION_TASK_NAME = 'background-location-task';
 let locationSubscription = null;
@@ -424,11 +427,11 @@ export const getAccurateDistance = async (lat1, lon1, lat2, lon2, units = 'imper
     const origin = `${lat1},${lon1}`;
     const destination = `${lat2},${lon2}`;
     
-    const url = `https://maps.googleapis.com/maps/api/distancematrix/json?units=${units}&origins=${origin}&destinations=${destination}&key=${GOOGLE_MAPS_API_KEY}`;
-    
-    console.log('📡 Calling Google Maps Distance Matrix API for distance...');
-    const response = await fetch(url);
-    const data = await response.json();
+    console.log('📡 Calling Google Maps Distance Matrix API via Cloud Function...');
+    // Use secure Cloud Function instead of direct API call
+    const calculateDistance = httpsCallable(functions, 'calculateDistance');
+    const result = await calculateDistance({ origins: origin, destinations: destination, units });
+    const data = result.data;
     
     if (data.status === 'OK' && data.rows && data.rows[0] && data.rows[0].elements && data.rows[0].elements[0]) {
       const element = data.rows[0].elements[0];
@@ -505,11 +508,11 @@ export const getEstimatedArrivalTime = async (driverLocation, destinationCoords)
     const origin = `${driverLocation.latitude},${driverLocation.longitude}`;
     const destination = `${destinationCoords.latitude || destinationCoords.lat},${destinationCoords.longitude || destinationCoords.lon}`;
     
-    const url = `https://maps.googleapis.com/maps/api/distancematrix/json?units=imperial&origins=${origin}&destinations=${destination}&departure_time=now&traffic_model=best_guess&key=${GOOGLE_MAPS_API_KEY}`;
-    
-    console.log('📡 Calling Google Maps Distance Matrix API...');
-    const response = await fetch(url);
-    const data = await response.json();
+    console.log('📡 Calling Google Maps Distance Matrix API via Cloud Function...');
+    // Use secure Cloud Function instead of direct API call
+    const calculateDistance = httpsCallable(getFunctions(app), 'calculateDistance');
+    const result = await calculateDistance({ origins: origin, destinations: destination, units: 'imperial' });
+    const data = result.data;
     
     if (data.status === 'OK' && data.rows && data.rows[0] && data.rows[0].elements && data.rows[0].elements[0]) {
       const element = data.rows[0].elements[0];

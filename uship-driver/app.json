@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "UShip Driver",
+    "name": "BoxRides Driver",
     "slug": "uship-driver",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -15,8 +15,8 @@
     "ios": {
       "supportsTablet": true,
       "infoPlist": {
-        "NSLocationWhenInUseUsageDescription": "Allow UShip to use your location to track deliveries.",
-        "NSLocationAlwaysUsageDescription": "Allow UShip to use your location to track deliveries.",
+        "NSLocationWhenInUseUsageDescription": "Allow BoxRides to use your location to track deliveries.",
+        "NSLocationAlwaysUsageDescription": "Allow BoxRides to use your location to track deliveries.",
         "UIBackgroundModes": [
           "location",
           "fetch",
@@ -24,7 +24,7 @@
           "fetch"
         ]
       },
-      "bundleIdentifier": "com.anonymous.uship-driver"
+      "bundleIdentifier": "com.boxrides.driver"
     },
     "android": {
       "adaptiveIcon": {
@@ -36,8 +36,13 @@
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION",
         "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_FINE_LOCATION"
-      ]
+      ],
+      "package": "com.boxrides.driver"
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -46,7 +51,7 @@
       [
         "expo-location",
         {
-          "locationAlwaysAndWhenInUsePermission": "Allow UShip to use your location to track deliveries."
+          "locationAlwaysAndWhenInUsePermission": "Allow BoxRides to use your location to track deliveries."
         }
       ],
       "expo-maps"

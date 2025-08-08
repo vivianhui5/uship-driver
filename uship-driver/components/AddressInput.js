@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView } from 'react-native';
+import { getFunctions, httpsCallable } from 'firebase/functions';
+import { app } from '../config/firebase';
 import { Ionicons } from '@expo/vector-icons';
-import { GOOGLE_MAPS_API_KEY } from '../config/keys';
 
 export default function AddressInput({ 
   label,
@@ -14,6 +15,9 @@ export default function AddressInput({
 }) {
   const [predictions, setPredictions] = useState([]);
   const [showPredictions, setShowPredictions] = useState(false);
+  
+  // Initialize Firebase Functions
+  const functions = getFunctions(app);
 
   const searchAddress = async (text) => {
     onChangeText(text);
@@ -25,52 +29,48 @@ export default function AddressInput({
     }
 
     try {
-      const response = await fetch(
-        `https://maps.googleapis.com/maps/api/place/autocomplete/json?input=${encodeURIComponent(
-          text
-        )}&key=${GOOGLE_MAPS_API_KEY}`
-      );
-      const data = await response.json();
+      // Use secure Cloud Function instead of direct API call
+      const getPlaceSuggestions = httpsCallable(functions, 'getPlaceSuggestions');
+      const result = await getPlaceSuggestions({ input: text });
       
-      if (data.predictions) {
-        setPredictions(data.predictions);
+      if (result.data.predictions) {
+        setPredictions(result.data.predictions);
         setShowPredictions(true);
       }
     } catch (error) {
       console.error('Error fetching address predictions:', error);
+      setPredictions([]);
+      setShowPredictions(false);
     }
   };
 
   const handleSelectAddress = async (placeId) => {
     try {
-      const response = await fetch(
-        `https://maps.googleapis.com/maps/api/place/details/json?place_id=${placeId}&fields=formatted_address,geometry&key=${GOOGLE_MAPS_API_KEY}`
-      );
-      const data = await response.json();
+      // Use secure Cloud Function instead of direct API call
+      const getPlaceDetails = httpsCallable(functions, 'getPlaceDetails');
+      const result = await getPlaceDetails({ placeId });
       
-      if (data.result) {
-        const address = data.result.formatted_address;
+      if (result.data) {
+        const address = result.data.formatted_address;
         const coords = {
-          lat: data.result.geometry?.location?.lat,
-          lng: data.result.geometry?.location?.lng
+          lat: result.data.geometry?.location?.lat,
+          lng: result.data.geometry?.location?.lng
         };
         
-        console.log('📍 Place details API response:', {
+        console.log('📍 Place details from Cloud Function:', {
           address,
           coords,
-          fullGeometry: data.result.geometry
+          fullGeometry: result.data.geometry
         });
         
         onChangeText(address);
         onSelectAddress({
           formatted_address: address,
-          geometry: data.result.geometry, // Pass full geometry object
+          geometry: result.data.geometry,
           coords: coords
         });
         setShowPredictions(false);
         setPredictions([]);
-      } else {
-        console.error('❌ No result in place details response:', data);
       }
     } catch (error) {
       console.error('Error getting place details:', error);

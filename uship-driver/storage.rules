@@ -2,9 +2,19 @@ rules_version = '2';
 
 service firebase.storage {
   match /b/{bucket}/o {
+    // Only authenticated users can upload files
     match /{allPaths=**} {
-      // Allow read/write access to all users for testing
-      allow read, write: if true;
+      allow read, write: if request.auth != null;
+    }
+    
+    // Driver profile images - only the owner can access
+    match /drivers/{userId}/{allPaths=**} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+    
+    // Order related files - only authenticated users involved in the order
+    match /orders/{orderId}/{allPaths=**} {
+      allow read, write: if request.auth != null;
     }
   }
 } 

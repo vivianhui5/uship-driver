@@ -19,6 +19,7 @@ const OrderCard = ({
   locationSharingActive,
   locationSharingPaused,
   startingLocationShare,
+  processingPayment = false,
   onPauseLocationSharing,
   onResumeLocationSharing,
   onStopLocationSharing,
@@ -417,10 +418,10 @@ const OrderCard = ({
         <TouchableOpacity
           style={[
             styles.actionButton,
-            (order.status === 'delivered' || startingLocationShare) && styles.buttonDisabled
+            (order.status === 'delivered' || startingLocationShare || processingPayment) && styles.buttonDisabled
           ]}
           onPress={onPress}
-          disabled={order.status === 'delivered' || startingLocationShare}
+          disabled={order.status === 'delivered' || startingLocationShare || processingPayment}
         >
           <Text style={styles.actionButtonText}>{buttonText}</Text>
         </TouchableOpacity>

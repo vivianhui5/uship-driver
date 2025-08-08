@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   View, 
   Text, 
@@ -77,6 +77,8 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
     }
   }, [route?.params?.conversationId, conversations, showChatModal]);
 
+  // With inverted FlatList, no need to manually scroll - newest messages appear at bottom naturally
+
   const loadConversations = async () => {
     try {
       const conversations = await getUserConversations(userProfile.id);
@@ -136,10 +138,13 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
     await loadMessages(conversation.id);
   };
 
+  // Scroll function no longer needed with inverted FlatList approach
+
   const loadMessages = async (conversationId) => {
     try {
       const messages = await getConversationMessages(conversationId);
-      setMessages(messages);
+      // Reverse messages for inverted FlatList (newest at top when inverted = bottom when displayed)
+      setMessages(messages.reverse());
     } catch (error) {
       console.error('Error loading messages:', error);
     }
@@ -520,6 +525,7 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
             style={styles.messagesList}
             contentContainerStyle={styles.messagesContent}
             showsVerticalScrollIndicator={false}
+            inverted={true}
           />
 
           {/* Message Input */}

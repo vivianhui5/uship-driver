@@ -1,0 +1,623 @@
+const functions = require('firebase-functions');
+const admin = require('firebase-admin');
+const stripe = require('stripe')(functions.config().stripe.secret_key);
+
+admin.initializeApp();
+const db = admin.firestore();
+
+// Google Maps API key (from Firebase config)
+const GOOGLE_MAPS_API_KEY = functions.config().google?.maps_api_key;
+
+// Process customer payment when order is delivered
+exports.processPayment = functions.https.onCall(async (data, context) => {
+  // Verify user is authenticated
+  if (!context.auth) {
+    throw new functions.https.HttpsError('unauthenticated', 'User must be authenticated');
+  }
+
+  const { orderId, customerId, amount } = data;
+
+  try {
+    // Get customer data
+    const customerDoc = await db.collection('customers').doc(customerId).get();
+    if (!customerDoc.exists) {
+      throw new functions.https.HttpsError('not-found', 'Customer not found');
+    }
+    const customerData = customerDoc.data();
+
+    // Get order data
+    const orderDoc = await db.collection('orders').doc(orderId).get();
+    if (!orderDoc.exists) {
+      throw new functions.https.HttpsError('not-found', 'Order not found');
+    }
+    const orderData = orderDoc.data();
+
+    // Verify user is authorized (customer or driver)
+    if (context.auth.uid !== customerId && context.auth.uid !== orderData.driverId) {
+      throw new functions.https.HttpsError('permission-denied', 'Not authorized');
+    }
+
+    // Create payment intent
+    const paymentIntent = await stripe.paymentIntents.create({
+      amount: Math.round(amount * 100), // Convert to cents
+      currency: 'usd',
+      customer: customerData.stripeCustomerId,
+      payment_method: orderData.paymentMethodId,
+      description: `Payment for order ${orderId}`,
+      metadata: { orderId, customerId },
+      confirm: true,
+      return_url: 'https://uship.com/payment/complete'
+    });
+
+    // Update order with payment info (server-side - bypasses security rules)
+    await db.collection('orders').doc(orderId).update({
+      paymentStatus: 'completed',
+      paymentIntentId: paymentIntent.id,
+      paymentCompletedAt: admin.firestore.FieldValue.serverTimestamp(),
+      updatedAt: admin.firestore.FieldValue.serverTimestamp()
+    });
+
+    return { 
+      success: true, 
+      paymentIntentId: paymentIntent.id,
+      status: paymentIntent.status 
+    };
+
+  } catch (error) {
+    console.error('Payment processing error:', error);
+    throw new functions.https.HttpsError('internal', error.message);
+  }
+});
+
+// Transfer funds to driver
+exports.transferToDriver = functions.https.onCall(async (data, context) => {
+  if (!context.auth) {
+    throw new functions.https.HttpsError('unauthenticated', 'User must be authenticated');
+  }
+
+  const { driverId, amount, orderId } = data;
+
+  try {
+    // Get driver data
+    const driverDoc = await db.collection('drivers').doc(driverId).get();
+    if (!driverDoc.exists) {
+      throw new functions.https.HttpsError('not-found', 'Driver not found');
+    }
+    const driverData = driverDoc.data();
+
+    // Create transfer to connected account
+    const transfer = await stripe.transfers.create({
+      amount: Math.round(amount * 100),
+      currency: 'usd',
+      destination: driverData.stripeConnectAccountId,
+      description: `Payment for order ${orderId}`,
+      metadata: { orderId, driverId }
+    });
+
+    return { success: true, transferId: transfer.id };
+
+  } catch (error) {
+    console.error('Transfer error:', error);
+    throw new functions.https.HttpsError('internal', error.message);
+  }
+});
+
+// Get driver's Stripe Connect account balance
+exports.getDriverBalance = functions.https.onCall(async (data, context) => {
+  if (!context.auth) {
+    throw new functions.https.HttpsError('unauthenticated', 'User must be authenticated');
+  }
+
+  const { driverId } = data;
+
+  try {
+    // Get driver data
+    const driverDoc = await db.collection('drivers').doc(driverId).get();
+    if (!driverDoc.exists) {
+      throw new functions.https.HttpsError('not-found', 'Driver not found');
+    }
+    const driverData = driverDoc.data();
+
+    if (!driverData.stripeConnectAccountId) {
+      return { available: 0, pending: 0, currency: 'usd' };
+    }
+
+    // Get balance from Stripe
+    const balance = await stripe.balance.retrieve({
+      stripeAccount: driverData.stripeConnectAccountId
+    });
+
+    const available = balance.available.reduce((sum, bal) => sum + bal.amount, 0) / 100;
+    const pending = balance.pending.reduce((sum, bal) => sum + bal.amount, 0) / 100;
+
+    return {
+      available,
+      pending,
+      currency: balance.available[0]?.currency || 'usd'
+    };
+
+  } catch (error) {
+    console.error('Error getting driver balance:', error);
+    throw new functions.https.HttpsError('internal', error.message);
+  }
+});
+
+// Get driver's transaction history
+exports.getDriverTransactions = functions.https.onCall(async (data, context) => {
+  if (!context.auth) {
+    throw new functions.https.HttpsError('unauthenticated', 'User must be authenticated');
+  }
+
+  const { driverId } = data;
+
+  try {
+    // Get driver data
+    const driverDoc = await db.collection('drivers').doc(driverId).get();
+    if (!driverDoc.exists) {
+      throw new functions.https.HttpsError('not-found', 'Driver not found');
+    }
+    const driverData = driverDoc.data();
+
+    if (!driverData.stripeConnectAccountId) {
+      return [];
+    }
+
+    // Get transfers (money in)
+    const transfers = await stripe.transfers.list({
+      limit: 50,
+      destination: driverData.stripeConnectAccountId,
+      expand: ['data.destination_payment']
+    });
+
+    // Get payouts (money out)
+    const payouts = await stripe.payouts.list({
+      limit: 50,
+      stripeAccount: driverData.stripeConnectAccountId
+    });
+
+    // Format and combine transactions
+    const transactions = [
+      ...transfers.data.map(transfer => ({
+        id: transfer.id,
+        type: 'transfer',
+        amount: transfer.amount / 100,
+        status: transfer.status,
+        created: new Date(transfer.created * 1000),
+        description: transfer.description || 'Payment received',
+        orderId: transfer.metadata?.orderId
+      })),
+      ...payouts.data.map(payout => ({
+        id: payout.id,
+        type: 'payout',
+        amount: payout.amount / 100,
+        status: payout.status,
+        created: new Date(payout.created * 1000),
+        description: 'Cash out to bank account',
+        bankLast4: payout.destination?.last4
+      }))
+    ].sort((a, b) => b.created - a.created);
+
+    return transactions;
+
+  } catch (error) {
+    console.error('Error getting driver transactions:', error);
+    throw new functions.https.HttpsError('internal', error.message);
+  }
+});
+
+// Create payout to driver's bank account
+exports.createDriverPayout = functions.https.onCall(async (data, context) => {
+  if (!context.auth) {
+    throw new functions.https.HttpsError('unauthenticated', 'User must be authenticated');
+  }
+
+  const { driverId, amount } = data;
+
+  try {
+    // Input validation
+    if (!driverId || !amount || amount <= 0) {
+      throw new functions.https.HttpsError('invalid-argument', 'Invalid parameters');
+    }
+
+    // Get driver data
+    const driverDoc = await db.collection('drivers').doc(driverId).get();
+    if (!driverDoc.exists) {
+      throw new functions.https.HttpsError('not-found', 'Driver not found');
+    }
+    const driverData = driverDoc.data();
+
+    if (!driverData.stripeConnectAccountId) {
+      throw new functions.https.HttpsError('failed-precondition', 'Driver has no Stripe Connect account');
+    }
+
+    // Create payout
+    const payout = await stripe.payouts.create({
+      amount: Math.round(amount * 100),
+      currency: 'usd',
+      metadata: {
+        driverId: driverId,
+        type: 'bank_payout'
+      }
+    }, {
+      stripeAccount: driverData.stripeConnectAccountId
+    });
+
+    return {
+      success: true,
+      payoutId: payout.id,
+      amount: amount,
+      status: payout.status,
+      arrivalDate: payout.arrival_date
+    };
+
+  } catch (error) {
+    console.error('Error creating payout:', error);
+    throw new functions.https.HttpsError('internal', error.message);
+  }
+});
+
+// Get driver's Stripe Connect account status
+exports.getConnectAccountStatus = functions.https.onCall(async (data, context) => {
+  if (!context.auth) {
+    throw new functions.https.HttpsError('unauthenticated', 'User must be authenticated');
+  }
+
+  const { driverId } = data;
+
+  try {
+    // Get driver data
+    const driverDoc = await db.collection('drivers').doc(driverId).get();
+    if (!driverDoc.exists) {
+      throw new functions.https.HttpsError('not-found', 'Driver not found');
+    }
+    const driverData = driverDoc.data();
+
+    if (!driverData.stripeConnectAccountId) {
+      return {
+        isConnected: false,
+        status: 'not_connected'
+      };
+    }
+
+    // Get account details from Stripe
+    const account = await stripe.accounts.retrieve(driverData.stripeConnectAccountId);
+
+    const status = {
+      isConnected: true,
+      status: account.charges_enabled ? 'enabled' : 'pending',
+      accountId: account.id,
+      payoutsEnabled: account.payouts_enabled,
+      detailsSubmitted: account.details_submitted,
+      chargesEnabled: account.charges_enabled
+    };
+
+    return status;
+
+  } catch (error) {
+    console.error('Error getting Connect account status:', error);
+    throw new functions.https.HttpsError('internal', error.message);
+  }
+});
+
+// Create Stripe Connect account for driver
+exports.createConnectAccount = functions.https.onCall(async (data, context) => {
+  if (!context.auth) {
+    throw new functions.https.HttpsError('unauthenticated', 'User must be authenticated');
+  }
+
+  const { driverId, driverInfo } = data;
+
+  try {
+    // Get driver data
+    const driverDoc = await db.collection('drivers').doc(driverId).get();
+    if (!driverDoc.exists) {
+      throw new functions.https.HttpsError('not-found', 'Driver not found');
+    }
+    const driverData = driverDoc.data();
+
+    // Create Stripe Connect account
+    const account = await stripe.accounts.create({
+      country: 'US',
+      email: driverData.email,
+      controller: {
+        fees: {
+          payer: 'application'
+        },
+        losses: {
+          payments: 'application'
+        },
+        stripe_dashboard: {
+          type: 'express'
+        }
+      }
+    });
+
+    // Update driver document with Connect account ID
+    await db.collection('drivers').doc(driverId).update({
+      stripeConnectAccountId: account.id,
+      stripeAccountStatus: 'pending',
+      updatedAt: admin.firestore.FieldValue.serverTimestamp()
+    });
+
+    return { accountId: account.id };
+
+  } catch (error) {
+    console.error('Error creating Connect account:', error);
+    throw new functions.https.HttpsError('internal', error.message);
+  }
+});
+
+// Create Stripe Connect onboarding link
+exports.createConnectOnboardingLink = functions.https.onCall(async (data, context) => {
+  if (!context.auth) {
+    throw new functions.https.HttpsError('unauthenticated', 'User must be authenticated');
+  }
+
+  const { driverId } = data;
+
+  try {
+    // Get driver data
+    const driverDoc = await db.collection('drivers').doc(driverId).get();
+    if (!driverDoc.exists) {
+      throw new functions.https.HttpsError('not-found', 'Driver not found');
+    }
+    const driverData = driverDoc.data();
+
+    if (!driverData.stripeConnectAccountId) {
+      throw new functions.https.HttpsError('failed-precondition', 'No Stripe Connect account found');
+    }
+
+    // Create account link for onboarding
+    const accountLink = await stripe.accountLinks.create({
+      account: driverData.stripeConnectAccountId,
+      refresh_url: 'https://uship.com/reauth',
+      return_url: 'https://uship.com/return',
+      type: 'account_onboarding',
+      collect: 'currently_due'
+    });
+
+    return {
+      url: accountLink.url,
+      expires_at: accountLink.expires_at
+    };
+
+  } catch (error) {
+    console.error('Error creating onboarding link:', error);
+    throw new functions.https.HttpsError('internal', error.message);
+  }
+});
+
+// Update driver's external payout account
+exports.updateDriverBankAccount = functions.https.onCall(async (data, context) => {
+  if (!context.auth) {
+    throw new functions.https.HttpsError('unauthenticated', 'User must be authenticated');
+  }
+
+  const { driverId } = data;
+
+  try {
+    // Get driver data
+    const driverDoc = await db.collection('drivers').doc(driverId).get();
+    if (!driverDoc.exists) {
+      throw new functions.https.HttpsError('not-found', 'Driver not found');
+    }
+    const driverData = driverDoc.data();
+
+    if (!driverData.stripeConnectAccountId) {
+      throw new functions.https.HttpsError('failed-precondition', 'No Stripe Connect account found');
+    }
+
+    // Create account link for updating external account
+    const accountLink = await stripe.accountLinks.create({
+      account: driverData.stripeConnectAccountId,
+      refresh_url: 'https://uship.com/reauth',
+      return_url: 'https://uship.com/return',
+      type: 'account_onboarding',
+      collect: 'currently_due'
+    });
+
+    return {
+      url: accountLink.url,
+      expires_at: accountLink.expires_at
+    };
+
+  } catch (error) {
+    console.error('Error updating external account:', error);
+    throw new functions.https.HttpsError('internal', error.message);
+  }
+});
+
+// Geocode address securely server-side
+exports.geocodeAddress = functions.https.onCall(async (data, context) => {
+  // Require authentication to prevent abuse and billing attacks
+  if (!context.auth) {
+    throw new functions.https.HttpsError('unauthenticated', 'User must be authenticated');
+  }
+
+  const { address } = data;
+
+  if (!address) {
+    throw new functions.https.HttpsError('invalid-argument', 'Address is required');
+  }
+
+  try {
+    const response = await fetch(
+      `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(address)}&key=${GOOGLE_MAPS_API_KEY}`
+    );
+    const result = await response.json();
+
+    if (result.status === 'OK' && result.results.length > 0) {
+      return {
+        success: true,
+        coordinates: {
+          lat: result.results[0].geometry.location.lat,
+          lng: result.results[0].geometry.location.lng
+        },
+        formatted_address: result.results[0].formatted_address
+      };
+    } else {
+      throw new functions.https.HttpsError('not-found', 'Address not found');
+    }
+  } catch (error) {
+    console.error('Geocoding error:', error);
+    throw new functions.https.HttpsError('internal', 'Geocoding failed');
+  }
+});
+
+// Get place suggestions securely
+exports.getPlaceSuggestions = functions.https.onCall(async (data, context) => {
+  // Require authentication to prevent abuse and billing attacks
+  if (!context.auth) {
+    throw new functions.https.HttpsError('unauthenticated', 'User must be authenticated');
+  }
+
+  const { input } = data;
+
+  if (!input || input.length < 2) {
+    return { predictions: [] };
+  }
+
+  try {
+    const response = await fetch(
+      `https://maps.googleapis.com/maps/api/place/autocomplete/json?input=${encodeURIComponent(input)}&key=${GOOGLE_MAPS_API_KEY}`
+    );
+    const result = await response.json();
+
+    return {
+      predictions: result.predictions || []
+    };
+  } catch (error) {
+    console.error('Places API error:', error);
+    throw new functions.https.HttpsError('internal', 'Places search failed');
+  }
+});
+
+// Get place details securely
+exports.getPlaceDetails = functions.https.onCall(async (data, context) => {
+  // Require authentication to prevent abuse and billing attacks
+  if (!context.auth) {
+    throw new functions.https.HttpsError('unauthenticated', 'User must be authenticated');
+  }
+
+  const { placeId } = data;
+
+  if (!placeId) {
+    throw new functions.https.HttpsError('invalid-argument', 'Place ID is required');
+  }
+
+  try {
+    const response = await fetch(
+      `https://maps.googleapis.com/maps/api/place/details/json?place_id=${placeId}&fields=formatted_address,geometry&key=${GOOGLE_MAPS_API_KEY}`
+    );
+    const result = await response.json();
+
+    if (result.status === 'OK' && result.result) {
+      return {
+        formatted_address: result.result.formatted_address,
+        geometry: result.result.geometry
+      };
+    } else {
+      throw new functions.https.HttpsError('not-found', 'Place not found');
+    }
+  } catch (error) {
+    console.error('Place details error:', error);
+    throw new functions.https.HttpsError('internal', 'Place details failed');
+  }
+});
+
+// Calculate distance/duration securely
+exports.calculateDistance = functions.https.onCall(async (data, context) => {
+  // Require authentication to prevent abuse and billing attacks
+  if (!context.auth) {
+    throw new functions.https.HttpsError('unauthenticated', 'User must be authenticated');
+  }
+
+  const { origins, destinations, units = 'imperial' } = data;
+
+  if (!origins || !destinations) {
+    throw new functions.https.HttpsError('invalid-argument', 'Origins and destinations are required');
+  }
+
+  try {
+    const response = await fetch(
+      `https://maps.googleapis.com/maps/api/distancematrix/json?units=${units}&origins=${encodeURIComponent(origins)}&destinations=${encodeURIComponent(destinations)}&key=${GOOGLE_MAPS_API_KEY}`
+    );
+    const result = await response.json();
+
+    if (result.status === 'OK') {
+      return result;
+    } else {
+      throw new functions.https.HttpsError('internal', `Distance calculation failed: ${result.status}`);
+    }
+  } catch (error) {
+    console.error('Distance calculation error:', error);
+    throw new functions.https.HttpsError('internal', 'Distance calculation failed');
+  }
+});
+
+// Get route directions securely
+exports.getDirections = functions.https.onCall(async (data, context) => {
+  // Require authentication to prevent abuse and billing attacks
+  if (!context.auth) {
+    throw new functions.https.HttpsError('unauthenticated', 'User must be authenticated');
+  }
+
+  const { origin, destination, waypoints } = data;
+
+  if (!origin || !destination) {
+    throw new functions.https.HttpsError('invalid-argument', 'Origin and destination are required');
+  }
+
+  try {
+    let url = `https://maps.googleapis.com/maps/api/directions/json?origin=${encodeURIComponent(origin)}&destination=${encodeURIComponent(destination)}&key=${GOOGLE_MAPS_API_KEY}`;
+    
+    if (waypoints && waypoints.length > 0) {
+      const waypointsStr = waypoints.map(wp => encodeURIComponent(wp)).join('|');
+      url += `&waypoints=${waypointsStr}`;
+    }
+
+    const response = await fetch(url);
+    const result = await response.json();
+
+    if (result.status === 'OK') {
+      return result;
+    } else {
+      throw new functions.https.HttpsError('internal', `Directions failed: ${result.status}`);
+    }
+  } catch (error) {
+    console.error('Directions error:', error);
+    throw new functions.https.HttpsError('internal', 'Directions calculation failed');
+  }
+});
+
+// Auto-trigger payment when order is completed
+exports.onOrderCompleted = functions.firestore
+  .document('orders/{orderId}')
+  .onUpdate(async (change, context) => {
+    const newData = change.after.data();
+    const oldData = change.before.data();
+
+    // If order status changed to delivered, process payment
+    if (oldData.status !== 'delivered' && newData.status === 'delivered') {
+      try {
+        // Process customer payment
+        const paymentResult = await stripe.paymentIntents.create({
+          amount: Math.round(newData.bidPrice * 100),
+          currency: 'usd',
+          description: `Payment for order ${context.params.orderId}`,
+          metadata: { orderId: context.params.orderId }
+        });
+
+        // Update order with payment status
+        await change.after.ref.update({
+          paymentStatus: 'completed',
+          paymentIntentId: paymentResult.id,
+          paymentCompletedAt: admin.firestore.FieldValue.serverTimestamp()
+        });
+
+        console.log(`Payment processed for order ${context.params.orderId}`);
+      } catch (error) {
+        console.error('Auto-payment failed:', error);
+      }
+    }
+  });

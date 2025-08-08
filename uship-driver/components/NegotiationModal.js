@@ -13,7 +13,8 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import AddressInput from './AddressInput';
-import { GOOGLE_PLACES_API_KEY } from '../config/keys';
+import { getFunctions, httpsCallable } from 'firebase/functions';
+import { app } from '../config/firebase';
 
 const NegotiationModal = ({
   visible,
@@ -29,6 +30,9 @@ const NegotiationModal = ({
   const [proposedPrice, setProposedPrice] = useState('');
   const [pickupCoords, setPickupCoords] = useState(null);
   const [destinationCoords, setDestinationCoords] = useState(null);
+  
+  // Initialize Firebase Functions
+  const functions = getFunctions(app);
 
   useEffect(() => {
     if (order && visible) {
@@ -63,18 +67,16 @@ const NegotiationModal = ({
     if (!address) return;
     
     try {
-      const response = await fetch(
-        `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(address)}&key=${GOOGLE_PLACES_API_KEY}`
-      );
-      const data = await response.json();
+      // Use secure Cloud Function instead of direct API call
+      const geocodeAddress = httpsCallable(functions, 'geocodeAddress');
+      const result = await geocodeAddress({ address });
       
-      if (data.results && data.results[0]?.geometry?.location) {
-        const location = data.results[0].geometry.location;
+      if (result.data.success && result.data.coordinates) {
         const coords = {
-          lat: location.lat,
-          lng: location.lng
+          lat: result.data.coordinates.lat,
+          lng: result.data.coordinates.lng
         };
-        console.log(`📍 Fetched coordinates for ${type}:`, coords);
+        console.log(`📍 Fetched coordinates for ${type} via Cloud Function:`, coords);
         if (type === 'pickup') {
           setPickupCoords(coords);
         } else {

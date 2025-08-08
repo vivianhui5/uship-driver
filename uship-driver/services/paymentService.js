@@ -1,98 +1,18 @@
-import { db } from '../config/firebase';
+import { db, app } from '../config/firebase';
 import { doc, setDoc, getDoc, updateDoc } from 'firebase/firestore';
+import { getFunctions, httpsCallable } from 'firebase/functions';
 
-// Stripe configuration
-const STRIPE_PUBLISHABLE_KEY = 'pk_test_51RYzKlQSsXeshODw7k95HZ9anpc9YpldTnbhjndz0nihRDB6GPj9EDeVYuyL5MQ7p0WyNQDUVSpMX4iuSV7Uzxla00vJ5OVib0';
-const STRIPE_SECRET_KEY = 'REDACTED';
+// Initialize Firebase Functions
+const functions = getFunctions(app);
 
-// Helper function to make Stripe API calls
-const stripeAPICall = async (endpoint, method = 'POST', data = {}, stripe_account = null) => {
-  const url = `https://api.stripe.com/v1/${endpoint}`;
-  
-  // Extract stripe_account from data if it exists
-  const { stripe_account: dataStripe_account, ...requestData } = data;
-  
-  // Validate stripe_account if it's required
-  if (endpoint.startsWith('accounts/') && !stripe_account && !dataStripe_account) {
-    throw new Error('Stripe account ID is required for account operations');
-  }
-  
-  const options = {
-    method,
-    headers: {
-      'Authorization': `Bearer ${STRIPE_SECRET_KEY}`,
-      'Content-Type': 'application/x-www-form-urlencoded'
-    }
-  };
+// Stripe configuration (only publishable key needed on client)
+const STRIPE_PUBLISHABLE_KEY = process.env.STRIPE_PUBLISHABLE_KEY
 
-  // Only add Stripe-Account header if we have a valid account ID
-  if (stripe_account || dataStripe_account) {
-    options.headers['Stripe-Account'] = stripe_account || dataStripe_account;
-  }
+// NOTE: Stripe API calls have been moved to secure Cloud Functions
+// This client no longer makes direct API calls with secret keys
 
-  if (method === 'POST' && Object.keys(requestData).length > 0) {
-    const formData = new URLSearchParams();
-    
-    // Helper function to recursively add nested objects to formData
-    const addToFormData = (obj, prefix = '') => {
-      Object.keys(obj).forEach(key => {
-        const value = obj[key];
-        const formKey = prefix ? `${prefix}[${key}]` : key;
-        
-        if (value && typeof value === 'object' && !Array.isArray(value)) {
-          addToFormData(value, formKey);
-        } else if (value !== undefined && value !== null) {
-          formData.append(formKey, value.toString());
-        }
-      });
-    };
-
-    addToFormData(requestData);
-    options.body = formData.toString();
-  }
-
-  try {
-    console.log('Making Stripe API call:', {
-      endpoint,
-      method,
-      headers: options.headers,
-      body: options.body,
-      stripeAccount: stripe_account
-    });
-
-    const response = await fetch(url, options);
-    const responseData = await response.json();
-
-    if (!response.ok) {
-      console.error('Stripe API Error:', {
-        status: response.status,
-        statusText: response.statusText,
-        error: responseData.error,
-        requestData: requestData,
-        endpoint,
-        stripeAccount: stripe_account
-      });
-      throw new Error(responseData.error?.message || 'Stripe API error');
-    }
-
-    console.log('Stripe API Success:', {
-      endpoint,
-      response: responseData,
-      stripeAccount: stripe_account
-    });
-    return responseData;
-      } catch (error) {
-    console.error('Stripe API Error Details:', {
-      message: error.message,
-      endpoint,
-      requestData: requestData,
-      requestBody: options.body,
-      headers: options.headers,
-      stripeAccount: stripe_account
-    });
-    throw error;
-  }
-};
+// Legacy Stripe API function - no longer used for security
+// All payment operations now handled by secure Cloud Functions
 
 /**
  * Create a Stripe Connect account for a driver
@@ -107,7 +27,7 @@ export const createConnectAccount = async (driverId, driverInfo) => {
     }
     
     const driverData = driverDoc.data();
-    console.log('Driver data:', JSON.stringify(driverData, null, 2));
+
       
     // Create Stripe Connect account
     const accountData = {
@@ -126,7 +46,7 @@ export const createConnectAccount = async (driverId, driverInfo) => {
       }
     };
 
-    console.log('Creating Stripe account with data:', JSON.stringify(accountData, null, 2));
+
     const account = await stripeAPICall('accounts', 'POST', accountData);
       
     // Update driver document with Connect account ID
@@ -203,20 +123,20 @@ export const getStripeConfig = () => {
  */
 export const getConnectAccountStatus = async (driverId) => {
   try {
-    console.log('Getting Connect account status for driver:', driverId);
+
     const driverRef = doc(db, 'drivers', driverId);
     const driverDoc = await getDoc(driverRef);
     
     if (!driverDoc.exists()) {
-      console.log('Driver document not found');
+
       throw new Error('Driver not found');
     }
     
     const driverData = driverDoc.data();
-    console.log('Driver data from Firestore:', JSON.stringify(driverData, null, 2));
+
     
     if (!driverData.stripeConnectAccountId) {
-      console.log('No Stripe Connect account ID found');
+
       return {
         isConnected: false,
         status: 'not_connected'
@@ -224,11 +144,11 @@ export const getConnectAccountStatus = async (driverId) => {
     }
     
     // Get account details from Stripe
-    console.log('Fetching Stripe account details for:', driverData.stripeConnectAccountId);
+
     const account = await stripeAPICall(`accounts/${driverData.stripeConnectAccountId}`, 'GET', {
       stripe_account: driverData.stripeConnectAccountId
     });
-    console.log('Stripe account response:', JSON.stringify(account, null, 2));
+
       
       const status = {
       isConnected: true,
@@ -239,7 +159,7 @@ export const getConnectAccountStatus = async (driverId) => {
       chargesEnabled: account.charges_enabled
     };
     
-    console.log('Processed account status:', JSON.stringify(status, null, 2));
+
       return status;
   } catch (error) {
     console.error('Error getting Connect account status:', {
@@ -304,7 +224,6 @@ export const getConnectAccountBalance = async (driverId) => {
  * Transfer funds to a driver's connected account when an order is delivered
  */
 export const transferFundsToDriver = async (driverId, amount, orderId) => {
-  let driverData = null;
   try {
     // Input validation
     if (!driverId || !amount || !orderId) {
@@ -315,68 +234,21 @@ export const transferFundsToDriver = async (driverId, amount, orderId) => {
       throw new Error('Invalid amount: must be a positive number');
     }
 
-    console.log('Starting transfer to driver:', { driverId, amount, orderId });
-    
-    // Get driver data
-    const driverRef = doc(db, 'drivers', driverId);
-    const driverDoc = await getDoc(driverRef);
-    
-    if (!driverDoc.exists()) {
-      throw new Error('Driver not found');
-    }
-    
-    driverData = driverDoc.data();
-    
-    // Validate driver data
-    if (!driverData.stripeConnectAccountId) {
-      throw new Error('Driver has no Stripe Connect account');
-    }
-
-    // Verify the Stripe account exists and is enabled
-    const accountStatus = await getConnectAccountStatus(driverId);
-    console.log('Stripe account status:', accountStatus);
-    
-    if (!accountStatus.isConnected || accountStatus.status !== 'enabled') {
-      throw new Error('Driver\'s Stripe account is not properly set up');
-    }
-
-    // Convert amount to cents for Stripe
-    const amountInCents = Math.round(amount * 100);
-    
-    // Create transfer from platform to connected account
-    const transfer = await stripeAPICall('transfers', 'POST', {
-      amount: amountInCents,
-      currency: 'usd',
-      destination: driverData.stripeConnectAccountId,
-      description: `Payment for order ${orderId}`,
-      metadata: {
-        orderId: orderId,
-        driverId: driverId
-      }
-      // Note: We don't include stripe_account here because we want to use the platform's key
-    });
-
-    console.log('Transfer successful:', {
-      transferId: transfer.id,
-      amount: amountInCents,
-      destination: driverData.stripeConnectAccountId,
+    // Call Cloud Function for secure transfer
+    const transferToDriver = httpsCallable(functions, 'transferToDriver');
+    const result = await transferToDriver({
+      driverId,
+      amount,
       orderId
     });
     
-    return transfer;
+    return result.data;
   } catch (error) {
-    // Enhanced error logging
     console.error('Error transferring funds to driver:', {
       error: error.message,
-      stack: error.stack,
       driverId,
       amount,
-      orderId,
-      driverData: driverData ? {
-        stripeConnectAccountId: driverData.stripeConnectAccountId,
-        stripeAccountStatus: driverData.stripeAccountStatus,
-        email: driverData.email
-      } : null
+      orderId
     });
     throw error;
   }
@@ -429,19 +301,7 @@ export const createPayoutToBank = async (driverId, amount) => {
       throw new Error('Driver has no Stripe Connect account');
     }
 
-    // Verify the Stripe account exists and is enabled
-    console.log('🔍 Verifying Stripe account status...');
-    const accountStatus = await getConnectAccountStatus(driverId);
-    console.log('📊 Stripe account status:', accountStatus);
-    
-    if (!accountStatus.isConnected || accountStatus.status !== 'enabled') {
-      console.error('❌ Stripe account not properly set up:', {
-        isConnected: accountStatus.isConnected,
-        status: accountStatus.status,
-        driverId
-      });
-      throw new Error('Driver\'s Stripe account is not properly set up');
-    }
+    // Note: Account verification is now handled server-side in Cloud Functions
 
     // Convert amount to cents for Stripe
     const amountInCents = Math.round(amount * 100);
@@ -556,13 +416,6 @@ export const updateExternalPayoutAccount = async (driverId) => {
  */
 export const processCustomerPayment = async (orderId, customerId, amount) => {
   try {
-    console.log('💳 Starting customer payment process:', {
-      orderId,
-      customerId,
-      amount,
-      timestamp: new Date().toISOString()
-    });
-
     // Input validation
     if (!orderId || !customerId || !amount) {
       throw new Error('Missing required parameters: orderId, customerId, or amount');
@@ -572,85 +425,18 @@ export const processCustomerPayment = async (orderId, customerId, amount) => {
       throw new Error('Invalid amount: must be a positive number');
     }
 
-    // Get customer data to find their Stripe customer ID
-    const customerRef = doc(db, 'customers', customerId);
-    const customerDoc = await getDoc(customerRef);
-    
-    if (!customerDoc.exists()) {
-      throw new Error('Customer not found');
-    }
-    
-    const customerData = customerDoc.data();
-    
-    if (!customerData.stripeCustomerId) {
-      throw new Error('Customer has no Stripe account');
-    }
-
-    // Get order data to find the payment method ID
-    const orderRef = doc(db, 'orders', orderId);
-    const orderDoc = await getDoc(orderRef);
-    
-    if (!orderDoc.exists()) {
-      throw new Error('Order not found');
-    }
-    
-    const orderData = orderDoc.data();
-    
-    if (!orderData.paymentMethodId) {
-      throw new Error('Order has no payment method specified');
-    }
-
-    // Convert amount to cents for Stripe
-    const amountInCents = Math.round(amount * 100);
-    
-    // Create payment intent
-    const paymentIntent = await stripeAPICall('payment_intents', 'POST', {
-      amount: amountInCents,
-      currency: 'usd',
-      customer: customerData.stripeCustomerId,
-      description: `Payment for order ${orderId}`,
-      metadata: {
-        orderId: orderId,
-        customerId: customerId
-      },
-      automatic_payment_methods: {
-        enabled: true
-      }
-    });
-
-    console.log('✅ Payment intent created:', {
-      paymentIntentId: paymentIntent.id,
-      amount: amountInCents,
-      customerId: customerData.stripeCustomerId,
-      orderId
-    });
-
-    // Confirm the payment intent with the specific payment method from the order
-    const confirmedPayment = await stripeAPICall(`payment_intents/${paymentIntent.id}/confirm`, 'POST', {
-      payment_method: orderData.paymentMethodId,
-      return_url: 'https://uship.com/payment/complete'
-    });
-
-    console.log('✅ Payment confirmed:', {
-      paymentIntentId: confirmedPayment.id,
-      status: confirmedPayment.status,
+    // Call Cloud Function for secure payment processing
+    const processPayment = httpsCallable(functions, 'processPayment');
+    const result = await processPayment({
       orderId,
-      paymentMethodId: orderData.paymentMethodId
+      customerId,
+      amount
     });
 
-    // Update order with payment information
-    await updateDoc(orderRef, {
-      paymentStatus: 'completed',
-      paymentIntentId: confirmedPayment.id,
-      paymentCompletedAt: new Date(),
-      updatedAt: new Date()
-    });
-
-    return confirmedPayment;
+    return result.data;
   } catch (error) {
     console.error('❌ Error processing customer payment:', {
       error: error.message,
-      stack: error.stack,
       orderId,
       customerId,
       amount

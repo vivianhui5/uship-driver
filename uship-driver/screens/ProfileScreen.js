@@ -17,11 +17,15 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
 import StripeConnectSetup from '../components/StripeConnectSetup';
-import { getConnectAccountBalance, createPayoutToBank, updateExternalPayoutAccount, getTransactionHistory } from '../services/paymentService';
+import { getFunctions, httpsCallable } from 'firebase/functions';
+import { app } from '../config/firebase';
 import ScreenHeader from '../components/ScreenHeader';
 
 export default function ProfileScreen({ currentUser, onLogout, navigation }) {
   const { refreshProfile } = useAuth();
+  
+  // Initialize Firebase Functions
+  const functions = getFunctions(app);
   // Edit profile modal states
   const [showEditProfileModal, setShowEditProfileModal] = useState(false);
   const [editingProfile, setEditingProfile] = useState(false);
@@ -55,10 +59,12 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
   const loadBalance = async () => {
     try {
       setLoadingBalance(true);
-      const balanceData = await getConnectAccountBalance(currentUser.id);
-      setBalance(balanceData);
+      const getDriverBalance = httpsCallable(functions, 'getDriverBalance');
+      const result = await getDriverBalance({ driverId: currentUser.id });
+      setBalance(result.data);
     } catch (error) {
       console.error('Error loading balance:', error);
+      setBalance({ available: 0, pending: 0, currency: 'usd' });
     } finally {
       setLoadingBalance(false);
     }
@@ -67,10 +73,12 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
   const loadTransactions = async () => {
     try {
       setLoadingTransactions(true);
-      const transactionData = await getTransactionHistory(currentUser.id);
-      setTransactions(transactionData);
+      const getDriverTransactions = httpsCallable(functions, 'getDriverTransactions');
+      const result = await getDriverTransactions({ driverId: currentUser.id });
+      setTransactions(result.data);
     } catch (error) {
       console.error('Error loading transactions:', error);
+      setTransactions([]);
     } finally {
       setLoadingTransactions(false);
     }
@@ -169,9 +177,13 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
                 driverId: currentUser.id
               });
               
-              await createPayoutToBank(currentUser.id, balance.available);
+              const createDriverPayout = httpsCallable(functions, 'createDriverPayout');
+              const result = await createDriverPayout({ 
+                driverId: currentUser.id, 
+                amount: balance.available 
+              });
               
-              console.log('✅ Payout initiated successfully');
+              console.log('✅ Payout initiated successfully:', result.data);
               Alert.alert('Success', 'Your payout has been initiated. It may take 2-3 business days to appear in your bank account.');
               
               console.log('🔄 Refreshing balance...');
@@ -201,10 +213,11 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
       console.log('🔄 Starting bank account update process');
       setUpdatingBankAccount(true);
       
-      const { url } = await updateExternalPayoutAccount(currentUser.id);
+      const updateDriverBankAccount = httpsCallable(functions, 'updateDriverBankAccount');
+      const result = await updateDriverBankAccount({ driverId: currentUser.id });
       
       // Open the Stripe Connect onboarding URL in the device's browser
-      await Linking.openURL(url);
+      await Linking.openURL(result.data.url);
       
       console.log('✅ Bank account update URL opened');
     } catch (error) {

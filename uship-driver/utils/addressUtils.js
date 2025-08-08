@@ -1,5 +1,9 @@
 // Google Places API key
-const GOOGLE_PLACES_API_KEY = 'REDACTED';
+import { getFunctions, httpsCallable } from 'firebase/functions';
+import { app } from '../config/firebase';
+
+// Initialize Firebase Functions
+const functions = getFunctions(app);
 
 /**
  * Search for address suggestions using Google Places API
@@ -11,20 +15,20 @@ export const searchAddresses = async (query, maxResults = 5) => {
   if (query.length < 3) return [];
   
   try {
-    // Use Google Places Autocomplete API
-    const autocompleteUrl = `https://maps.googleapis.com/maps/api/place/autocomplete/json?input=${encodeURIComponent(query)}&components=country:us&types=address&key=${GOOGLE_PLACES_API_KEY}`;
-    
-    const autocompleteResponse = await fetch(autocompleteUrl);
-    const autocompleteData = await autocompleteResponse.json();
+    // Use secure Cloud Function instead of direct API call
+    const getPlaceSuggestions = httpsCallable(functions, 'getPlaceSuggestions');
+    const autocompleteResult = await getPlaceSuggestions({ input: query });
+    const autocompleteData = { status: 'OK', predictions: autocompleteResult.data.predictions };
     
     if (autocompleteData.status === 'OK' && autocompleteData.predictions) {
       // Get detailed information for each prediction to get coordinates
       const detailedSuggestions = await Promise.all(
         autocompleteData.predictions.slice(0, maxResults).map(async (prediction) => {
           try {
-            const detailUrl = `https://maps.googleapis.com/maps/api/place/details/json?place_id=${prediction.place_id}&fields=geometry,formatted_address&key=${GOOGLE_PLACES_API_KEY}`;
-            const detailResponse = await fetch(detailUrl);
-            const detailData = await detailResponse.json();
+            // Use secure Cloud Function for place details
+            const getPlaceDetails = httpsCallable(functions, 'getPlaceDetails');
+            const detailResult = await getPlaceDetails({ placeId: prediction.place_id });
+            const detailData = { status: 'OK', result: detailResult.data };
             
             if (detailData.status === 'OK' && detailData.result && detailData.result.geometry) {
               return {
