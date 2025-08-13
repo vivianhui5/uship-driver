@@ -3,8 +3,10 @@ service cloud.firestore {
   match /databases/{database}/documents {
     
     // Users can only read/write their own driver profile
+    // Allow reading other drivers' profiles for reviews and stats (public info)
     match /drivers/{userId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+      allow read: if request.auth != null;
+      allow write: if request.auth != null && request.auth.uid == userId;
     }
     
     // Users can only read/write their own customer profile
@@ -63,6 +65,15 @@ service cloud.firestore {
     match /driverLocations/{driverId} {
       allow read: if request.auth != null;
       allow write: if request.auth != null && request.auth.uid == driverId;
+    }
+    
+    // Reviews - customers can create, everyone can read and list
+    match /reviews/{reviewId} {
+      allow read, list: if request.auth != null;
+      allow create: if request.auth != null && 
+        request.auth.uid == request.resource.data.customerId;
+      // Prevent updates and deletes for data integrity
+      allow update, delete: if false;
     }
   }
 }

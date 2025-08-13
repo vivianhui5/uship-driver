@@ -439,6 +439,7 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
         currentUser={userProfile}
         onAcceptNegotiation={handleAcceptNegotiation}
         onRejectNegotiation={handleRejectNegotiation}
+        onReviewSubmitted={() => loadMessages(selectedConversation.id)}
       />
     );
   };

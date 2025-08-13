@@ -323,6 +323,50 @@ export const createConversationForOrder = async (orderId, customer, driver) => {
 };
 
 /**
+ * Send a review request message to customer after delivery
+ * @param {string} orderId - Order ID
+ * @param {string} conversationId - Conversation ID
+ * @param {string} driverId - Driver ID
+ * @param {string} driverName - Driver name
+ * @param {string} customerId - Customer ID
+ * @returns {Promise<string>} Message ID
+ */
+export const sendReviewRequestMessage = async (orderId, conversationId, driverId, driverName, customerId) => {
+  try {
+    const reviewRequestMessage = {
+      conversationId,
+      senderId: driverId,
+      senderName: driverName,
+      message: `📦 Your delivery has been completed! How was your experience? Please take a moment to rate your driver.`,
+      messageType: 'review_request',
+      reviewData: {
+        orderId,
+        driverId,
+        driverName,
+        customerId,
+        status: 'pending' // pending, completed
+      },
+      createdAt: new Date(),
+      readBy: { [driverId]: true }
+    };
+
+    const messageId = await sendMessage(reviewRequestMessage);
+    
+    // Update conversation with this review request
+    await updateConversationLastMessage(
+      conversationId,
+      'Review request sent',
+      driverId
+    );
+
+    return messageId;
+  } catch (error) {
+    console.error('Error sending review request:', error);
+    throw error;
+  }
+};
+
+/**
  * Get unread message count for a user in a conversation
  * @param {string} conversationId - Conversation ID
  * @param {string} currentUserId - User ID

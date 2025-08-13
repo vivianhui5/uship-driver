@@ -48,11 +48,16 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
   const [transactions, setTransactions] = useState([]);
   const [loadingTransactions, setLoadingTransactions] = useState(false);
   const [activePaymentTab, setActivePaymentTab] = useState('setup'); // 'setup' or 'history'
+  
+  // Reviews state
+  const [reviewStats, setReviewStats] = useState(null);
+  const [loadingReviews, setLoadingReviews] = useState(false);
 
   useEffect(() => {
     if (currentUser?.id) {
       loadBalance();
       loadTransactions();
+      loadReviews();
     }
   }, [currentUser]);
 
@@ -81,6 +86,59 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
       setTransactions([]);
     } finally {
       setLoadingTransactions(false);
+    }
+  };
+
+  const loadReviews = async () => {
+    try {
+      console.log('🔄 ProfileScreen: Starting to load reviews');
+      setLoadingReviews(true);
+      
+      // Ensure we have a valid user ID
+      if (!currentUser?.id) {
+        console.warn('⚠️ ProfileScreen: No current user ID available for loading reviews');
+        console.log('📄 ProfileScreen: currentUser object:', currentUser);
+        setReviews([]);
+        setReviewStats(null);
+        return;
+      }
+      
+      console.log('✅ ProfileScreen: Valid user ID found:', currentUser.id);
+      console.log('👤 ProfileScreen: Current user details:', {
+        id: currentUser.id,
+        email: currentUser.email,
+        username: currentUser.username
+      });
+      
+      console.log('📦 ProfileScreen: Importing simplified rating function');
+      const { getDriverRating } = await import('../services/reviewService');
+      
+      console.log('⭐ ProfileScreen: Getting driver rating from driver document');
+      const ratingData = await getDriverRating(currentUser.id);
+      
+      console.log('📥 ProfileScreen: Received rating data:', ratingData);
+      
+      // Convert rating data to expected stats format
+      const statsData = {
+        averageRating: ratingData.averageRating,
+        totalReviews: ratingData.totalReviews,
+        starCounts: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 } // We don't have individual star counts, just overall average
+      };
+      
+      setReviewStats(statsData);
+      console.log('✅ ProfileScreen: Successfully set reviews and stats state');
+    } catch (error) {
+      console.error('❌ ProfileScreen: Error loading reviews:', {
+        message: error.message,
+        code: error.code,
+        stack: error.stack,
+        currentUserId: currentUser?.id,
+        currentUserEmail: currentUser?.email
+      });
+      setReviewStats(null);
+    } finally {
+      setLoadingReviews(false);
+      console.log('🏁 ProfileScreen: Finished loading reviews (loadingReviews set to false)');
     }
   };
 
@@ -238,7 +296,8 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
     try {
       await Promise.all([
         loadBalance(),
-        loadTransactions()
+        loadTransactions(),
+        loadReviews()
       ]);
       console.log('✅ Profile data refreshed');
     } catch (error) {
@@ -333,6 +392,54 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
               </TouchableOpacity>
             </View>
           )}
+        </View>
+        
+        {/* Reviews Section - Simplified */}
+        <View style={styles.section}>
+          <View style={styles.sectionHeader}>
+            <View style={styles.sectionHeaderLeft}>
+              <View style={styles.sectionIconContainer}>
+                <Ionicons name="star-outline" size={24} color="#007AFF" />
+              </View>
+              <Text style={styles.sectionTitle}>Driver Rating</Text>
+            </View>
+          </View>
+
+          <View style={styles.sectionContent}>
+            {loadingReviews ? (
+              <View style={styles.loadingContainer}>
+                <ActivityIndicator color="#007AFF" />
+                <Text style={styles.loadingText}>Loading rating...</Text>
+              </View>
+            ) : reviewStats && reviewStats.totalReviews > 0 ? (
+              <View style={styles.simpleRatingContainer}>
+                <View style={styles.ratingDisplay}>
+                  <Text style={styles.ratingNumber}>{reviewStats.averageRating.toFixed(1)}</Text>
+                  <View style={styles.starsRow}>
+                    {[1, 2, 3, 4, 5].map((star) => (
+                      <Ionicons
+                        key={star}
+                        name={star <= Math.round(reviewStats.averageRating) ? 'star' : 'star-outline'}
+                        size={24}
+                        color="#FFD700"
+                      />
+                    ))}
+                  </View>
+                  <Text style={styles.reviewCount}>
+                    Based on {reviewStats.totalReviews} review{reviewStats.totalReviews !== 1 ? 's' : ''}
+                  </Text>
+                </View>
+              </View>
+            ) : (
+              <View style={styles.noRatingContainer}>
+                <Ionicons name="star-outline" size={48} color="#CCC" />
+                <Text style={styles.noRatingText}>No rating yet</Text>
+                <Text style={styles.noRatingSubtext}>
+                  Complete deliveries to start receiving customer reviews
+                </Text>
+              </View>
+            )}
+          </View>
         </View>
         
         {/* Combined Payment Section */}
@@ -956,5 +1063,166 @@ const styles = StyleSheet.create({
     height: 8,
     borderRadius: 4,
     marginRight: 12,
+  },
+  // Review styles
+  reviewsContainer: {
+    marginTop: 8,
+  },
+  reviewStatsContainer: {
+    backgroundColor: '#f8f9fa',
+    borderRadius: 12,
+    padding: 16,
+    marginBottom: 16,
+  },
+  averageRatingContainer: {
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  averageRatingNumber: {
+    fontSize: 36,
+    fontWeight: 'bold',
+    color: '#333',
+    marginBottom: 4,
+  },
+  starsContainer: {
+    flexDirection: 'row',
+    marginBottom: 4,
+  },
+  totalReviewsText: {
+    fontSize: 14,
+    color: '#666',
+  },
+  starBreakdown: {
+    marginTop: 8,
+  },
+  starBreakdownRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 6,
+  },
+  starLabel: {
+    fontSize: 12,
+    color: '#666',
+    width: 24,
+  },
+  progressBarContainer: {
+    flex: 1,
+    height: 8,
+    backgroundColor: '#e9ecef',
+    borderRadius: 4,
+    marginHorizontal: 8,
+  },
+  progressBar: {
+    height: '100%',
+    backgroundColor: '#FFD700',
+    borderRadius: 4,
+  },
+  starCount: {
+    fontSize: 12,
+    color: '#666',
+    width: 20,
+    textAlign: 'right',
+  },
+  reviewsList: {
+    marginTop: 8,
+  },
+  reviewsListTitle: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#333',
+    marginBottom: 12,
+  },
+  reviewItem: {
+    backgroundColor: '#fff',
+    borderRadius: 8,
+    padding: 12,
+    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: '#e9ecef',
+  },
+  reviewHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 6,
+  },
+  reviewStars: {
+    flexDirection: 'row',
+  },
+  reviewDate: {
+    fontSize: 12,
+    color: '#666',
+  },
+  reviewNote: {
+    fontSize: 14,
+    color: '#333',
+    fontStyle: 'italic',
+    lineHeight: 18,
+  },
+  noReviewsContainer: {
+    alignItems: 'center',
+    paddingVertical: 32,
+  },
+  noReviewsText: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: '#666',
+    marginTop: 12,
+    marginBottom: 4,
+  },
+  noReviewsSubtext: {
+    fontSize: 14,
+    color: '#999',
+    textAlign: 'center',
+    lineHeight: 20,
+  },
+  // Simplified rating styles
+  simpleRatingContainer: {
+    alignItems: 'center',
+    paddingVertical: 20,
+  },
+  ratingDisplay: {
+    alignItems: 'center',
+  },
+  ratingNumber: {
+    fontSize: 42,
+    fontWeight: 'bold',
+    color: '#333',
+    marginBottom: 8,
+  },
+  starsRow: {
+    flexDirection: 'row',
+    marginBottom: 12,
+  },
+  reviewCount: {
+    fontSize: 16,
+    color: '#666',
+    textAlign: 'center',
+  },
+  noRatingContainer: {
+    alignItems: 'center',
+    paddingVertical: 32,
+  },
+  noRatingText: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: '#666',
+    marginTop: 12,
+    marginBottom: 4,
+  },
+  noRatingSubtext: {
+    fontSize: 14,
+    color: '#999',
+    textAlign: 'center',
+    lineHeight: 20,
+  },
+  loadingContainer: {
+    alignItems: 'center',
+    paddingVertical: 20,
+  },
+  loadingText: {
+    fontSize: 14,
+    color: '#666',
+    marginTop: 8,
   },
 }); 
