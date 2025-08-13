@@ -114,7 +114,7 @@ export default function AddressInput({
                 style={styles.predictionItem}
                 onPress={() => handleSelectAddress(prediction.place_id)}
               >
-                <Ionicons name="location-outline" size={16} color="#007AFF" />
+                <Ionicons name="location-outline" size={16} color="#434fa8" />
                 <Text style={styles.predictionText} numberOfLines={2}>
                   {prediction.description}
                 </Text>

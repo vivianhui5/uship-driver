@@ -7,60 +7,12 @@ const MessageItem = ({
   isMyMessage, 
   currentUser, 
   onAcceptNegotiation, 
-  onRejectNegotiation,
-  onReviewSubmitted 
+  onRejectNegotiation
 }) => {
   const isSystemMessage = message.senderId === 'system';
   const isNegotiationMessage = message.messageType === 'negotiation';
   const isNegotiationResponse = message.messageType === 'negotiation_response';
-  const isReviewRequest = message.messageType === 'review_request';
   
-  // Review request messages - show as regular message since customer will handle the interface
-  if (isReviewRequest) {
-    // For driver: show that review request was sent
-    // For customer: they'll handle this in their app
-    const isDriver = currentUser?.id === message.senderId;
-    
-    return (
-      <View style={[
-        styles.messageContainer,
-        isMyMessage ? styles.myMessageContainer : styles.theirMessageContainer
-      ]}>
-        <View style={[
-          styles.messageBubble,
-          styles.reviewRequestBubble,
-          isMyMessage ? styles.myReviewRequestBubble : styles.theirReviewRequestBubble
-        ]}>
-          {!isMyMessage && (
-            <Text style={styles.senderName}>{message.senderName}</Text>
-          )}
-          <Text style={[
-            styles.messageText,
-            isMyMessage ? styles.myMessageText : styles.theirMessageText
-          ]}>
-            {message.message}
-          </Text>
-          
-          {/* Show status for drivers */}
-          {isDriver && (
-            <View style={styles.reviewRequestStatus}>
-              <Text style={styles.reviewRequestStatusText}>
-                {message.reviewData?.status === 'completed' ? '✅ Customer reviewed' : '⏳ Waiting for review'}
-              </Text>
-            </View>
-          )}
-          
-          <Text style={[
-            styles.messageTime,
-            isMyMessage ? styles.myMessageTime : styles.theirMessageTime
-          ]}>
-            {formatTime(message.createdAt)}
-          </Text>
-        </View>
-      </View>
-    );
-  }
-
   // System messages appear in the center
   if (isSystemMessage) {
     return (
@@ -131,7 +83,7 @@ const MessageItem = ({
                 styles.negotiationStatusText,
                 {
                   color: message.negotiationData.status === 'accept' ? '#28a745' :
-                        message.negotiationData.status === 'reject' ? '#dc3545' : '#007AFF'
+                        message.negotiationData.status === 'reject' ? '#dc3545' : '#434fa8'
                 }
               ]}>
                 {message.negotiationData.status === 'accept' ? '✅ Accepted' :
@@ -197,7 +149,7 @@ const styles = StyleSheet.create({
     borderRadius: 18,
   },
   myMessageBubble: {
-    backgroundColor: '#007AFF',
+            backgroundColor: '#434fa8',
     borderBottomRightRadius: 4,
   },
   theirMessageBubble: {
@@ -252,8 +204,8 @@ const styles = StyleSheet.create({
     borderColor: '#FFA500',
   },
   myNegotiationBubble: {
-    backgroundColor: '#E6F3FF',
-    borderColor: '#007AFF',
+            backgroundColor: '#f0f4ff',
+            borderColor: '#434fa8',
   },
   theirNegotiationBubble: {
     backgroundColor: '#FFF9E6',
@@ -305,28 +257,6 @@ const styles = StyleSheet.create({
   negotiationStatusText: {
     fontSize: 12,
     fontWeight: 'bold',
-  },
-  reviewRequestBubble: {
-    borderWidth: 1,
-    borderColor: '#FFD700',
-  },
-  myReviewRequestBubble: {
-    backgroundColor: '#FFF9E6',
-  },
-  theirReviewRequestBubble: {
-    backgroundColor: '#F0F7FF',
-  },
-  reviewRequestStatus: {
-    marginTop: 8,
-    padding: 6,
-    borderRadius: 6,
-    backgroundColor: 'rgba(0,0,0,0.05)',
-  },
-  reviewRequestStatusText: {
-    fontSize: 11,
-    fontWeight: '500',
-    color: '#666',
-    textAlign: 'center',
   },
 });
 

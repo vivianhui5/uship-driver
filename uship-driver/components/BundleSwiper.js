@@ -287,7 +287,7 @@ const styles = StyleSheet.create({
   bundleValue: {
     fontSize: 16,
     fontWeight: '600',
-    color: '#007AFF',
+    color: '#434fa8',
   },
   mapContainer: {
     height: 200,
@@ -321,7 +321,7 @@ const styles = StyleSheet.create({
   packagePrice: {
     fontSize: 14,
     fontWeight: '500',
-    color: '#007AFF',
+    color: '#434fa8',
   },
   orderCard: {
     marginBottom: 0,

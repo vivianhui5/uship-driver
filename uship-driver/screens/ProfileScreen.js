@@ -12,14 +12,14 @@ import {
   Platform,
   ActivityIndicator,
   Linking,
-  RefreshControl
+  RefreshControl,
+  SafeAreaView
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
 import StripeConnectSetup from '../components/StripeConnectSetup';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { app } from '../config/firebase';
-import ScreenHeader from '../components/ScreenHeader';
 
 export default function ProfileScreen({ currentUser, onLogout, navigation }) {
   const { refreshProfile } = useAuth();
@@ -29,7 +29,6 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
   // Edit profile modal states
   const [showEditProfileModal, setShowEditProfileModal] = useState(false);
   const [editingProfile, setEditingProfile] = useState(false);
-  const [isProfileExpanded, setIsProfileExpanded] = useState(false);
   const [profileForm, setProfileForm] = useState({
     username: '',
     email: '',
@@ -49,7 +48,7 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
   const [loadingTransactions, setLoadingTransactions] = useState(false);
   const [activePaymentTab, setActivePaymentTab] = useState('setup'); // 'setup' or 'history'
   
-  // Reviews state
+  // Reviews state - get from currentUser object
   const [reviewStats, setReviewStats] = useState(null);
   const [loadingReviews, setLoadingReviews] = useState(false);
 
@@ -91,54 +90,25 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
 
   const loadReviews = async () => {
     try {
-      console.log('🔄 ProfileScreen: Starting to load reviews');
       setLoadingReviews(true);
       
-      // Ensure we have a valid user ID
-      if (!currentUser?.id) {
-        console.warn('⚠️ ProfileScreen: No current user ID available for loading reviews');
-        console.log('📄 ProfileScreen: currentUser object:', currentUser);
-        setReviews([]);
-        setReviewStats(null);
-        return;
-      }
-      
-      console.log('✅ ProfileScreen: Valid user ID found:', currentUser.id);
-      console.log('👤 ProfileScreen: Current user details:', {
-        id: currentUser.id,
-        email: currentUser.email,
-        username: currentUser.username
-      });
-      
-      console.log('📦 ProfileScreen: Importing simplified rating function');
-      const { getDriverRating } = await import('../services/reviewService');
-      
-      console.log('⭐ ProfileScreen: Getting driver rating from driver document');
-      const ratingData = await getDriverRating(currentUser.id);
-      
-      console.log('📥 ProfileScreen: Received rating data:', ratingData);
-      
-      // Convert rating data to expected stats format
-      const statsData = {
-        averageRating: ratingData.averageRating,
-        totalReviews: ratingData.totalReviews,
-        starCounts: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 } // We don't have individual star counts, just overall average
+      // Get rating data from currentUser object
+      const ratingData = {
+        averageRating: currentUser.averageRating || 0,
+        totalReviews: currentUser.totalReviews || 0
       };
       
-      setReviewStats(statsData);
-      console.log('✅ ProfileScreen: Successfully set reviews and stats state');
+      // Only show reviews if we have data
+      if (ratingData.totalReviews > 0) {
+        setReviewStats(ratingData);
+      } else {
+        setReviewStats(null);
+      }
     } catch (error) {
-      console.error('❌ ProfileScreen: Error loading reviews:', {
-        message: error.message,
-        code: error.code,
-        stack: error.stack,
-        currentUserId: currentUser?.id,
-        currentUserEmail: currentUser?.email
-      });
+      console.error('Error loading reviews:', error);
       setReviewStats(null);
     } finally {
       setLoadingReviews(false);
-      console.log('🏁 ProfileScreen: Finished loading reviews (loadingReviews set to false)');
     }
   };
 
@@ -316,215 +286,115 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
   };
 
   return (
-    <View style={styles.container}>
-      <ScreenHeader
-        icon="person-outline"
-        title="Profile"
-      />
+    <SafeAreaView style={styles.container}>
+      {/* Clean Header */}
+      <View style={styles.header}>
+        <View style={styles.headerContent}>
+          <View>
+            <Text style={styles.headerTitle}>Profile</Text>
+            <Text style={styles.headerSubtitle}>
+              {currentUser?.username || 'Driver'}
+            </Text>
+          </View>
+          <TouchableOpacity style={styles.settingsButton} onPress={handleEditProfile}>
+            <Ionicons name="settings-outline" size={20} color="#434fa8" />
+          </TouchableOpacity>
+        </View>
+      </View>
 
       <ScrollView 
         style={styles.content}
+        showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
-            colors={['#007AFF']}
-            tintColor="#007AFF"
+            tintColor="#434fa8"
+            colors={["#434fa8"]}
           />
         }
       >
-        {/* Profile Info Section */}
-        <View style={styles.section}>
-          <TouchableOpacity 
-            style={styles.sectionHeader}
-            onPress={() => setIsProfileExpanded(!isProfileExpanded)}
-          >
-            <View style={styles.sectionHeaderLeft}>
-              <View style={styles.sectionIconContainer}>
-                <Ionicons name="person-outline" size={24} color="#007AFF" />
-              </View>
-              <View>
-                <Text style={styles.sectionTitle}>Profile Information</Text>
-                <Text style={styles.sectionSubtext}>
-                  Manage your personal information.
+        
+        {/* Main Profile Display */}
+        <View style={styles.profileDisplay}>
+            <View style={styles.profileAvatar}>
+              <Text style={styles.avatarText}>
+                {currentUser?.username?.charAt(0)?.toUpperCase() || 'D'}
+              </Text>
+            </View>
+          
+              <Text style={styles.profileName}>{currentUser?.username}</Text>
+              <Text style={styles.profileEmail}>{currentUser?.email}</Text>
+          
+          {/* Reviews Section */}
+          <View style={styles.reviewsSection}>
+          {loadingReviews ? (
+            <View style={styles.loadingState}>
+                <ActivityIndicator size="small" color="#434fa8" />
+                <Text style={styles.loadingText}>Loading reviews...</Text>
+            </View>
+            ) : reviewStats ? (
+              <View style={styles.ratingDisplay}>
+                <View style={styles.starsContainer}>
+                  {Array.from({ length: 5 }).map((_, index) => (
+                    <Ionicons
+                      key={index}
+                      name={index < reviewStats.averageRating ? 'star' : 'star-outline'}
+                      size={24}
+                      color="#f59e0b"
+                    />
+                  ))}
+                </View>
+                <Text style={styles.ratingScore}>
+                  {reviewStats.averageRating.toFixed(1)}
                 </Text>
-              </View>
+              <Text style={styles.reviewCount}>
+                  {reviewStats.totalReviews} reviews
+              </Text>
             </View>
-            <View style={styles.sectionHeaderRight}>
-              <Ionicons
-                name={isProfileExpanded ? 'chevron-up' : 'chevron-down'}
-                size={20}
-                color="#666"
-              />
-            </View>
-          </TouchableOpacity>
-
-          {isProfileExpanded && (
-            <View style={styles.sectionContent}>
-              <View style={styles.profileInfo}>
-                <View style={styles.infoRow}>
-                  <Text style={styles.infoLabel}>Username</Text>
-                  <Text style={styles.infoValue}>{currentUser?.username || 'Not set'}</Text>
-                </View>
-
-                <View style={styles.infoRow}>
-                  <Text style={styles.infoLabel}>Email</Text>
-                  <Text style={styles.infoValue}>{currentUser?.email || 'Not set'}</Text>
-                </View>
-                
-                <View style={styles.infoRow}>
-                  <Text style={styles.infoLabel}>Phone</Text>
-                  <Text style={styles.infoValue}>{currentUser?.phoneNumber || 'Not set'}</Text>
-                </View>
-                
-                <View style={styles.infoRow}>
-                  <Text style={styles.infoLabel}>Role</Text>
-                  <Text style={styles.infoValue}>{currentUser?.role || 'Driver'}</Text>
-                </View>
-              </View>
-
-              <TouchableOpacity
-                style={styles.editButton}
-                onPress={handleEditProfile}
-              >
-                <Ionicons name="pencil" size={20} color="#fff" />
-                <Text style={styles.editButtonText}>Edit Profile</Text>
-              </TouchableOpacity>
+          ) : (
+            <View style={styles.emptyRating}>
+                <Ionicons name="star-outline" size={24} color="#d1d5db" />
+              <Text style={styles.emptyRatingText}>No reviews yet</Text>
+              <Text style={styles.emptyRatingSubtext}>
+                Complete deliveries to get rated
+              </Text>
             </View>
           )}
-        </View>
-        
-        {/* Reviews Section - Simplified */}
-        <View style={styles.section}>
-          <View style={styles.sectionHeader}>
-            <View style={styles.sectionHeaderLeft}>
-              <View style={styles.sectionIconContainer}>
-                <Ionicons name="star-outline" size={24} color="#007AFF" />
-              </View>
-              <Text style={styles.sectionTitle}>Driver Rating</Text>
             </View>
           </View>
 
-          <View style={styles.sectionContent}>
-            {loadingReviews ? (
-              <View style={styles.loadingContainer}>
-                <ActivityIndicator color="#007AFF" />
-                <Text style={styles.loadingText}>Loading rating...</Text>
-              </View>
-            ) : reviewStats && reviewStats.totalReviews > 0 ? (
-              <View style={styles.simpleRatingContainer}>
-                <View style={styles.ratingDisplay}>
-                  <Text style={styles.ratingNumber}>{reviewStats.averageRating.toFixed(1)}</Text>
-                  <View style={styles.starsRow}>
-                    {[1, 2, 3, 4, 5].map((star) => (
-                      <Ionicons
-                        key={star}
-                        name={star <= Math.round(reviewStats.averageRating) ? 'star' : 'star-outline'}
-                        size={24}
-                        color="#FFD700"
-                      />
-                    ))}
-                  </View>
-                  <Text style={styles.reviewCount}>
-                    Based on {reviewStats.totalReviews} review{reviewStats.totalReviews !== 1 ? 's' : ''}
-                  </Text>
-                </View>
-              </View>
-            ) : (
-              <View style={styles.noRatingContainer}>
-                <Ionicons name="star-outline" size={48} color="#CCC" />
-                <Text style={styles.noRatingText}>No rating yet</Text>
-                <Text style={styles.noRatingSubtext}>
-                  Complete deliveries to start receiving customer reviews
-                </Text>
-              </View>
-            )}
-          </View>
-        </View>
-        
-        {/* Combined Payment Section */}
-        <View style={styles.section}>
-          <View style={styles.sectionHeader}>
-            <View style={styles.sectionHeaderLeft}>
-              <View style={styles.sectionIconContainer}>
-                <Ionicons name="wallet-outline" size={24} color="#007AFF" />
-              </View>
-              <Text style={styles.sectionTitle}>Payments</Text>
-            </View>
-          </View>
-
-          {/* Payment Section Content */}
-          <View style={styles.sectionContent}>
-            <View style={styles.paymentToggle}>
-              <TouchableOpacity
-                style={[
-                  styles.toggleButton,
-                  activePaymentTab === 'setup' && styles.toggleButtonActive
-                ]}
-                onPress={() => setActivePaymentTab('setup')}
-              >
-                <Ionicons 
-                  name="card-outline" 
-                  size={20} 
-                  color={activePaymentTab === 'setup' ? '#fff' : '#007AFF'} 
-                />
-                <Text style={[
-                  styles.toggleButtonText,
-                  activePaymentTab === 'setup' && styles.toggleButtonTextActive
-                ]}>Payment Setup</Text>
+        {/* Quick Actions */}
+        <View style={styles.quickActions}>
+          <TouchableOpacity style={styles.actionButton} onPress={handleEditProfile}>
+            <Ionicons name="pencil" size={20} color="#434fa8" />
+            <Text style={styles.actionButtonText}>Edit Information</Text>
               </TouchableOpacity>
               
               <TouchableOpacity
-                style={[
-                  styles.toggleButton,
-                  activePaymentTab === 'history' && styles.toggleButtonActive
-                ]}
-                onPress={() => setActivePaymentTab('history')}
-              >
-                <Ionicons 
-                  name="time-outline" 
-                  size={20} 
-                  color={activePaymentTab === 'history' ? '#fff' : '#007AFF'} 
-                />
-                <Text style={[
-                  styles.toggleButtonText,
-                  activePaymentTab === 'history' && styles.toggleButtonTextActive
-                ]}>Activity</Text>
+            style={styles.actionButton} 
+            onPress={() => balance ? handleUpdateBankAccount() : setShowStripeConnectModal(true)}
+            disabled={updatingBankAccount}
+          >
+            <Ionicons name="card-outline" size={20} color="#434fa8" />
+            <Text style={styles.actionButtonText}>
+              {updatingBankAccount 
+                ? 'Updating...' 
+                : balance 
+                  ? 'Edit Payment' 
+                  : 'Set Up Payment'
+              }
+            </Text>
               </TouchableOpacity>
             </View>
 
-            {/* Rest of the payment section content */}
-            {activePaymentTab === 'setup' ? (
-              <View>
-                {loadingBalance ? (
-                  <View style={styles.balanceContainer}>
-                    <ActivityIndicator color="#007AFF" />
-                  </View>
-                ) : balance ? (
-                  <View style={styles.balanceContainer}>
-                    <View style={styles.balanceRow}>
-                      <Text style={styles.balanceLabel}>Available Balance</Text>
+        {/* Balance Display (only when payment is set up) */}
+        {balance && (
+          <View style={styles.balanceCard}>
+            <Text style={styles.balanceTitle}>Available Balance</Text>
                       <Text style={styles.balanceAmount}>
-                        ${balance.available.toFixed(2)} {balance.currency.toUpperCase()}
+              ${balance.available.toFixed(2)}
                       </Text>
-                    </View>
-                    <View style={styles.balanceRow}>
-                      <Text style={styles.balanceLabel}>Pending Balance</Text>
-                      <Text style={styles.balanceAmount}>
-                        ${balance.pending.toFixed(2)} {balance.currency.toUpperCase()}
-                      </Text>
-                    </View>
-                    <View style={styles.bankAccountActions}>
-                      <TouchableOpacity
-                        style={[styles.updateBankButton, updatingBankAccount && styles.updateBankButtonDisabled]}
-                        onPress={handleUpdateBankAccount}
-                        disabled={updatingBankAccount}
-                      >
-                        <Ionicons name="card-outline" size={20} color="#fff" />
-                        <Text style={styles.updateBankButtonText}>
-                          {updatingBankAccount ? 'Updating...' : 'Update Bank Account'}
-                        </Text>
-                      </TouchableOpacity>
                       {balance.available > 0 && (
                         <TouchableOpacity
                           style={[styles.cashOutButton, processingPayout && styles.cashOutButtonDisabled]}
@@ -533,82 +403,19 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
                         >
                           <Ionicons 
                             name="cash-outline" 
-                            size={22} 
-                            color={processingPayout ? '#ccc' : '#fff'} 
+                  size={20} 
+                  color="#fff" 
                           />
-                          <Text style={[
-                            styles.cashOutButtonText,
-                            processingPayout && { color: '#ccc' }
-                          ]}>
+                <Text style={styles.cashOutButtonText}>
                             {processingPayout ? 'Processing...' : 'Cash Out'}
                           </Text>
                         </TouchableOpacity>
                       )}
                     </View>
-                  </View>
-                ) : (
-                  <Text style={styles.setupPrompt}>
-                    Please set up your payment account to receive payments
-                  </Text>
-                )}
-                
-                <TouchableOpacity
-                  style={styles.paymentButton}
-                  onPress={() => setShowStripeConnectModal(true)}
-                >
-                  <Ionicons name="card-outline" size={20} color="#fff" />
-                  <Text style={styles.paymentButtonText}>
-                    {balance ? 'Manage Payment Account' : 'Set Up Payment Account'}
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            ) : (
-              <View style={styles.transactionContainer}>
-                {loadingTransactions ? (
-                  <ActivityIndicator color="#007AFF" style={styles.loader} />
-                ) : transactions.length === 0 ? (
-                  <Text style={styles.emptyText}>No transactions yet</Text>
-                ) : (
-                  <ScrollView 
-                    style={styles.transactionScroll}
-                    nestedScrollEnabled={true}
-                    showsVerticalScrollIndicator={false}
-                  >
-                    <View style={styles.transactionList}>
-                      {transactions.map(transaction => (
-                        <View key={transaction.id} style={styles.transactionItem}>
-                          <View style={styles.transactionLeft}>
-                            <View style={[
-                              styles.transactionTypeIndicator,
-                              { backgroundColor: transaction.type === 'transfer' ? '#28a745' : '#007AFF' }
-                            ]} />
-                            <View style={styles.transactionInfo}>
-                              <Text style={styles.transactionDescription}>
-                                {transaction.description}
-                              </Text>
-                              <Text style={styles.transactionDate}>
-                                {formatDate(transaction.created)}
-                              </Text>
-                            </View>
-                          </View>
-                          <Text style={[
-                            styles.transactionAmount,
-                            { color: transaction.type === 'transfer' ? '#28a745' : '#007AFF' }
-                          ]}>
-                            {transaction.type === 'transfer' ? '+' : '-'}${transaction.amount.toFixed(2)}
-                          </Text>
-                        </View>
-                      ))}
-                    </View>
-                  </ScrollView>
-                )}
-              </View>
-            )}
-          </View>
-        </View>
+        )}
 
         {/* Logout Section */}
-        <View style={styles.section}>
+        <View style={styles.logoutSection}>
           <TouchableOpacity
             style={styles.logoutButton}
             onPress={onLogout}
@@ -691,137 +498,229 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
         onClose={() => setShowStripeConnectModal(false)}
         currentUser={currentUser}
       />
-    </View>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#f5f5f5',
-    marginTop: Platform.OS === 'ios' ? 50 : 40,
+    backgroundColor: '#f8fafc',
   },
   content: {
     flex: 1,
   },
-  section: {
-    backgroundColor: '#fff',
-    marginTop: 20,
-    padding: 20,
-    borderRadius: 10,
-    marginHorizontal: 20,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 3,
+  
+  // Clean Header
+  header: {
+    paddingHorizontal: 24,
+    paddingTop: 16,
+    paddingBottom: 8,
   },
-  sectionHeader: {
+  headerContent: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingBottom: 15,
   },
-  sectionHeaderLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flex: 1,
-    marginRight: 50,
+  headerTitle: {
+    fontSize: 28,
+    fontWeight: '700',
+    color: '#1f2937',
+    marginBottom: 4,
   },
-  sectionIconContainer: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: '#F0F7FF',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 10,
-  },
-  sectionTitle: {
-    fontSize: 18,
-    fontWeight: '600',
-    color: '#333',
-    marginBottom: 2,
-  },
-  sectionSubtext: {
-    fontSize: 13,
-    color: '#666',
-  },
-  sectionHeaderRight: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: '#f8f9fa',
-    justifyContent: 'center',
-    alignItems: 'center',
-    flexShrink: 0,
-  },
-  sectionContent: {
-    borderTopWidth: 1,
-    borderTopColor: '#E5E5EA',
-    paddingTop: 15,
-  },
-  profileInfo: {
-    marginBottom: 20,
-  },
-  infoRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: '#eee',
-  },
-  infoLabel: {
-    fontSize: 16,
-    color: '#666',
-  },
-  infoValue: {
-    fontSize: 16,
-    color: '#333',
+  headerSubtitle: {
+    fontSize: 15,
+    color: '#6b7280',
     fontWeight: '500',
   },
-  editButton: {
+  settingsButton: {
+    padding: 8,
+    borderRadius: 12,
+    backgroundColor: '#f0f4ff',
+  },
+  
+  // Main Profile Display
+  profileDisplay: {
+    backgroundColor: '#ffffff',
+    marginHorizontal: 24,
+    marginTop: 20,
+    borderRadius: 16,
+    padding: 24,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    elevation: 2,
+    alignItems: 'center',
+  },
+  profileAvatar: {
+    width: 70,
+    height: 70,
+    borderRadius: 35,
+    backgroundColor: '#434fa8',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 15,
+  },
+  avatarText: {
+    fontSize: 28,
+    fontWeight: '700',
+    color: '#ffffff',
+  },
+  profileName: {
+    fontSize: 22,
+    fontWeight: '700',
+    color: '#1f2937',
+    marginBottom: 4,
+  },
+  profileEmail: {
+    fontSize: 16,
+    color: '#6b7280',
+    marginBottom: 15,
+  },
+  reviewsSection: {
+    alignItems: 'center',
+    marginTop: 15,
+  },
+  loadingState: {
+    alignItems: 'center',
+    paddingVertical: 20,
+  },
+  loadingText: {
+    fontSize: 14,
+    color: '#6b7280',
+    marginTop: 8,
+  },
+  ratingDisplay: {
+    alignItems: 'center',
+  },
+  starsContainer: {
+    flexDirection: 'row',
+    marginBottom: 8,
+  },
+  ratingScore: {
+    fontSize: 24,
+    fontWeight: '700',
+    color: '#1f2937',
+    marginBottom: 4,
+  },
+  reviewCount: {
+    fontSize: 14,
+    color: '#6b7280',
+    textAlign: 'center',
+  },
+  emptyRating: {
+    alignItems: 'center',
+    paddingVertical: 16,
+  },
+  emptyRatingText: {
+    fontSize: 16,
+    fontWeight: '500',
+    color: '#6b7280',
+    marginTop: 8,
+    marginBottom: 4,
+  },
+  emptyRatingSubtext: {
+    fontSize: 12,
+    color: '#9ca3af',
+    textAlign: 'center',
+  },
+
+  // Quick Actions
+  quickActions: {
+    flexDirection: 'row',
+    marginHorizontal: 24,
+    marginTop: 16,
+    gap: 12,
+  },
+  actionButton: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#007AFF',
+    backgroundColor: '#ffffff',
+    padding: 16,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#e5e7eb',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  actionButtonText: {
+    color: '#434fa8',
+    fontSize: 14,
+    fontWeight: '600',
+    marginLeft: 8,
+  },
+
+  // Balance Card
+  balanceCard: {
+    backgroundColor: '#ffffff',
+    marginHorizontal: 24,
+    marginTop: 16,
+    borderRadius: 16,
+    padding: 20,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    elevation: 2,
+    alignItems: 'center',
+  },
+  balanceTitle: {
+    fontSize: 16,
+    color: '#6b7280',
+    marginBottom: 8,
+  },
+  balanceAmount: {
+    fontSize: 28,
+    fontWeight: '700',
+    color: '#28a745',
+    marginBottom: 16,
+  },
+  cashOutButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#28a745',
     padding: 12,
     borderRadius: 8,
+    paddingHorizontal: 24,
   },
-  editButtonText: {
+  cashOutButtonDisabled: {
+    opacity: 0.6,
+    backgroundColor: '#48c765',
+  },
+  cashOutButtonText: {
     color: '#fff',
     fontSize: 16,
     fontWeight: '600',
     marginLeft: 8,
   },
-  paymentButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#007AFF',
-    padding: 16,
-    borderRadius: 12,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 3,
-    elevation: 2,
-  },
-  paymentButtonText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '600',
-    marginLeft: 10,
+
+  // Logout Section
+  logoutSection: {
+    marginHorizontal: 24,
+    marginTop: 24,
+    marginBottom: 32,
   },
   logoutButton: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: '#fff',
-    padding: 12,
-    borderRadius: 8,
+    padding: 16,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: '#dc3545',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 2,
+    elevation: 1,
   },
   logoutButtonText: {
     color: '#dc3545',
@@ -829,6 +728,8 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     marginLeft: 8,
   },
+
+  // Modal Styles
   modalContainer: {
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.5)',
@@ -869,7 +770,7 @@ const styles = StyleSheet.create({
     color: '#333',
   },
   saveButton: {
-    backgroundColor: '#007AFF',
+    backgroundColor: '#434fa8',
     padding: 15,
     borderRadius: 8,
     alignItems: 'center',
@@ -882,347 +783,5 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontSize: 16,
     fontWeight: '600',
-  },
-  balanceContainer: {
-    backgroundColor: '#f8f9fa',
-    borderRadius: 12,
-    padding: 20,
-    marginBottom: 20,
-    borderWidth: 1,
-    borderColor: '#e1e5e9',
-  },
-  balanceRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 12,
-    paddingBottom: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: '#e1e5e9',
-  },
-  balanceLabel: {
-    fontSize: 16,
-    color: '#666',
-    fontWeight: '500',
-  },
-  balanceAmount: {
-    fontSize: 18,
-    fontWeight: '600',
-    color: '#333',
-  },
-  setupPrompt: {
-    fontSize: 16,
-    color: '#666',
-    textAlign: 'center',
-    marginBottom: 20,
-    paddingVertical: 10,
-    backgroundColor: '#fff9db',
-    borderRadius: 8,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: '#ffe066',
-  },
-  bankAccountActions: {
-    marginTop: 16,
-    gap: 12,
-  },
-  updateBankButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#6c757d',
-    padding: 16,
-    borderRadius: 12,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 3,
-    elevation: 2,
-  },
-  updateBankButtonDisabled: {
-    opacity: 0.6,
-    backgroundColor: '#8c959d',
-  },
-  updateBankButtonText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '600',
-    marginLeft: 10,
-  },
-  cashOutButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#28a745',
-    padding: 16,
-    borderRadius: 12,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 3,
-    elevation: 2,
-  },
-  cashOutButtonDisabled: {
-    opacity: 0.6,
-    backgroundColor: '#48c765',
-  },
-  cashOutButtonText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '600',
-    marginLeft: 10,
-  },
-  refreshButton: {
-    padding: 8,
-  },
-  refreshingIcon: {
-    opacity: 0.5,
-  },
-  transactionList: {
-    marginTop: 16,
-  },
-  transactionItem: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 16,
-    paddingHorizontal: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: '#e1e5e9',
-    backgroundColor: '#fff',
-    borderRadius: 8,
-    marginBottom: 8,
-  },
-  transactionLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flex: 1,
-  },
-  transactionInfo: {
-    flex: 1,
-  },
-  transactionDescription: {
-    fontSize: 16,
-    fontWeight: '500',
-    color: '#333',
-    marginBottom: 4,
-  },
-  transactionDate: {
-    fontSize: 14,
-    color: '#666',
-  },
-  transactionAmount: {
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  loader: {
-    marginVertical: 20,
-  },
-  emptyText: {
-    textAlign: 'center',
-    color: '#666',
-    marginTop: 12,
-  },
-  paymentToggle: {
-    flexDirection: 'row',
-    backgroundColor: '#f0f2f5',
-    borderRadius: 12,
-    padding: 4,
-    marginBottom: 20,
-  },
-  toggleButton: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderRadius: 10,
-  },
-  toggleButtonActive: {
-    backgroundColor: '#007AFF',
-  },
-  toggleButtonText: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: '#007AFF',
-    marginLeft: 8,
-  },
-  toggleButtonTextActive: {
-    color: '#fff',
-  },
-  transactionContainer: {
-    minHeight: 200,
-    maxHeight: 400,
-  },
-  transactionScroll: {
-    flex: 1,
-  },
-  transactionTypeIndicator: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    marginRight: 12,
-  },
-  // Review styles
-  reviewsContainer: {
-    marginTop: 8,
-  },
-  reviewStatsContainer: {
-    backgroundColor: '#f8f9fa',
-    borderRadius: 12,
-    padding: 16,
-    marginBottom: 16,
-  },
-  averageRatingContainer: {
-    alignItems: 'center',
-    marginBottom: 16,
-  },
-  averageRatingNumber: {
-    fontSize: 36,
-    fontWeight: 'bold',
-    color: '#333',
-    marginBottom: 4,
-  },
-  starsContainer: {
-    flexDirection: 'row',
-    marginBottom: 4,
-  },
-  totalReviewsText: {
-    fontSize: 14,
-    color: '#666',
-  },
-  starBreakdown: {
-    marginTop: 8,
-  },
-  starBreakdownRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 6,
-  },
-  starLabel: {
-    fontSize: 12,
-    color: '#666',
-    width: 24,
-  },
-  progressBarContainer: {
-    flex: 1,
-    height: 8,
-    backgroundColor: '#e9ecef',
-    borderRadius: 4,
-    marginHorizontal: 8,
-  },
-  progressBar: {
-    height: '100%',
-    backgroundColor: '#FFD700',
-    borderRadius: 4,
-  },
-  starCount: {
-    fontSize: 12,
-    color: '#666',
-    width: 20,
-    textAlign: 'right',
-  },
-  reviewsList: {
-    marginTop: 8,
-  },
-  reviewsListTitle: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#333',
-    marginBottom: 12,
-  },
-  reviewItem: {
-    backgroundColor: '#fff',
-    borderRadius: 8,
-    padding: 12,
-    marginBottom: 8,
-    borderWidth: 1,
-    borderColor: '#e9ecef',
-  },
-  reviewHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 6,
-  },
-  reviewStars: {
-    flexDirection: 'row',
-  },
-  reviewDate: {
-    fontSize: 12,
-    color: '#666',
-  },
-  reviewNote: {
-    fontSize: 14,
-    color: '#333',
-    fontStyle: 'italic',
-    lineHeight: 18,
-  },
-  noReviewsContainer: {
-    alignItems: 'center',
-    paddingVertical: 32,
-  },
-  noReviewsText: {
-    fontSize: 18,
-    fontWeight: '600',
-    color: '#666',
-    marginTop: 12,
-    marginBottom: 4,
-  },
-  noReviewsSubtext: {
-    fontSize: 14,
-    color: '#999',
-    textAlign: 'center',
-    lineHeight: 20,
-  },
-  // Simplified rating styles
-  simpleRatingContainer: {
-    alignItems: 'center',
-    paddingVertical: 20,
-  },
-  ratingDisplay: {
-    alignItems: 'center',
-  },
-  ratingNumber: {
-    fontSize: 42,
-    fontWeight: 'bold',
-    color: '#333',
-    marginBottom: 8,
-  },
-  starsRow: {
-    flexDirection: 'row',
-    marginBottom: 12,
-  },
-  reviewCount: {
-    fontSize: 16,
-    color: '#666',
-    textAlign: 'center',
-  },
-  noRatingContainer: {
-    alignItems: 'center',
-    paddingVertical: 32,
-  },
-  noRatingText: {
-    fontSize: 18,
-    fontWeight: '600',
-    color: '#666',
-    marginTop: 12,
-    marginBottom: 4,
-  },
-  noRatingSubtext: {
-    fontSize: 14,
-    color: '#999',
-    textAlign: 'center',
-    lineHeight: 20,
-  },
-  loadingContainer: {
-    alignItems: 'center',
-    paddingVertical: 20,
-  },
-  loadingText: {
-    fontSize: 14,
-    color: '#666',
-    marginTop: 8,
   },
 }); 

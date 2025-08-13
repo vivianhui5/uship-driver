@@ -4,22 +4,24 @@
     "slug": "uship-driver",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/icon.png",
+    "icon": "./assets/DriverLogo.png",
     "userInterfaceStyle": "light",
     "newArchEnabled": true,
     "splash": {
-      "image": "./assets/splash-icon.png",
+      "image": "./assets/DriverLogo.png",
       "resizeMode": "contain",
-      "backgroundColor": "#ffffff"
+      "backgroundColor": "#434fa8"
     },
     "ios": {
       "supportsTablet": true,
       "infoPlist": {
-        "NSLocationWhenInUseUsageDescription": "Allow BoxRides to use your location to track deliveries.",
-        "NSLocationAlwaysUsageDescription": "Allow BoxRides to use your location to track deliveries.",
+        "NSLocationWhenInUseUsageDescription": "Allow BoxRides Driver to use your location to track deliveries and navigate to pickup/delivery locations.",
+        "NSLocationAlwaysUsageDescription": "Allow BoxRides Driver to use your location in the background to track deliveries and provide real-time updates.",
+        "NSCameraUsageDescription": "Allow BoxRides Driver to access your camera to scan delivery barcodes, take package photos for verification, and document delivery conditions.",
+        "NSMicrophoneUsageDescription": "Allow BoxRides Driver to access your microphone for voice messages and customer communication during deliveries.",
+        "NSPhotoLibraryUsageDescription": "Allow BoxRides Driver to access your photo library to attach delivery confirmation images, package documentation, and delivery proof photos.",
+        "NSPhotoLibraryAddUsageDescription": "Allow BoxRides Driver to save photos to your library for delivery documentation and record keeping.",
         "UIBackgroundModes": [
-          "location",
-          "fetch",
           "location",
           "fetch"
         ]
@@ -28,30 +30,45 @@
     },
     "android": {
       "adaptiveIcon": {
-        "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#ffffff"
+        "foregroundImage": "./assets/DriverLogo.png",
+        "backgroundColor": "#434fa8"
       },
       "edgeToEdgeEnabled": true,
       "permissions": [
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION",
-        "android.permission.ACCESS_COARSE_LOCATION",
-        "android.permission.ACCESS_FINE_LOCATION",
-        "ACCESS_COARSE_LOCATION",
-        "ACCESS_FINE_LOCATION",
-        "android.permission.ACCESS_COARSE_LOCATION",
-        "android.permission.ACCESS_FINE_LOCATION"
+        "ACCESS_BACKGROUND_LOCATION",
+        "CAMERA",
+        "READ_EXTERNAL_STORAGE",
+        "WRITE_EXTERNAL_STORAGE",
+        "RECORD_AUDIO",
+        "INTERNET",
+        "ACCESS_NETWORK_STATE",
+        "VIBRATE",
+        "SYSTEM_ALERT_WINDOW"
       ],
       "package": "com.boxrides.driver"
     },
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/DriverLogo.png"
     },
     "plugins": [
       [
         "expo-location",
         {
-          "locationAlwaysAndWhenInUsePermission": "Allow BoxRides to use your location to track deliveries."
+          "locationAlwaysAndWhenInUsePermission": "Allow BoxRides Driver to use your location to track deliveries and navigate to pickup/delivery locations."
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow BoxRides Driver to access your camera to scan delivery barcodes, take package photos for verification, and document delivery conditions."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow BoxRides Driver to access your photo library to attach delivery confirmation images and package documentation."
         }
       ],
       "expo-maps"

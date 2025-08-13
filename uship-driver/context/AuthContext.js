@@ -18,6 +18,7 @@ export const AuthProvider = ({ children }) => {
   const [currentUser, setCurrentUser] = useState(null);
   const [userProfile, setUserProfile] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [authChecked, setAuthChecked] = useState(false);
 
   // Sign up function
   const signup = async (email, password) => {
@@ -56,12 +57,20 @@ export const AuthProvider = ({ children }) => {
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      console.log('🔐 Auth state changed:', user ? 'User logged in' : 'No user');
+      
       setCurrentUser(user);
+      
       if (user) {
+        // User is authenticated, check profile
         await checkUserProfile(user);
       } else {
+        // No user, clear profile
         setUserProfile(null);
       }
+      
+      // Mark that we've completed the initial auth check
+      setAuthChecked(true);
       setLoading(false);
     });
 
@@ -75,9 +84,13 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
+  // Only show children after auth has been checked AND loading is complete
+  const shouldRender = authChecked && !loading;
+
   const value = {
     currentUser,
     userProfile,
+    loading: !shouldRender, // Expose loading state to components
     login,
     signup,
     logout,
@@ -86,7 +99,7 @@ export const AuthProvider = ({ children }) => {
 
   return (
     <AuthContext.Provider value={value}>
-      {!loading && children}
+      {shouldRender && children}
     </AuthContext.Provider>
   );
 }; 

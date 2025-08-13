@@ -215,13 +215,13 @@ const DeadlinePicker = ({
     <>
       <View style={[styles.section, style]}>
         <View style={styles.sectionHeader}>
-          <Ionicons name="time-outline" size={20} color="#007AFF" />
+                      <Ionicons name="time-outline" size={20} color="#434fa8" />
           <Text style={styles.sectionTitle}>Delivery Deadline</Text>
           <View style={styles.switchContainer}>
             <Text style={styles.optionalText}>Optional</Text>
             <Switch
-              trackColor={{ false: '#e0e0e0', true: '#c3d9ff' }}
-              thumbColor={hasDeadline ? '#007AFF' : '#f4f3f4'}
+              trackColor={{ false: '#e0e0e0', true: '#f0f4ff' }}
+              thumbColor={hasDeadline ? '#434fa8' : '#f4f3f4'}
               ios_backgroundColor="#e0e0e0"
               onValueChange={onToggleDeadline}
               value={hasDeadline}
@@ -239,7 +239,7 @@ const DeadlinePicker = ({
               onPress={() => setShowDatePicker(true)}
             >
               <View style={styles.pickerContent}>
-                <Ionicons name="calendar-outline" size={20} color="#007AFF" />
+                <Ionicons name="calendar-outline" size={20} color="#434fa8" />
                 <Text style={styles.pickerLabel}>Date</Text>
                 <Text style={styles.pickerValue}>
                   {selectedDate ? formatDate(selectedDate) : 'Select date'}
@@ -254,7 +254,7 @@ const DeadlinePicker = ({
               onPress={() => setShowTimePicker(true)}
             >
               <View style={styles.pickerContent}>
-                <Ionicons name="time-outline" size={20} color="#007AFF" />
+                <Ionicons name="time-outline" size={20} color="#434fa8" />
                 <Text style={styles.pickerLabel}>Time</Text>
                 <Text style={styles.pickerValue}>
                   {selectedDate ? formatTime(selectedDate) : 'Select time'}
@@ -296,13 +296,13 @@ const DeadlinePicker = ({
               {/* Calendar Header */}
               <View style={styles.calendarHeader}>
                 <TouchableOpacity onPress={() => navigateMonth(-1)} style={styles.navButton}>
-                  <Ionicons name="chevron-back" size={24} color="#007AFF" />
+                  <Ionicons name="chevron-back" size={24} color="#434fa8" />
                 </TouchableOpacity>
                 <Text style={styles.monthYear}>
                   {currentMonth.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
                 </Text>
                 <TouchableOpacity onPress={() => navigateMonth(1)} style={styles.navButton}>
-                  <Ionicons name="chevron-forward" size={24} color="#007AFF" />
+                  <Ionicons name="chevron-forward" size={24} color="#434fa8" />
                 </TouchableOpacity>
               </View>
 
@@ -452,7 +452,7 @@ const styles = StyleSheet.create({
   sectionTitle: {
     fontSize: 20,
     fontWeight: 'bold',
-    color: '#007AFF',
+    color: '#434fa8',
     marginLeft: 8,
     flex: 1,
   },
@@ -485,7 +485,7 @@ const styles = StyleSheet.create({
   pickerValue: {
     fontSize: 16,
     fontWeight: '600',
-    color: '#007AFF',
+    color: '#434fa8',
     flex: 1,
   },
   inputLabel: {
@@ -495,11 +495,11 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   summaryContainer: {
-    backgroundColor: '#e8f4fd',
+            backgroundColor: '#f0f4ff',
     padding: 12,
     borderRadius: 8,
     borderLeftWidth: 4,
-    borderLeftColor: '#007AFF',
+            borderLeftColor: '#434fa8',
     marginTop: 8,
   },
   summaryText: {
@@ -594,12 +594,12 @@ const styles = StyleSheet.create({
     margin: 2,
   },
   selectedDay: {
-    backgroundColor: '#007AFF',
+    backgroundColor: '#434fa8',
   },
   todayDay: {
-    backgroundColor: '#f0f8ff',
+            backgroundColor: '#f0f4ff',
     borderWidth: 1,
-    borderColor: '#007AFF',
+    borderColor: '#434fa8',
   },
   otherMonthDay: {
     opacity: 0.3,
@@ -616,7 +616,7 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
   },
   todayText: {
-    color: '#007AFF',
+    color: '#434fa8',
     fontWeight: 'bold',
   },
   otherMonthText: {
@@ -657,9 +657,9 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     height: 50,
-    backgroundColor: 'rgba(0, 122, 255, 0.1)',
+            backgroundColor: 'rgba(67, 79, 168, 0.1)',
     borderWidth: 2,
-    borderColor: '#007AFF',
+    borderColor: '#434fa8',
     borderRadius: 8,
     marginTop: -25,
     zIndex: 1,
@@ -695,8 +695,8 @@ const styles = StyleSheet.create({
     marginVertical: 2,
   },
   selectedAmPm: {
-    backgroundColor: '#007AFF',
-    borderColor: '#007AFF',
+    backgroundColor: '#434fa8',
+    borderColor: '#434fa8',
   },
   ampmText: {
     fontSize: 16,
@@ -707,7 +707,7 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
   },
   confirmButton: {
-    backgroundColor: '#007AFF',
+    backgroundColor: '#434fa8',
     marginHorizontal: 20,
     marginBottom: 20,
     paddingVertical: 15,

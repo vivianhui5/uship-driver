@@ -18,7 +18,7 @@ const ScreenHeader = ({
     ]}>
       <View style={styles.headerContent}>
         {icon && (
-          <Ionicons name={icon} size={28} color="#007AFF" style={styles.headerIcon} />
+          <Ionicons name={icon} size={28} color="#434fa8" style={styles.headerIcon} />
         )}
         <View style={styles.headerText}>
           <Text style={styles.title}>{title}</Text>
@@ -39,14 +39,14 @@ const ScreenHeader = ({
 const styles = StyleSheet.create({
   header: {
     paddingHorizontal: 20,
-    paddingTop: 20,
-    paddingBottom: 25,
+    paddingTop: 8,
+    paddingBottom: 20,
   },
   headerBackground: {
     backgroundColor: '#fff',
     marginHorizontal: 20,
-    marginTop: 20,
-    marginBottom: 20,
+    marginTop: 8,
+    marginBottom: 16,
     borderRadius: 16,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },

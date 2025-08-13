@@ -10,7 +10,9 @@ import {
   Platform,
   ScrollView,
   Dimensions,
-  Animated
+  Animated,
+  SafeAreaView,
+  ActivityIndicator
 } from 'react-native';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { useAuth } from '../context/AuthContext';
@@ -22,7 +24,6 @@ import { getDriverActiveOrders, updateOrderStatus } from '../services/orderServi
 import { startLiveLocationSharing, stopLiveLocationSharing, pauseLiveLocationSharing, resumeLiveLocationSharing } from '../services/locationService';
 import { sendCompleteMessage, createOrFindConversation } from '../services/messagingService';
 import { transferFundsToDriver, processCustomerPayment } from '../services/paymentService';
-import ScreenHeader from '../components/ScreenHeader';
 import { collection, query, where, getDocs } from 'firebase/firestore';
 import { db } from '../config/firebase';
 import { formatDate } from '../utils/dateUtils';
@@ -511,7 +512,7 @@ export default function MyTasksScreen() {
       <View style={styles.orderGroupContainer}>
         <View style={styles.bundleHeader}>
           <View style={styles.bundleHeaderLeft}>
-            <Ionicons name="cube-outline" size={20} color="#007AFF" />
+            <Ionicons name="cube-outline" size={20} color="#434fa8" />
             <Text style={styles.bundleHeaderText}>
               Order {currentIndex + 1} of {orders.length}
             </Text>
@@ -533,7 +534,7 @@ export default function MyTasksScreen() {
                 <Ionicons 
                   name="chevron-back" 
                   size={24} 
-                  color={currentIndex === 0 ? "#ccc" : "#007AFF"} 
+                  color={currentIndex === 0 ? "#ccc" : "#434fa8"} 
                 />
               </TouchableOpacity>
               <TouchableOpacity 
@@ -551,7 +552,7 @@ export default function MyTasksScreen() {
                 <Ionicons 
                   name="chevron-forward" 
                   size={24} 
-                  color={currentIndex === orders.length - 1 ? "#ccc" : "#007AFF"} 
+                  color={currentIndex === orders.length - 1 ? "#ccc" : "#434fa8"} 
                 />
               </TouchableOpacity>
             </View>
@@ -563,13 +564,13 @@ export default function MyTasksScreen() {
             key={currentOrder.id}
             renderRightActions={showNavigation && currentIndex < orders.length - 1 ? () => (
               <View style={styles.swipeActionContainer}>
-                <Ionicons name="chevron-forward" size={24} color="#007AFF" />
+                <Ionicons name="chevron-forward" size={24} color="#434fa8" />
                 <Text style={styles.swipeActionText}>Next Order</Text>
               </View>
             ) : null}
             renderLeftActions={showNavigation && currentIndex > 0 ? () => (
               <View style={styles.swipeActionContainer}>
-                <Ionicons name="chevron-back" size={24} color="#007AFF" />
+                <Ionicons name="chevron-back" size={24} color="#434fa8" />
                 <Text style={styles.swipeActionText}>Previous Order</Text>
               </View>
             ) : null}
@@ -645,35 +646,69 @@ export default function MyTasksScreen() {
 
   if (loading) {
     return (
-      <View style={styles.loadingContainer}>
-        <Text style={styles.loadingText}>Loading your deliveries...</Text>
-      </View>
+      <SafeAreaView style={styles.container}>
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator color="#434fa8" size="large" />
+          <Text style={styles.loadingText}>Loading your deliveries...</Text>
+          <Text style={styles.loadingSubtext}>Please wait</Text>
+        </View>
+      </SafeAreaView>
     );
   }
 
   return (
-    <View style={styles.container}>
-      <ScreenHeader
-        title="My Deliveries"
-      />
+    <SafeAreaView style={styles.container}>
+      {/* Clean Header */}
+      <View style={styles.header}>
+        <View style={styles.headerContent}>
+          <View>
+            <Text style={styles.headerTitle}>My Deliveries</Text>
+            <Text style={styles.headerSubtitle}>
+              {acceptedOrders.length} active • {deliveredOrders.length} completed
+            </Text>
+          </View>
+        </View>
+      </View>
 
-      {renderTabBar()}
+      {/* Clean Tab Bar */}
+      <View style={styles.tabContainer}>
+        <TouchableOpacity
+          style={[styles.tab, activeTab === 'current' && styles.activeTab]}
+          onPress={() => setActiveTab('current')}
+        >
+          <Text style={[styles.tabText, activeTab === 'current' && styles.activeTabText]}>
+            Active ({acceptedOrders.length})
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.tab, activeTab === 'delivered' && styles.activeTab]}
+          onPress={() => setActiveTab('delivered')}
+        >
+          <Text style={[styles.tabText, activeTab === 'delivered' && styles.activeTabText]}>
+            Completed ({deliveredOrders.length})
+          </Text>
+        </TouchableOpacity>
+      </View>
 
       {isEmpty ? (
         <View style={styles.emptyContainer}>
-          <Ionicons 
-            name={activeTab === 'delivered' ? "checkmark-done-circle-outline" : "car-outline"} 
-            size={64} 
-            color="#ccc" 
-          />
-          <Text style={styles.emptyText}>
-            {activeTab === 'delivered' ? 'No delivered packages' : 'No active deliveries'}
-          </Text>
-          <Text style={styles.emptySubtext}>
-            {activeTab === 'delivered' 
-              ? 'Your delivered packages will appear here'
-              : 'Your active deliveries will appear here'}
-          </Text>
+          <View style={styles.emptyState}>
+            <View style={styles.emptyIcon}>
+              <Ionicons 
+                name={activeTab === 'delivered' ? "checkmark-done-circle-outline" : "car-outline"} 
+                size={48} 
+                color="#9ca3af" 
+              />
+            </View>
+            <Text style={styles.emptyTitle}>
+              {activeTab === 'delivered' ? 'No completed deliveries' : 'No active deliveries'}
+            </Text>
+            <Text style={styles.emptyDescription}>
+              {activeTab === 'delivered' 
+                ? 'Your completed deliveries will appear here'
+                : 'Accept deliveries to see them here'}
+            </Text>
+          </View>
         </View>
       ) : (
         <FlatList
@@ -682,63 +717,80 @@ export default function MyTasksScreen() {
           keyExtractor={item => item.id}
           contentContainerStyle={styles.listContainer}
           refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+            <RefreshControl 
+              refreshing={refreshing} 
+              onRefresh={onRefresh}
+              tintColor="#434fa8"
+              colors={["#434fa8"]}
+            />
           }
           showsVerticalScrollIndicator={false}
+          style={styles.list}
         />
       )}
-    </View>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#f8f9fa',
-    marginTop: Platform.OS === 'ios' ? 50 : 40,
+    backgroundColor: '#f8fafc',
   },
+  
+  // Loading State
   loadingContainer: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
+    backgroundColor: '#f8fafc',
   },
   loadingText: {
-    fontSize: 16,
-    color: '#666',
-  },
-  listContainer: {
-    padding: 16,
-  },
-  emptyContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 20,
-  },
-  emptyText: {
     fontSize: 18,
-    color: '#666',
+    fontWeight: '600',
+    color: '#1f2937',
     marginTop: 16,
-    marginBottom: 8,
+    marginBottom: 4,
   },
-  emptySubtext: {
+  loadingSubtext: {
     fontSize: 14,
-    color: '#999',
+    color: '#6b7280',
     textAlign: 'center',
   },
-  tabBarWrapper: {
-    paddingHorizontal: 16,
-    marginBottom: 16,
+  
+  // Clean Header
+  header: {
+    paddingHorizontal: 24,
+    paddingTop: 16,
+    paddingBottom: 8,
   },
-  tabBar: {
+  headerContent: {
+    paddingHorizontal: 0,
+  },
+  headerTitle: {
+    fontSize: 28,
+    fontWeight: '700',
+    color: '#1f2937',
+    marginBottom: 4,
+  },
+  headerSubtitle: {
+    fontSize: 15,
+    color: '#6b7280',
+    fontWeight: '500',
+  },
+  
+  // Clean Tab Bar
+  tabContainer: {
     flexDirection: 'row',
-    padding: 4,
-    gap: 4,
-    backgroundColor: '#fff',
+    backgroundColor: '#ffffff',
+    marginHorizontal: 24,
+    marginTop: 16,
+    marginBottom: 8,
     borderRadius: 12,
+    padding: 4,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
     shadowRadius: 4,
     elevation: 2,
   },
@@ -747,34 +799,61 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     alignItems: 'center',
     borderRadius: 8,
-    backgroundColor: 'transparent',
   },
   activeTab: {
-    backgroundColor: '#007AFF',
+    backgroundColor: '#434fa8',
   },
   tabText: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#666',
+    color: '#6b7280',
   },
   activeTabText: {
-    color: '#fff',
+    color: '#ffffff',
   },
-  header: {
-    padding: 20,
-    backgroundColor: '#fff',
-    borderBottomWidth: 1,
-    borderBottomColor: '#e1e8ed',
+  
+  // List
+  list: {
+    paddingHorizontal: 24,
   },
-  title: {
-    fontSize: 24,
-    fontWeight: 'bold',
-    color: '#1a1a1a',
+  listContainer: {
+    paddingTop: 8,
+    paddingBottom: 24,
   },
-  subtitle: {
-    fontSize: 16,
-    color: '#666',
-    marginTop: 4,
+  
+  // Empty State
+  emptyContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 32,
+    paddingVertical: 40,
+  },
+  emptyState: {
+    alignItems: 'center',
+    maxWidth: 280,
+  },
+  emptyIcon: {
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    backgroundColor: '#f3f4f6',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 20,
+  },
+  emptyTitle: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: '#1f2937',
+    marginBottom: 6,
+    textAlign: 'center',
+  },
+  emptyDescription: {
+    fontSize: 14,
+    color: '#6b7280',
+    textAlign: 'center',
+    lineHeight: 20,
   },
   orderCard: {
     borderRadius: 0,
@@ -799,7 +878,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   chatButton: {
-    backgroundColor: '#007AFF',
+    backgroundColor: '#434fa8',
   },
   completeButton: {
     backgroundColor: '#34C759',
@@ -890,7 +969,7 @@ const styles = StyleSheet.create({
   bundleHeaderText: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#007AFF',
+    color: '#434fa8',
     marginLeft: 8,
   },
   navButton: {
@@ -929,7 +1008,7 @@ const styles = StyleSheet.create({
     opacity: 0.5,
   },
   pageIndicatorDotActive: {
-    backgroundColor: '#007AFF',
+    backgroundColor: '#434fa8',
     opacity: 1,
     transform: [{ scale: 1.2 }],
   },
@@ -941,7 +1020,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   swipeActionText: {
-    color: '#007AFF',
+    color: '#434fa8',
     fontSize: 12,
     fontWeight: '500',
     marginTop: 4,

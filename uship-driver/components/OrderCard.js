@@ -221,7 +221,7 @@ const OrderCard = ({
       case 'accepted':
         return '#28a745';
       case 'on-the-way':
-        return '#007AFF';
+        return '#434fa8';
       case 'delivered':
         return '#6c757d';
       default:
@@ -290,7 +290,7 @@ const OrderCard = ({
       
       <View style={styles.routeContainer}>
         <View style={styles.routePoint}>
-          <Ionicons name="location" size={16} color="#007AFF" />
+          <Ionicons name="location" size={16} color="#434fa8" />
           <Text style={styles.addressText} numberOfLines={1}>
             {order.pickupAddress}
           </Text>
@@ -465,7 +465,7 @@ const styles = StyleSheet.create({
   priceText: {
     fontSize: 16,
     fontWeight: 'bold',
-    color: '#007AFF',
+    color: '#434fa8',
   },
   dateText: {
     fontSize: 12,
@@ -482,14 +482,15 @@ const styles = StyleSheet.create({
   routeLine: {
     width: 2,
     height: 20,
-    backgroundColor: '#e1e5e9',
+    backgroundColor: '#434fa8',
     marginLeft: 7,
   },
   addressText: {
     fontSize: 14,
-    color: '#333',
+    color: '#1e293b',
     marginLeft: 8,
     flex: 1,
+    fontWeight: '500',
   },
   customerSection: {
     marginBottom: 12,
@@ -641,10 +642,10 @@ const styles = StyleSheet.create({
   secondaryButton: {
     backgroundColor: '#fff',
     borderWidth: 1,
-    borderColor: '#007AFF',
+    borderColor: '#434fa8',
   },
   secondaryButtonText: {
-    color: '#007AFF',
+    color: '#434fa8',
     marginLeft: 8,
   },
   buttonDisabled: {
@@ -669,7 +670,7 @@ const styles = StyleSheet.create({
   },
   valueRatio: {
     fontSize: 14,
-    color: '#007AFF',
+    color: '#434fa8',
     fontWeight: '500',
   },
   progressContainer: {

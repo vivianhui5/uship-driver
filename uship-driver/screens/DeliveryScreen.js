@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   View, 
   Text, 
@@ -9,7 +9,9 @@ import {
   ScrollView,
   TouchableOpacity,
   ActivityIndicator,
-  Platform
+  Platform,
+  SafeAreaView,
+  Keyboard
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -48,6 +50,11 @@ export default function DeliveryScreen() {
   const [ordersWithDistance, setOrdersWithDistance] = useState([]);
   const [loadingDistances, setLoadingDistances] = useState(false);
   const [filteringStats, setFilteringStats] = useState({ processed: 0, total: 0 });
+  const [isRouteExpanded, setIsRouteExpanded] = useState(true);
+  
+  // Refs for input fields
+  const startInputRef = useRef(null);
+  const destinationInputRef = useRef(null);
   
   // Cache for coordinates to avoid repeated API calls
   const [coordinateCache, setCoordinateCache] = useState({});
@@ -55,9 +62,6 @@ export default function DeliveryScreen() {
   // Initialize Firebase Functions
   const functions = getFunctions(app);
   
-  // Collapsible route section state
-  const [isRouteExpanded, setIsRouteExpanded] = useState(true);
-
   useEffect(() => {
     if (userProfile) {
       loadAvailableOrders();
@@ -298,155 +302,63 @@ export default function DeliveryScreen() {
         end: endCoords
       });
 
-      // First filter orders that have either coordinates or addresses
-      const ordersWithRequiredData = availableOrders.filter(order => {
-        const hasCoords = order.pickupCoords && order.destinationCoords;
-        const hasAddresses = order.pickupAddress && order.destinationAddress;
-        
-        if (!hasCoords && !hasAddresses) {
-          console.log(`⚠️ Skipping order ${order.id} - no coordinates or addresses:`, {
-            pickupCoords: order.pickupCoords,
-            destinationCoords: order.destinationCoords,
-            pickupAddress: order.pickupAddress,
-            destinationAddress: order.destinationAddress
-          });
-          return false;
-        }
-        return true;
-      });
-
-      console.log(`📊 Orders with required data: ${ordersWithRequiredData.length}/${availableOrders.length}`);
-
-      // Pre-filter by bounding box and vector direction (only orders within route range)
-      const filteredOrders = ordersWithRequiredData.length > 0 
-        ? await preFilterOrdersByRoute(
-            ordersWithRequiredData,
-            startCoords,
-            endCoords,
-            coordinateCache,
-            setCoordinateCache,
-            15 // maxDeviationMiles
-          )
-        : [];
-
-      console.log(`📊 Orders after route filtering: ${filteredOrders.length}/${ordersWithRequiredData.length}`);
-
-      // Calculate distances only for filtered orders (saves API calls)
-      const ordersWithDistanceInfo = filteredOrders.length > 0 
-        ? await calculateOrderDistances(
-            filteredOrders, 
-            startCoords, 
-            endCoords, 
-            coordinateCache, 
-            setCoordinateCache
-          )
-        : [];
-
-      // Add back orders that were skipped due to missing data (but not those filtered by route)
-      const skippedOrders = availableOrders.filter(order => 
-        !ordersWithRequiredData.find(dataOrder => dataOrder.id === order.id)
-      ).map(order => ({
-        ...order,
-        detourTime: 999999, // High penalty so they appear last
-        detourTimeText: 'Missing address/coordinate data'
-      }));
-
-      // Note: Orders filtered by route proximity are not included (they're truly filtered out)
-
-      // Combine processed and skipped orders
-      const allOrdersWithInfo = [...ordersWithDistanceInfo, ...skippedOrders];
-
-      // Convert to consistent format with bundleInfo for rendering
-      const processedOrders = allOrdersWithInfo.map(order => ({
-        ...order,
-        bundleInfo: {
-          type: 'individual',
-          totalPrice: order.price || order.bidPrice || 0,
-          extraMin: order.detourTime || 0,
-          valueRatio: (order.price || order.bidPrice || 0) / Math.max((order.detourTime || 1) / 60, 1/60), // Price per hour (detour minutes ÷ 60)
-          packageCount: 1
-        }
-      }));
-
-      // Sort by value ratio (price per hour of detour time)
-      processedOrders.sort((a, b) => b.bundleInfo.valueRatio - a.bundleInfo.valueRatio);
-
-      console.log('📊 Processed orders with distances:', {
-        totalAvailable: availableOrders.length,
-        withData: ordersWithRequiredData.length,
-        withinRoute: filteredOrders.length,
-        withDistances: ordersWithDistanceInfo.length,
-        skippedNoData: skippedOrders.length,
-        finalTotal: processedOrders.length,
-        sample: processedOrders.slice(0, 3).map(o => ({
-          id: o.id,
-          price: o.price || o.bidPrice,
-          detourTime: `${o.detourTime} min`,
-          valuePerHour: `$${Math.round(o.bundleInfo.valueRatio)}/hr`
-        }))
-      });
-
-      console.log('✅ Setting ordersWithDistance with processed orders');
-      setOrdersWithDistance(processedOrders);
+      // Calculate distances for all orders
+      const ordersWithDistances = await calculateOrderDistances(availableOrders, startCoords, endCoords);
+      setOrdersWithDistance(ordersWithDistances);
+      
+      // Automatically collapse the route section after successful calculation
+      setTimeout(() => {
+        setIsRouteExpanded(false);
+      }, 1000);
+      
     } catch (error) {
-      console.error('Error calculating distances:', error);
-      Alert.alert('Error', 'Failed to calculate route distances');
+      console.error('❌ Error calculating distances:', error);
+      Alert.alert('Error', 'Failed to calculate route distances. Please try again.');
     } finally {
       setLoadingDistances(false);
-      console.log('🏁 Distance calculation completed');
     }
   };
 
   const handleStartAddressSelect = (address) => {
-    console.log('📍 START ADDRESS SELECTED - Raw data:', address);
+    console.log('📍 Start address selected:', address);
     const formattedAddress = address.formatted_address || address.display_name;
-    
-    // Extract coordinates from multiple possible locations
-    const coords = {
-      lat: address.geometry?.location?.lat || address.coords?.lat || address.lat,
-      lon: address.geometry?.location?.lng || address.coords?.lng || address.coords?.lon || address.lon || address.lng
-    };
-    
-    console.log('📍 Setting userStart to:', formattedAddress);
-    console.log('📍 Start coordinates extracted:', coords);
-    console.log('📍 Coordinate validation:', {
-      hasLat: coords.lat !== undefined,
-      hasLon: coords.lon !== undefined,
-      latValue: coords.lat,
-      lonValue: coords.lon
-    });
-    
     setUserStart(formattedAddress);
     setSelectedStart({
       address: formattedAddress,
-      coords: coords
+      coords: {
+        lat: address.geometry?.location?.lat || address.lat || 0,
+        lng: address.geometry?.location?.lng || address.lon || 0
+      }
     });
+    
+    // Automatically expand route section and move to destination input
+    setIsRouteExpanded(true);
+    setTimeout(() => {
+      // Focus the destination input
+      if (destinationInputRef.current) {
+        destinationInputRef.current.focus();
+      }
+    }, 100);
   };
 
   const handleDestinationAddressSelect = (address) => {
-    console.log('📍 DESTINATION ADDRESS SELECTED - Raw data:', address);
+    console.log('📍 Destination address selected:', address);
     const formattedAddress = address.formatted_address || address.display_name;
-    
-    // Extract coordinates from multiple possible locations
-    const coords = {
-      lat: address.geometry?.location?.lat || address.coords?.lat || address.lat,
-      lon: address.geometry?.location?.lng || address.coords?.lng || address.coords?.lon || address.lon || address.lng
-    };
-    
-    console.log('📍 Setting userDestination to:', formattedAddress);
-    console.log('📍 Destination coordinates extracted:', coords);
-    console.log('📍 Coordinate validation:', {
-      hasLat: coords.lat !== undefined,
-      hasLon: coords.lon !== undefined,
-      latValue: coords.lat,
-      lonValue: coords.lon
-    });
-    
     setUserDestination(formattedAddress);
     setSelectedDestination({
       address: formattedAddress,
-      coords: coords
+      coords: {
+        lat: address.geometry?.location?.lat || address.lat || 0,
+        lng: address.geometry?.location?.lng || address.lon || 0
+      }
     });
+    
+    // Automatically calculate distances and collapse keyboard
+    setTimeout(() => {
+      handleCalculateDistances();
+      // Dismiss keyboard
+      Keyboard.dismiss();
+    }, 200);
   };
 
   // Add effect to monitor state changes
@@ -475,7 +387,7 @@ export default function DeliveryScreen() {
   const handleNegotiateOrder = (order) => {
     // If this is a bundle, pass the entire bundle info
     if (order.bundleInfo?.type === 'bundle') {
-      const bundle = processedOrders.find(o => 
+      const bundle = ordersWithDistance.find(o => 
         o.id === `bundle-${order.bundleInfo.bundleKey}`
       );
       if (bundle) {
@@ -860,126 +772,159 @@ export default function DeliveryScreen() {
 
   if (loading) {
     return (
-      <View style={styles.loadingContainer}>
-        <Text style={styles.loadingText}>Loading available orders...</Text>
-      </View>
+      <SafeAreaView style={styles.container}>
+        <View style={styles.loadingContainer}>
+          <View style={styles.loadingContent}>
+            <ActivityIndicator color="#434fa8" size="large" />
+            <Text style={styles.loadingText}>Finding available deliveries...</Text>
+            <Text style={styles.loadingSubtext}>This may take a moment</Text>
+          </View>
+        </View>
+      </SafeAreaView>
     );
   }
 
   return (
-    <View style={styles.container}>
-      <ScreenHeader
-        icon="car-outline"
-        title="Find Deliveries"
-      />
+    <SafeAreaView style={styles.container}>
+      {/* Clean Welcome Section */}
+      <View style={styles.welcomeSection}>
+        <Text style={styles.welcomeTitle}>Find Deliveries</Text>
+        <View style={styles.welcomeSubtitle}>
+          <Text style={styles.availableCount}>
+            {processedOrders.length} available
+          </Text>
+          <TouchableOpacity style={styles.refreshIcon} onPress={onRefresh}>
+            <Ionicons name="refresh-outline" size={18} color="#434fa8" />
+          </TouchableOpacity>
+        </View>
+      </View>
       
-      {/* Route Planning Section */}
+      {/* Simple Route Planning */}
       <View style={styles.routeSection}>
-        <TouchableOpacity 
-          style={styles.routeContainer}
-          onPress={() => setIsRouteExpanded(!isRouteExpanded)}
-        >
-          <View style={styles.routeHeader}>
-          <View style={styles.routeHeaderLeft}>
-            <View style={styles.routeIconContainer}>
-              <Ionicons name="map-outline" size={20} color="#007AFF" />
+        <View style={styles.routeCard}>
+          <TouchableOpacity 
+            style={styles.routeHeader}
+            onPress={() => setIsRouteExpanded(!isRouteExpanded)}
+            activeOpacity={0.7}
+          >
+            <View style={styles.routeHeaderLeft}>
+              <Ionicons name="map-outline" size={22} color="#434fa8" />
+              <Text style={styles.routeTitle}>Plan Your Route</Text>
             </View>
-            <View>
-              <Text style={styles.routeHeaderText}>Enter Route</Text>
-              <Text style={styles.routeHeaderSubtext}>
-                Provide your route for optimal delivery tasks.
-              </Text>
-            </View>
-          </View>
-          <View style={styles.routeHeaderRight}>
             <Ionicons
               name={isRouteExpanded ? 'chevron-up' : 'chevron-down'}
               size={20}
-              color="#666"
+              color="#9ca3af"
             />
-          </View>
-          </View>
-        
-        {isRouteExpanded && (
-          <View style={styles.routeContent}>
-            <AddressInput
-              label="From:"
-              placeholder="Where are you starting from?"
-              value={userStart}
-              onChangeText={setUserStart}
-              onSelectAddress={handleStartAddressSelect}
-              icon="location"
-            />
+          </TouchableOpacity>
 
-            <AddressInput
-              label="To:"
-              placeholder="Where are you going?"
-              value={userDestination}
-              onChangeText={setUserDestination}
-              onSelectAddress={handleDestinationAddressSelect}
-              icon="flag"
-            />
-
-            {loadingDistances && (
-              <View style={styles.calculatingContainer}>
-                <ActivityIndicator color="#007AFF" size="small" />
-                <Text style={styles.calculatingText}>Calculating driving times...</Text>
+          {/* Route Status - Always visible when there are deliveries */}
+          {selectedStart && selectedDestination && ordersWithDistance.length > 0 && (
+            <View style={styles.routeStatusContainer}>
+              <View style={styles.routeStatus}>
+                <Ionicons name="checkmark-circle" size={18} color="#10b981" />
+                <Text style={styles.routeStatusText}>
+                  {ordersWithDistance.length} delivery{ordersWithDistance.length !== 1 ? 's' : ''} found
+                </Text>
               </View>
-            )}
+            </View>
+          )}
 
-            {selectedStart && selectedDestination && !loadingDistances && (
-              <View style={styles.routeStatsContainer}>
-                <View style={styles.routeStatsContent}>
-                  <Ionicons name="checkmark-circle" size={20} color="#28a745" />
-                  <Text style={styles.routeSetText}>
-                    Showing optimal deliveries along route
+          {isRouteExpanded && (
+            <>
+              <View style={styles.routeInputs}>
+                <Text style={styles.inputLabel}>Start</Text>
+                <AddressInput
+                  placeholder="Where are you starting from?"
+                  value={userStart}
+                  onChangeText={(text) => {
+                    setUserStart(text);
+                    if (text && !isRouteExpanded) {
+                      setIsRouteExpanded(true);
+                    }
+                  }}
+                  onSelectAddress={handleStartAddressSelect}
+                  icon="location"
+                  style={styles.startInput}
+                  ref={startInputRef}
+                />
+                
+                <Text style={styles.inputLabel}>End</Text>
+                <AddressInput
+                  placeholder="Where are you heading?"
+                  value={userDestination}
+                  onChangeText={(text) => {
+                    setUserDestination(text);
+                    if (text && !isRouteExpanded) {
+                      setIsRouteExpanded(true);
+                    }
+                  }}
+                  onSelectAddress={handleDestinationAddressSelect}
+                  icon="flag"
+                  style={styles.destinationInput}
+                  ref={destinationInputRef}
+                />
+              </View>
+
+              {loadingDistances && (
+                <View style={styles.loadingRouteContainer}>
+                  <ActivityIndicator color="#434fa8" size="small" />
+                  <Text style={styles.loadingRouteText}>Finding optimal deliveries...</Text>
+                </View>
+              )}
+
+              {!selectedStart || !selectedDestination ? (
+                <View style={styles.routeHint}>
+                  <Ionicons name="information-circle-outline" size={16} color="#6b7280" />
+                  <Text style={styles.routeHintText}>
+                    Set your route to find the best delivery opportunities
                   </Text>
                 </View>
-                <Text style={styles.filterStatsText}>
-                  Found {ordersWithDistance.length} optimal deliveries
-                </Text>
-              </View>
-            )}
-          </View>
-        )}
-        </TouchableOpacity>
+              ) : null}
+            </>
+          )}
+        </View>
       </View>
       
-      {ordersWithDistance.length === 0 ? (
-        <ScrollView
-          refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
-          }
-          contentContainerStyle={styles.emptyContainer}
-        >
-          <Text style={styles.emptyText}>No available tasks at the moment</Text>
-          <Text style={styles.emptySubtext}>Pull down to refresh</Text>
-        </ScrollView>
-      ) : (
-        <FlatList
-          data={processedOrders}
-          keyExtractor={(item) => item.id}
-          renderItem={renderOrderItem}
-          refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
-          }
-          contentContainerStyle={styles.listContainer}
-          showsVerticalScrollIndicator={false}
-          style={styles.ordersList}
-          ListEmptyComponent={
-            <View style={styles.emptyContainer}>
-              <Ionicons name="cube-outline" size={48} color="#ccc" />
-              <Text style={styles.emptyText}>No orders available</Text>
-              {selectedStart && selectedDestination && (
-                <Text style={styles.emptySubtext}>
-                  No orders found for your selected route
-                </Text>
-              )}
+      {/* Deliveries List */}
+      <View style={styles.deliveriesSection}>
+        {ordersWithDistance.length === 0 ? (
+          <ScrollView
+            refreshControl={
+              <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+            }
+            contentContainerStyle={styles.emptyContainer}
+            showsVerticalScrollIndicator={false}
+          >
+            <View style={styles.emptyState}>
+              <View style={styles.emptyIcon}>
+                <Ionicons name="cube-outline" size={64} color="#9ca3af" />
+              </View>
+              <Text style={styles.emptyTitle}>No deliveries available</Text>
+              <Text style={styles.emptyDescription}>
+                {selectedStart && selectedDestination 
+                  ? 'No deliveries found for your selected route. Try adjusting your route or check back later.'
+                  : 'Set your route to find optimal deliveries, or browse all available orders below.'
+                }
+              </Text>
             </View>
-          }
-         
-        />
-      )}
+          </ScrollView>
+        ) : (
+          <FlatList
+            data={ordersWithDistance}
+            keyExtractor={(item) => item.id}
+            renderItem={renderOrderItem}
+            refreshControl={
+              <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+            }
+            contentContainerStyle={styles.listContainer}
+            showsVerticalScrollIndicator={false}
+            initialNumToRender={3}
+            maxToRenderPerBatch={5}
+            windowSize={5}
+          />
+        )}
+      </View>
 
       {/* Negotiation Modal */}
       <NegotiationModal
@@ -989,321 +934,339 @@ export default function DeliveryScreen() {
         currentUser={userProfile}
         onSubmit={handleNegotiationSubmit}
       />
-
-
-    </View>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  // Main Container
   container: {
     flex: 1,
-    backgroundColor: '#f8f9fa',
-    marginTop: Platform.OS === 'ios' ? 50 : 40,
+    backgroundColor: '#f8fafc',
   },
-  header: {
-    padding: 20,
-    backgroundColor: '#fff',
-    borderBottomWidth: 1,
-    borderBottomColor: '#e1e8ed',
-  },
-  title: {
-    fontSize: 24,
-    fontWeight: 'bold',
-    color: '#1a1a1a',
-  },
-  subtitle: {
-    fontSize: 16,
-    color: '#666',
-    marginTop: 4,
-  },
+
+  // Loading States
   loadingContainer: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
+    backgroundColor: '#f8fafc',
+  },
+  loadingContent: {
+    alignItems: 'center',
+    paddingHorizontal: 40,
   },
   loadingText: {
-    fontSize: 16,
-    color: '#666',
-  },
-  emptyContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 20,
-  },
-  emptyText: {
     fontSize: 18,
-    color: '#666',
+    fontWeight: '600',
+    color: '#1f2937',
     marginTop: 16,
-    marginBottom: 8,
+    marginBottom: 4,
   },
-  emptySubtext: {
+  loadingSubtext: {
     fontSize: 14,
-    color: '#999',
+    color: '#6b7280',
     textAlign: 'center',
   },
-  listContainer: {
-    padding: 16,
-    paddingBottom: 32,
+
+  // Clean Welcome Section
+  welcomeSection: {
+    paddingHorizontal: 24,
+    paddingTop: 16,
+    paddingBottom: 8,
   },
+  welcomeTitle: {
+    fontSize: 28,
+    fontWeight: '700',
+    color: '#1f2937',
+    marginBottom: 4,
+  },
+  welcomeSubtitle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  availableCount: {
+    fontSize: 15,
+    color: '#6b7280',
+    fontWeight: '500',
+  },
+  refreshIcon: {
+    padding: 6,
+    borderRadius: 12,
+    backgroundColor: '#f0f4ff',
+  },
+
+  // Route Planning Section
   routeSection: {
-    marginBottom: 28,
-    paddingHorizontal: 16,
+    paddingHorizontal: 24,
+    paddingBottom: 20,
   },
-  routeContainer: {
-    backgroundColor: '#fff',
+  routeCard: {
+    backgroundColor: '#ffffff',
     borderRadius: 16,
     shadowColor: '#000',
-    shadowOffset: {
-      width: 0,
-      height: 2,
-    },
-    shadowOpacity: 0.08,
-    shadowRadius: 12,
-    elevation: 3,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    elevation: 2,
+    borderWidth: 1,
+    borderColor: '#f1f5f9',
     overflow: 'hidden',
   },
   routeHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    padding: 16,
-    backgroundColor: '#fff',
+    padding: 20,
+    paddingBottom: 16,
   },
   routeHeaderLeft: {
     flexDirection: 'row',
     alignItems: 'center',
     flex: 1,
-    marginRight: 50,
   },
-  routeIconContainer: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: '#F0F7FF',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 10,
-  },
-  routeHeaderText: {
-    fontSize: 16,
+  routeTitle: {
+    fontSize: 18,
     fontWeight: '600',
-    color: '#1a1a1a',
-    marginBottom: 2,
-    flexShrink: 1,
+    color: '#1e293b',
+    marginLeft: 12,
   },
-  routeHeaderSubtext: {
+  routeStatusContainer: {
+    paddingHorizontal: 20,
+    paddingBottom: 16,
+    borderTopWidth: 1,
+    borderTopColor: '#f1f5f9',
+  },
+  routeStatus: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#f0f4ff',
+    borderRadius: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderWidth: 1,
+    borderColor: '#dbeafe',
+  },
+  routeStatusText: {
+    fontSize: 14,
+    color: '#10b981',
+    fontWeight: '600',
+    marginLeft: 8,
+  },
+  routeInputs: {
+    paddingHorizontal: 20,
+    paddingBottom: 20,
+  },
+  inputLabel: {
+    fontSize: 14,
+    color: '#6b7280',
+    marginBottom: 6,
+    fontWeight: '500',
+  },
+  startInput: {
+    marginBottom: 16,
+  },
+  destinationInput: {
+    marginBottom: 0,
+  },
+  loadingRouteContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#f0f4ff',
+    borderRadius: 8,
+    padding: 10,
+    marginHorizontal: 20,
+    marginTop: 8,
+  },
+  loadingRouteText: {
     fontSize: 13,
-    color: '#666',
-    flexShrink: 1,
+    color: '#434fa8',
+    fontWeight: '500',
+    marginLeft: 6,
   },
-  routeHeaderRight: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: '#f8f9fa',
+  routeHint: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#f9fafb',
+    borderRadius: 8,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    marginHorizontal: 20,
+    marginBottom: 20,
+  },
+  routeHintText: {
+    fontSize: 13,
+    color: '#6b7280',
+    marginLeft: 8,
+  },
+
+  // Deliveries Section
+  deliveriesSection: {
+    flex: 1,
+    paddingHorizontal: 24,
+  },
+  listContainer: {
+    paddingTop: 8,
+    paddingBottom: 20,
+  },
+  ordersList: {
+    flex: 1,
+  },
+
+  // Empty State
+  emptyContainer: {
+    flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    flexShrink: 0,
+    paddingHorizontal: 32,
+    paddingVertical: 40,
   },
-  routeContent: {
-    borderTopWidth: 1,
-    borderTopColor: '#e1e5e9',
-    padding: 20,
-    backgroundColor: '#fff',
-    position: 'relative',
-    zIndex: 1,
+  emptyState: {
+    alignItems: 'center',
+    maxWidth: 280,
+  },
+  emptyIcon: {
+    width: 100,
+    height: 100,
+    borderRadius: 50,
+    backgroundColor: '#f9fafb',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 20,
+  },
+  emptyTitle: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: '#1f2937',
+    marginBottom: 6,
+    textAlign: 'center',
+  },
+  emptyDescription: {
+    fontSize: 14,
+    color: '#6b7280',
+    textAlign: 'center',
+    lineHeight: 20,
+    marginBottom: 20,
+  },
+  emptyAction: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#434fa8',
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: 12,
+  },
+  emptyActionText: {
+    fontSize: 14,
+    color: '#ffffff',
+    fontWeight: '600',
+    marginLeft: 5,
   },
 
+  // Order Item Container
+  orderItemContainer: {
+    backgroundColor: '#ffffff',
+    borderRadius: 12,
+    marginBottom: 8,
+    overflow: 'hidden',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  bundleCard: {
+    borderRadius: 0,
+    shadowColor: 'transparent',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0,
+    shadowRadius: 0,
+    elevation: 0,
+    backgroundColor: '#ffffff',
+    margin: 0,
+    marginBottom: 0,
+  },
 
+  // Legacy styles (keeping for compatibility)
   addressInput: {
     marginBottom: 12,
-    backgroundColor: '#f8f9fa',
-    borderRadius: 8,
+    backgroundColor: '#f9fafb',
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#E5E5EA',
+    borderColor: '#e5e7eb',
   },
   calculatingContainer: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     padding: 12,
-    backgroundColor: '#f8f9fa',
+    backgroundColor: '#f0f4ff',
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: '#E5E5EA',
+    borderColor: '#e0e7ff',
   },
   calculatingText: {
     fontSize: 14,
-    color: '#666',
-    marginLeft: 8,
-  },
-  routeStatsContainer: {
-    marginTop: 12,
-    padding: 12,
-    backgroundColor: '#f8f9fa',
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#E5E5EA',
-  },
-  routeStatsContent: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 4,
-  },
-  routeSetText: {
-    fontSize: 14,
-    color: '#28a745',
+    color: '#434fa8',
     marginLeft: 8,
     fontWeight: '500',
   },
-  filterStatsText: {
-    fontSize: 12,
-    color: '#666',
-    textAlign: 'center',
-    marginTop: 4,
-  },
-  statsContainer: {
-    backgroundColor: '#f8f9fa',
-    padding: 12,
-    marginBottom: 16,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#E5E5EA',
-  },
-  statsText: {
-    fontSize: 14,
-    color: '#666',
-    textAlign: 'center',
-  },
-  tabBarWrapper: {
+  // New styles for simple route planning
+  routeStatus: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#f0f4ff',
+    borderRadius: 12,
+    paddingVertical: 10,
     paddingHorizontal: 16,
-    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: '#dbeafe',
   },
-  tabBar: {
-    flexDirection: 'row',
-    padding: 4,
-    gap: 4,
-    backgroundColor: '#fff',
-    borderRadius: 12,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 2,
-    elevation: 2,
-  },
-  tab: {
-    flex: 1,
-    paddingVertical: 12,
-    alignItems: 'center',
-    borderRadius: 8,
-    backgroundColor: 'transparent',
-  },
-  activeTab: {
-    backgroundColor: '#007AFF',
-  },
-  tabText: {
+  routeStatusText: {
     fontSize: 14,
+    color: '#10b981',
     fontWeight: '600',
-    color: '#666',
+    marginLeft: 8,
   },
-  activeTabText: {
-    color: '#fff',
-  },
-  orderItemContainer: {
-    backgroundColor: '#fff',
-    borderRadius: 12,
-    marginBottom: 16,
-    overflow: 'hidden',
-    shadowColor: '#000',
-    shadowOffset: {
-      width: 0,
-      height: 1,
-    },
-    shadowOpacity: 0.05,
-    shadowRadius: 2,
-    elevation: 2,
-  },
-  bundleCard: {
-    borderRadius: 0,
-    shadowColor: 'transparent',
-    shadowOffset: {
-      width: 0,
-      height: 0,
-    },
-    shadowOpacity: 0,
-    shadowRadius: 0,
-    elevation: 0,
-    backgroundColor: '#fff',
-    margin: 0,
-    marginBottom: 0,
-  },
-  navButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#fff',
-    justifyContent: 'center',
-    alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 2,
-    elevation: 1,
-  },
-  navButtonDisabled: {
-    backgroundColor: '#f8f9fa',
-    shadowOpacity: 0,
-    elevation: 0,
-  },
-  pageIndicator: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingVertical: 12,
-    backgroundColor: '#fff',
-    gap: 8,
+  routeStatusContainer: {
+    paddingHorizontal: 20,
+    paddingBottom: 16,
     borderTopWidth: 1,
-    borderTopColor: '#E5E5EA',
+    borderTopColor: '#f1f5f9',
   },
-  pageIndicatorDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: '#D1D1D6',
-    opacity: 0.5,
-  },
-  pageIndicatorDotActive: {
-    backgroundColor: '#007AFF',
-    opacity: 1,
-    transform: [{ scale: 1.2 }],
-  },
-  swipeActionContainer: {
-    width: 100,
-    height: '100%',
-    backgroundColor: '#F0F7FF',
-    justifyContent: 'center',
+  routeHint: {
+    flexDirection: 'row',
     alignItems: 'center',
-    borderLeftWidth: 1,
-    borderRightWidth: 1,
-    borderColor: '#E5E5EA',
+    backgroundColor: '#f9fafb',
+    borderRadius: 8,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    marginHorizontal: 20,
+    marginBottom: 20,
   },
-  swipeActionText: {
-    color: '#007AFF',
-    fontSize: 12,
+  routeHintText: {
+    fontSize: 13,
+    color: '#6b7280',
+    marginLeft: 8,
+  },
+  loadingRouteContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#f0f4ff',
+    borderRadius: 8,
+    padding: 10,
+    marginHorizontal: 20,
+    marginTop: 8,
+  },
+  loadingRouteText: {
+    fontSize: 13,
+    color: '#434fa8',
     fontWeight: '500',
-    marginTop: 4,
+    marginLeft: 6,
   },
-  orderCard: {
-    borderRadius: 0,
-    marginBottom: 0,
-    shadowColor: 'transparent',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0,
-    shadowRadius: 0,
-    elevation: 0,
-    backgroundColor: '#fff',
-  },
-
 }); 

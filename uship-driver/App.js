@@ -20,8 +20,49 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 const Tab = createBottomTabNavigator();
 
 function MainApp() {
-  const { currentUser, userProfile, logout } = useAuth();
+  const { currentUser, userProfile, logout, loading } = useAuth();
   const [totalUnreadCount, setTotalUnreadCount] = useState(0);
+
+  // Show loading screen while auth state is being determined
+  if (loading) {
+    return (
+      <GestureHandlerRootView style={{ flex: 1, backgroundColor: '#fff' }}>
+        <StatusBar barStyle="dark-content" backgroundColor="#fff" />
+        <View style={{
+          flex: 1,
+          justifyContent: 'center',
+          alignItems: 'center',
+          backgroundColor: '#fff'
+        }}>
+          <View style={{
+            width: 60,
+            height: 60,
+            borderRadius: 30,
+            backgroundColor: '#434fa8',
+            justifyContent: 'center',
+            alignItems: 'center',
+            marginBottom: 20
+          }}>
+            <Ionicons name="car" size={32} color="#fff" />
+          </View>
+          <Text style={{
+            fontSize: 18,
+            fontWeight: '600',
+            color: '#1e293b',
+            marginBottom: 8
+          }}>
+          BoxRides Driver
+          </Text>
+          <Text style={{
+            fontSize: 14,
+            color: '#64748b'
+          }}>
+            Loading...
+          </Text>
+        </View>
+      </GestureHandlerRootView>
+    );
+  }
 
   useEffect(() => {
     if (currentUser && userProfile) {
@@ -120,7 +161,7 @@ function MainApp() {
       backgroundColor: 'transparent',
     },
     iconContainerActive: {
-      backgroundColor: '#007AFF',
+              backgroundColor: '#434fa8',
     },
     headerTitle: {
       fontSize: 17,
@@ -142,33 +183,33 @@ function MainApp() {
                 iconName = focused ? 'search' : 'search-outline';
                 return (
                   <View style={[styles.iconContainer, focused && styles.iconContainerActive]}>
-                    <Ionicons name={iconName} size={22} color={focused ? '#fff' : '#007AFF'} />
+                    <Ionicons name={iconName} size={22} color={focused ? '#fff' : '#434fa8'} />
                   </View>
                 );
               } else if (route.name === 'My Deliveries') {
                 iconName = focused ? 'cube' : 'cube-outline';
                 return (
                   <View style={[styles.iconContainer, focused && styles.iconContainerActive]}>
-                    <Ionicons name={iconName} size={22} color={focused ? '#fff' : '#007AFF'} />
+                    <Ionicons name={iconName} size={22} color={focused ? '#fff' : '#434fa8'} />
                   </View>
                 );
               } else if (route.name === 'Messages') {
                 return (
                   <View style={[styles.iconContainer, focused && styles.iconContainerActive]}>
-                    <MessagesTabIcon focused={focused} color={focused ? '#fff' : '#007AFF'} size={22} />
+                    <MessagesTabIcon focused={focused} color={focused ? '#fff' : '#434fa8'} size={22} />
                   </View>
                 );
               } else if (route.name === 'Profile') {
                 iconName = focused ? 'person' : 'person-outline';
                 return (
                   <View style={[styles.iconContainer, focused && styles.iconContainerActive]}>
-                    <Ionicons name={iconName} size={22} color={focused ? '#fff' : '#007AFF'} />
+                    <Ionicons name={iconName} size={22} color={focused ? '#fff' : '#434fa8'} />
                   </View>
                 );
               }
             },
-            tabBarActiveTintColor: '#007AFF',
-            tabBarInactiveTintColor: '#007AFF',
+            tabBarActiveTintColor: '#434fa8',
+            tabBarInactiveTintColor: '#434fa8',
             headerShown: false,
             tabBarStyle: {
               backgroundColor: '#fff',

@@ -11,7 +11,8 @@ import {
   Modal,
   KeyboardAvoidingView,
   Platform,
-  ScrollView
+  ScrollView,
+  SafeAreaView
 } from 'react-native';
 import { useAuth } from '../context/AuthContext';
 import { Ionicons } from '@expo/vector-icons';
@@ -19,7 +20,6 @@ import { Ionicons } from '@expo/vector-icons';
 // Import new utilities and components
 import { formatTime, formatDate, isFutureDate } from '../utils/dateUtils';
 import MessageItem from '../components/MessageItem';
-import PickupTimeModal from '../components/PickupTimeModal';
 import { 
   getUserConversations, 
   getConversationMessages,
@@ -29,11 +29,9 @@ import {
 } from '../services/messagingService';
 import { 
   getOrdersBetweenUsers, 
-  updateOrdersPickupTime,
   updateOrder,
   resetOrderToUnfulfilled 
 } from '../services/orderService';
-import ScreenHeader from '../components/ScreenHeader';
 
 export default function MessagingScreen({ onUnreadCountChange, route, navigation }) {
   const [conversations, setConversations] = useState([]);
@@ -45,13 +43,6 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
   const [newMessage, setNewMessage] = useState('');
   const [messagesLoading, setMessagesLoading] = useState(false);
   const [totalUnreadCount, setTotalUnreadCount] = useState(0);
-  // Pickup time scheduling states
-  const [showPickupTimeModal, setShowPickupTimeModal] = useState(false);
-  const [ordersForConversation, setOrdersForConversation] = useState([]);
-  const [selectedOrders, setSelectedOrders] = useState([]);
-  const [loadingOrders, setLoadingOrders] = useState(false);
-  // Pickup date/time state
-  const [pickupDateTime, setPickupDateTime] = useState(new Date());
   // Negotiation response states
   const [selectedNegotiation, setSelectedNegotiation] = useState(null);
   const [responseType, setResponseType] = useState('accept');
@@ -175,107 +166,6 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
     }
   };
 
-  const loadOrdersForConversation = async (conversation) => {
-    setLoadingOrders(true);
-    try {
-      const otherParticipant = getOtherParticipant(conversation);
-      const orders = await getOrdersBetweenUsers(userProfile.id, otherParticipant.id);
-      setOrdersForConversation(orders);
-    } catch (error) {
-      console.error('Error loading orders for conversation:', error);
-      Alert.alert('Error', 'Failed to load orders');
-    }
-    setLoadingOrders(false);
-  };
-
-  const openPickupTimeModal = () => {
-    if (selectedConversation) {
-      // Reset state when opening scheduler
-      setSelectedOrders([]);
-      setOrdersForConversation([]);
-      setLoadingOrders(false);
-      setPickupDateTime(new Date());
-      
-      // Close chat modal first, then show pickup modal
-      setShowChatModal(false);
-      
-      // Show pickup modal after a brief delay
-      setTimeout(() => {
-        setShowPickupTimeModal(true);
-        loadOrdersForConversation(selectedConversation);
-      }, 300);
-    } else {
-      Alert.alert('Error', 'No conversation selected');
-    }
-  };
-
-  const toggleOrderSelection = (orderId) => {
-    setSelectedOrders(prev => {
-      if (prev.includes(orderId)) {
-        return prev.filter(id => id !== orderId);
-      } else {
-        return [...prev, orderId];
-      }
-    });
-  };
-
-  const selectAllOrders = () => {
-    if (selectedOrders.length === ordersForConversation.length) {
-      setSelectedOrders([]);
-    } else {
-      setSelectedOrders(ordersForConversation.map(order => order.id));
-    }
-  };
-
-  const schedulePickupTime = async () => {
-    if (selectedOrders.length === 0) {
-      Alert.alert('Error', 'Please select at least one order');
-      return;
-    }
-
-    if (!isFutureDate(pickupDateTime)) {
-      Alert.alert('Error', 'Pickup time must be in the future');
-      return;
-    }
-
-    try {
-      // Update orders with pickup time
-      await updateOrdersPickupTime(selectedOrders, pickupDateTime, userProfile.id);
-
-      // Send message about the scheduled pickup time
-      const orderText = selectedOrders.length === 1 ? 'order' : 'orders';
-      const messageText = `📅 Pickup time scheduled for ${selectedOrders.length} ${orderText}: ${pickupDateTime.toLocaleDateString()} at ${pickupDateTime.toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}`;
-      
-      const messageData = {
-        conversationId: selectedConversation.id,
-        senderId: userProfile.id,
-        senderName: userProfile.username,
-        message: messageText,
-      };
-
-      await sendCompleteMessage(messageData, selectedConversation.id);
-
-      Alert.alert('Success', 'Pickup time scheduled successfully!');
-      
-      // Reset and close modal
-      setSelectedOrders([]);
-      setPickupDateTime(new Date());
-      setShowPickupTimeModal(false);
-      
-      // Reload messages and reopen chat
-      await loadMessages(selectedConversation.id);
-      loadConversations();
-      
-      setTimeout(() => {
-        setShowChatModal(true);
-      }, 100);
-
-    } catch (error) {
-      console.error('Error scheduling pickup time:', error);
-      Alert.alert('Error', 'Failed to schedule pickup time');
-    }
-  };
-
   const handleAcceptNegotiation = (message) => {
     setSelectedNegotiation(message);
     setResponseType('accept');
@@ -390,7 +280,7 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
             </Text>
           </View>
           {hasUnread && (
-            <View style={styles.unreadDot}>
+            <View style={styles.unreadBadge}>
               <Text style={styles.unreadCount}>
                 {conversation.unreadCount > 99 ? '99+' : conversation.unreadCount}
               </Text>
@@ -406,7 +296,7 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
             ]}>
               {otherParticipant.name}
             </Text>
-            <Text style={styles.timeText}>{formatDate(conversation.lastMessageAt)}</Text>
+            <Text style={styles.timeText}>{formatTime(conversation.lastMessageAt)}</Text>
           </View>
           
           <Text style={[
@@ -420,11 +310,16 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
           </Text>
           
           {conversation.orderId && (
-            <Text style={styles.orderInfo}>Order #{conversation.orderId.slice(-6)}</Text>
+            <View style={styles.orderInfoContainer}>
+              <Ionicons name="cube-outline" size={14} color="#666" />
+              <Text style={styles.orderInfo}>Order #{conversation.orderId.slice(-6)}</Text>
+            </View>
           )}
         </View>
         
-        <Ionicons name="chevron-forward" size={20} color="#ccc" />
+        <View style={styles.chevronContainer}>
+          <Ionicons name="chevron-forward" size={18} color="#ccc" />
+        </View>
       </TouchableOpacity>
     );
   };
@@ -439,7 +334,6 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
         currentUser={userProfile}
         onAcceptNegotiation={handleAcceptNegotiation}
         onRejectNegotiation={handleRejectNegotiation}
-        onReviewSubmitted={() => loadMessages(selectedConversation.id)}
       />
     );
   };
@@ -453,26 +347,32 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
   }
 
   return (
-    <View style={styles.container}>
-      <ScreenHeader
-        icon="chatbubbles-outline"
-        title="Messages"
-        rightComponent={
-          totalUnreadCount > 0 && (
+    <SafeAreaView style={styles.container}>
+      <View style={styles.welcomeSection}>
+        <Text style={styles.welcomeTitle}>Messages</Text>
+        <View style={styles.welcomeSubtitle}>
+          <Text style={styles.messageCount}>
+            {conversations.length} conversation{conversations.length !== 1 ? 's' : ''}
+          </Text>
+          {totalUnreadCount > 0 && (
             <View style={styles.notificationBadge}>
               <Text style={styles.badgeText}>
                 {totalUnreadCount > 99 ? '99+' : totalUnreadCount}
               </Text>
             </View>
-          )
-        }
-      />
+          )}
+        </View>
+      </View>
       
       {conversations.length === 0 ? (
         <View style={styles.emptyContainer}>
-          <Ionicons name="chatbubbles-outline" size={64} color="#ccc" />
+          <View style={styles.emptyIconContainer}>
+            <Ionicons name="chatbubbles-outline" size={80} color="#d1d5db" />
+          </View>
           <Text style={styles.emptyText}>No conversations yet</Text>
-          <Text style={styles.emptySubtext}>Messages will appear here when you accept or create orders</Text>
+          <Text style={styles.emptySubtext}>
+            Messages will appear here when you accept or create orders
+          </Text>
         </View>
       ) : (
         <FlatList
@@ -503,19 +403,11 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
               style={styles.backButton}
               onPress={() => setShowChatModal(false)}
             >
-              <Ionicons name="arrow-back" size={24} color="#007AFF" />
+              <Ionicons name="arrow-back" size={24} color="#434fa8" />
             </TouchableOpacity>
             <Text style={styles.chatTitle}>
               {selectedConversation ? getOtherParticipant(selectedConversation).name : 'Chat'}
             </Text>
-            <TouchableOpacity
-              style={styles.pickupTimeButton}
-              onPress={openPickupTimeModal}
-            >
-              <Ionicons name="time-outline" size={20} color="#007AFF" />
-              <Text style={styles.pickupTimeLabel}>Schedule</Text>
-              <Text style={styles.pickupTimeLabel}>Pickup Time</Text>
-            </TouchableOpacity>
           </View>
 
           {/* Messages List */}
@@ -544,152 +436,196 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
               onPress={sendMessage}
               disabled={!newMessage.trim()}
             >
-              <Ionicons name="send" size={20} color={newMessage.trim() ? "#007AFF" : "#ccc"} />
+              <Ionicons name="send" size={20} color={newMessage.trim() ? "#434fa8" : "#ccc"} />
             </TouchableOpacity>
           </View>
         </KeyboardAvoidingView>
       </Modal>
-
-      {/* Pickup Time Scheduling Modal */}
-      <PickupTimeModal
-        visible={showPickupTimeModal}
-        onClose={() => {
-          setShowPickupTimeModal(false);
-          setSelectedOrders([]);
-          setOrdersForConversation([]);
-          setPickupDateTime(new Date());
-          setTimeout(() => {
-            setShowChatModal(true);
-          }, 100);
-        }}
-        ordersForConversation={ordersForConversation}
-        selectedOrders={selectedOrders}
-        onToggleOrderSelection={toggleOrderSelection}
-        onSelectAllOrders={selectAllOrders}
-        loadingOrders={loadingOrders}
-        onSchedulePickup={schedulePickupTime}
-        pickupDateTime={pickupDateTime}
-        onPickupDateTimeChange={setPickupDateTime}
-      />
-    </View>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#f5f5f5',
-    marginTop: Platform.OS === 'ios' ? 50 : 40,
+    backgroundColor: '#f8fafc',
   },
-  titleContainer: {
+  welcomeSection: {
+    paddingHorizontal: 24,
+    paddingTop: 16,
+    paddingBottom: 8,
+  },
+  welcomeTitle: {
+    fontSize: 28,
+    fontWeight: '700',
+    color: '#1f2937',
+    marginBottom: 4,
+  },
+  welcomeSubtitle: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 20,
+    justifyContent: 'space-between',
   },
-  title: {
-    fontSize: 24,
-    fontWeight: 'bold',
-    color: '#333',
+  messageCount: {
+    fontSize: 15,
+    color: '#6b7280',
+    fontWeight: '500',
   },
   notificationBadge: {
     backgroundColor: '#dc3545',
-    borderRadius: 12,
-    padding: 4,
-    marginLeft: 8,
+    borderRadius: 10,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
   },
   badgeText: {
     color: '#fff',
     fontSize: 12,
     fontWeight: 'bold',
   },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  loadingText: {
-    fontSize: 16,
-    color: '#666',
-  },
   emptyContainer: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
+    paddingHorizontal: 40,
   },
   emptyText: {
-    fontSize: 18,
-    color: '#666',
+    fontSize: 20,
+    fontWeight: '600',
+    color: '#374151',
     textAlign: 'center',
-    marginTop: 16,
+    marginTop: 20,
     marginBottom: 8,
   },
   emptySubtext: {
-    fontSize: 14,
-    color: '#999',
+    fontSize: 16,
+    color: '#6b7280',
     textAlign: 'center',
+    lineHeight: 22,
   },
   listContainer: {
-    padding: 20,
+    paddingHorizontal: 20,
+    paddingTop: 8,
+    paddingBottom: 20,
   },
   conversationCard: {
-    backgroundColor: '#fff',
-    borderRadius: 12,
-    padding: 16,
-    marginBottom: 12,
+    backgroundColor: '#ffffff',
+    borderRadius: 16,
+    padding: 20,
+    marginBottom: 16,
     flexDirection: 'row',
     alignItems: 'center',
     shadowColor: '#000',
     shadowOffset: {
       width: 0,
-      height: 2,
+      height: 1,
     },
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
+    elevation: 2,
+    borderWidth: 1,
+    borderColor: '#f1f5f9',
+  },
+  unreadConversationCard: {
+    backgroundColor: '#fef7ff',
+    borderColor: '#e9d5ff',
     shadowOpacity: 0.1,
-    shadowRadius: 3.84,
-    elevation: 5,
+    shadowRadius: 12,
+    elevation: 4,
   },
   avatarContainer: {
-    marginRight: 12,
+    marginRight: 16,
+    position: 'relative',
   },
   avatar: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
-    backgroundColor: '#007AFF',
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: '#434fa8',
     justifyContent: 'center',
     alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  unreadAvatar: {
+    backgroundColor: '#7c3aed',
+    shadowOpacity: 0.2,
+    shadowRadius: 6,
+    elevation: 4,
   },
   avatarText: {
     color: '#fff',
-    fontSize: 18,
-    fontWeight: 'bold',
+    fontSize: 20,
+    fontWeight: '700',
   },
   conversationContent: {
     flex: 1,
+    marginRight: 12,
   },
   conversationHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 4,
+    marginBottom: 6,
   },
   participantName: {
-    fontSize: 16,
-    fontWeight: 'bold',
-    color: '#333',
+    fontSize: 17,
+    fontWeight: '600',
+    color: '#1f2937',
+  },
+  unreadParticipantName: {
+    color: '#7c3aed',
+    fontWeight: '700',
   },
   timeText: {
-    fontSize: 12,
-    color: '#666',
+    fontSize: 13,
+    color: '#9ca3af',
+    fontWeight: '500',
   },
   lastMessage: {
-    fontSize: 14,
-    color: '#666',
-    marginBottom: 4,
+    fontSize: 15,
+    color: '#6b7280',
+    marginBottom: 6,
+    lineHeight: 20,
+  },
+  unreadLastMessage: {
+    color: '#374151',
+    fontWeight: '500',
+  },
+  orderInfoContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 4,
   },
   orderInfo: {
-    fontSize: 12,
-    color: '#007AFF',
+    fontSize: 13,
+    color: '#434fa8',
     fontWeight: '600',
+    marginLeft: 6,
+  },
+  chevronContainer: {
+    padding: 8,
+  },
+  unreadBadge: {
+    position: 'absolute',
+    top: -2,
+    right: -2,
+    minWidth: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: '#dc3545',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 6,
+    borderWidth: 2,
+    borderColor: '#fff',
+  },
+  unreadCount: {
+    color: '#fff',
+    fontSize: 11,
+    fontWeight: '700',
   },
   // Chat Modal Styles
   chatContainer: {
@@ -714,17 +650,6 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     textAlign: 'center',
     color: '#333',
-  },
-  pickupTimeButton: {
-    padding: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pickupTimeLabel: {
-    fontSize: 10,
-    fontWeight: 'bold',
-    color: '#007AFF',
-    textAlign: 'center',
   },
   messagesList: {
     flex: 1,
@@ -1157,32 +1082,7 @@ const styles = StyleSheet.create({
   bottomPadding: {
     height: 20,
   },
-  unreadConversationCard: {
-    backgroundColor: '#f8f9fa',
-  },
-  unreadAvatar: {
-    backgroundColor: '#007AFF',
-  },
-  unreadDot: {
-    position: 'absolute',
-    top: 8,
-    right: 8,
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    backgroundColor: '#dc3545',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  unreadCount: {
-    color: '#fff',
-    fontSize: 12,
-    fontWeight: 'bold',
-  },
-  unreadParticipantName: {
-    color: '#007AFF',
-  },
-  unreadLastMessage: {
-    color: '#007AFF',
+  emptyIconContainer: {
+    marginBottom: 10,
   },
 }); 

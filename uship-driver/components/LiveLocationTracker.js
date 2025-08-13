@@ -216,7 +216,7 @@ export default function LiveLocationTracker({ orderId, destinationCoords, onClos
                 anchor={{ x: 0.5, y: 0.5 }}
               >
                 <View style={styles.markerContainer}>
-                  <Ionicons name="location" size={24} color="#007AFF" />
+                  <Ionicons name="location" size={24} color="#434fa8" />
                 </View>
               </Marker>
               
@@ -242,7 +242,7 @@ export default function LiveLocationTracker({ orderId, destinationCoords, onClos
               onPress={recenterMap}
               activeOpacity={0.7}
             >
-              <Ionicons name="locate" size={20} color="#007AFF" />
+              <Ionicons name="locate" size={20} color="#434fa8" />
             </TouchableOpacity>
           </View>
 
@@ -250,7 +250,7 @@ export default function LiveLocationTracker({ orderId, destinationCoords, onClos
 
           {driverLocation.speed && driverLocation.speed > 0 && (
             <View style={styles.speedContainer}>
-              <Ionicons name="speedometer-outline" size={16} color="#007AFF" />
+              <Ionicons name="speedometer-outline" size={16} color="#434fa8" />
               <Text style={styles.speedText}>
                 {Math.round((driverLocation.speed || 0) * 3.6)} km/h
               </Text>
@@ -429,18 +429,18 @@ const styles = StyleSheet.create({
   speedContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#f0f7ff',
+    backgroundColor: '#f0f4ff',
     borderRadius: 6,
     padding: 8,
   },
   speedText: {
     fontSize: 12,
-    color: '#007AFF',
+    color: '#434fa8',
     fontWeight: '500',
     marginLeft: 4,
   },
   etaContainer: {
-    backgroundColor: '#f0f7ff',
+    backgroundColor: '#f0f4ff',
     borderRadius: 8,
     padding: 12,
     marginTop: 8,
@@ -448,12 +448,12 @@ const styles = StyleSheet.create({
   etaLabel: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#007AFF',
+    color: '#434fa8',
     marginBottom: 4,
   },
   etaText: {
     fontSize: 16,
-    color: '#007AFF',
+    color: '#434fa8',
     fontWeight: '500',
   },
   distanceText: {

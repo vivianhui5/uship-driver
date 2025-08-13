@@ -56,8 +56,8 @@ const MyTaskOrderCard = ({
     switch (status) {
       case 'pending':
         return '#FF9500';
-      case 'accepted':
-        return '#007AFF';
+          case 'accepted':
+      return '#434fa8';
       case 'picked-up':
         return '#5856D6';
       case 'on-the-way':
@@ -575,7 +575,7 @@ const MyTaskOrderCard = ({
       >
         <View style={styles.loadingOverlay}>
           <View style={styles.loadingContainer}>
-            <ActivityIndicator size="large" color="#007AFF" />
+            <ActivityIndicator size="large" color="#434fa8" />
             <Text style={styles.loadingText}>Processing Delivery & Payment...</Text>
             <Text style={styles.loadingSubtext}>Please wait while we complete your delivery and process the payment</Text>
           </View>
