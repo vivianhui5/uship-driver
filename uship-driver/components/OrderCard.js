@@ -1,7 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Alert } from 'react-native';
-import { formatDate, formatDeadline } from '../utils/dateUtils';
-import { getDeadlineUrgency } from '../utils/distanceUtils';
+import { formatDate, formatDeadline, getDeadlineUrgency } from '../utils/dateUtils';
 import { Ionicons } from '@expo/vector-icons';
 import { updateOrderStatus } from '../services/orderService';
 import { startLiveLocationSharing, stopLiveLocationSharing, pauseLiveLocationSharing, resumeLiveLocationSharing } from '../services/locationService';
@@ -40,7 +39,7 @@ const OrderCard = ({
   const width = Number(order.width || 0);
   const height = Number(order.height || 0);
   const weight = Number(order.weight || 0);
-  const extraTime = Number(order.extraTime || 0);
+  const extraTime = Number(order.extraTime ?? 0);
   
   const deadline = order.deadline?.toDate?.() || order.deadline;
   const createdAt = order.createdAt?.toDate?.() || order.createdAt;
@@ -304,14 +303,24 @@ const OrderCard = ({
         </View>
       </View>
 
-      {extraTime > 0 && extraTime < 999999 && (
+      {(extraTime !== 0 || extraTime === -1) && extraTime < 999999 && (
         <View style={styles.timeSection}>
           <Text style={styles.timeLabel}>Extra Driving Time:</Text>
           <Text style={[styles.timeText, { 
-            color: extraTime <= 15 ? '#28a745' : 
-                   extraTime <= 30 ? '#FFA500' : '#dc3545' 
+            color: extraTime === -1 
+              ? '#6b7280' 
+              : extraTime <= 15 
+                ? '#28a745' 
+                : extraTime <= 30 
+                  ? '#FFA500' 
+                  : '#dc3545' 
           }]}>
-            +{Math.round(extraTime)} min
+            {extraTime === -1 
+              ? 'N/A - Enter route' 
+              : extraTime > 0 
+                ? `+${Math.round(extraTime)} min`
+                : 'No detour'
+            }
           </Text>
         </View>
       )}

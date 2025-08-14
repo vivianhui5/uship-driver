@@ -440,27 +440,52 @@ exports.geocodeAddress = functions.https.onCall(async (data, context) => {
     throw new functions.https.HttpsError('invalid-argument', 'Address is required');
   }
 
+  // Check if API key is configured
+  if (!GOOGLE_MAPS_API_KEY) {
+    console.error('❌ GOOGLE_MAPS_API_KEY not configured');
+    throw new functions.https.HttpsError('internal', 'Google Maps API key not configured');
+  }
+
+  console.log('📍 Geocoding address:', address);
+
   try {
-    const response = await fetch(
-      `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(address)}&key=${GOOGLE_MAPS_API_KEY}`
-    );
+    const url = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(address)}&key=${GOOGLE_MAPS_API_KEY}`;
+    console.log('📍 Calling Google Geocoding API...');
+    
+    const response = await fetch(url);
     const result = await response.json();
 
+    console.log('📍 Google API response status:', result.status);
+    console.log('📍 Google API response:', JSON.stringify(result, null, 2));
+
     if (result.status === 'OK' && result.results.length > 0) {
+      const coordinates = {
+        lat: result.results[0].geometry.location.lat,
+        lng: result.results[0].geometry.location.lng
+      };
+      
+      console.log('✅ Successfully geocoded address:', address, 'to coordinates:', coordinates);
+      
       return {
         success: true,
-        coordinates: {
-          lat: result.results[0].geometry.location.lat,
-          lng: result.results[0].geometry.location.lng
-        },
+        coordinates,
         formatted_address: result.results[0].formatted_address
       };
     } else {
-      throw new functions.https.HttpsError('not-found', 'Address not found');
+      console.log('❌ Google API returned status:', result.status, 'for address:', address);
+      console.log('❌ Error message:', result.error_message);
+      throw new functions.https.HttpsError('not-found', `Address not found: ${result.status} - ${result.error_message || 'Unknown error'}`);
     }
   } catch (error) {
-    console.error('Geocoding error:', error);
-    throw new functions.https.HttpsError('internal', 'Geocoding failed');
+    console.error('❌ Geocoding error for address:', address, error);
+    
+    if (error.code === 'functions/https') {
+      // Re-throw Firebase Functions errors
+      throw error;
+    } else {
+      // Wrap other errors
+      throw new functions.https.HttpsError('internal', `Geocoding failed: ${error.message}`);
+    }
   }
 });
 

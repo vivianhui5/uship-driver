@@ -13,17 +13,8 @@ install! 'cocoapods',
 
 prepare_react_native_project!
 
-target 'UShipDriver' do
+target 'BoxRidesDriver' do
   use_expo_modules!
-  
-  # Google Maps for react-native-maps
-  rn_maps_path = '../node_modules/react-native-maps'
-  pod 'react-native-maps', :path => rn_maps_path
-  
-  # Specify the subspecs for Google Maps
-  pod 'react-native-google-maps', :path => rn_maps_path
-  pod 'GoogleMaps'
-  pod 'Google-Maps-iOS-Utils'
 
   if ENV['EXPO_USE_COMMUNITY_AUTOLINKING'] == '1'
     config_command = ['node', '-e', "process.argv=['', '', 'config'];require('@react-native-community/cli').run()"];
@@ -40,9 +31,6 @@ target 'UShipDriver' do
 
   config = use_native_modules!(config_command)
 
-  # Required for Google Maps
-  use_frameworks! :linkage => :static
-  
   use_frameworks! :linkage => podfile_properties['ios.useFrameworks'].to_sym if podfile_properties['ios.useFrameworks']
   use_frameworks! :linkage => ENV['USE_FRAMEWORKS'].to_sym if ENV['USE_FRAMEWORKS']
 

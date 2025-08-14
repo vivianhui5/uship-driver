@@ -40,7 +40,7 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
   const [showStripeConnectModal, setShowStripeConnectModal] = useState(false);
 
   const [balance, setBalance] = useState(null);
-  const [loadingBalance, setLoadingBalance] = useState(false);
+  const [loadingBalance, setLoadingBalance] = useState(true); // Start as true so loading shows immediately
   const [processingPayout, setProcessingPayout] = useState(false);
   const [updatingBankAccount, setUpdatingBankAccount] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -388,31 +388,43 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
               </TouchableOpacity>
             </View>
 
-        {/* Balance Display (only when payment is set up) */}
-        {balance && (
-          <View style={styles.balanceCard}>
-            <Text style={styles.balanceTitle}>Available Balance</Text>
-                      <Text style={styles.balanceAmount}>
-              ${balance.available.toFixed(2)}
-                      </Text>
-                      {balance.available > 0 && (
-                        <TouchableOpacity
-                          style={[styles.cashOutButton, processingPayout && styles.cashOutButtonDisabled]}
-                          onPress={handleCashOut}
-                          disabled={processingPayout}
-                        >
-                          <Ionicons 
-                            name="cash-outline" 
-                  size={20} 
-                  color="#fff" 
-                          />
-                <Text style={styles.cashOutButtonText}>
-                            {processingPayout ? 'Processing...' : 'Cash Out'}
-                          </Text>
-                        </TouchableOpacity>
-                      )}
-                    </View>
-        )}
+        {/* Balance Display - Always show, with loading state */}
+        <View style={styles.balanceCard}>
+          <Text style={styles.balanceTitle}>Available Balance</Text>
+          {loadingBalance ? (
+            <View style={styles.loadingState}>
+              <ActivityIndicator size="small" color="#434fa8" />
+              <Text style={styles.loadingText}>Loading balance...</Text>
+            </View>
+          ) : balance ? (
+            <>
+              <Text style={styles.balanceAmount}>
+                ${balance.available.toFixed(2)}
+              </Text>
+              {balance.available > 0 && (
+                <TouchableOpacity
+                  style={[styles.cashOutButton, processingPayout && styles.cashOutButtonDisabled]}
+                  onPress={handleCashOut}
+                  disabled={processingPayout}
+                >
+                  <Ionicons 
+                    name="cash-outline" 
+                    size={20} 
+                    color="#fff" 
+                  />
+                  <Text style={styles.cashOutButtonText}>
+                    {processingPayout ? 'Processing...' : 'Cash Out'}
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </>
+          ) : (
+            <View style={styles.emptyBalance}>
+              <Text style={styles.emptyBalanceText}>$0.00</Text>
+              <Text style={styles.emptyBalanceSubtext}>No earnings yet</Text>
+            </View>
+          )}
+        </View>
 
         {/* Logout Section */}
         <View style={styles.logoutSection}>
@@ -699,6 +711,21 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
     marginLeft: 8,
+  },
+  emptyBalance: {
+    alignItems: 'center',
+    paddingVertical: 16,
+  },
+  emptyBalanceText: {
+    fontSize: 28,
+    fontWeight: '700',
+    color: '#6b7280',
+    marginBottom: 4,
+  },
+  emptyBalanceSubtext: {
+    fontSize: 14,
+    color: '#9ca3af',
+    textAlign: 'center',
   },
 
   // Logout Section

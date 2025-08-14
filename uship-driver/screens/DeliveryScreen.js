@@ -14,13 +14,10 @@ import {
   Keyboard
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import ScreenHeader from '../components/ScreenHeader';
+
 import AddressInput from '../components/AddressInput';
 import NegotiationModal from '../components/NegotiationModal';
-import OrderCard from '../components/OrderCard';
 import BundleCard from '../components/BundleCard';
-import { formatDate, formatDeadline } from '../utils/dateUtils';
 import { calculateOrderDistances, preFilterOrdersByRoute } from '../utils/distanceUtils';
 
 import { sendCompleteMessage, createOrFindConversation } from '../services/messagingService';
@@ -87,10 +84,11 @@ export default function DeliveryScreen() {
         // Convert all orders to bundle format for consistent UI
         const ordersWithBundleInfo = availableOrders.map(order => ({
           ...order,
+          extraTime: -1, // Also set on order object for OrderCard component
           bundleInfo: {
             type: 'individual',
             totalPrice: order.price || order.bidPrice || 0,
-            extraMin: 0,
+            extraMin: -1, // Use -1 to indicate no route calculation available
             valueRatio: order.price || order.bidPrice || 0,
             packageCount: 1
           }
@@ -232,42 +230,54 @@ export default function DeliveryScreen() {
 
       // Try to geocode missing coordinates
       if (!selectedStart?.coords?.lat && userStart) {
-        console.log('🔍 Attempting to geocode start address:', userStart);
-        try {
-          // Use secure Cloud Function instead of direct API call
-          const geocodeAddress = httpsCallable(functions, 'geocodeAddress');
-          const result = await geocodeAddress({ address: userStart });
-          
-          if (result.data.success && result.data.coordinates) {
-            const location = result.data.coordinates;
-            console.log('✅ Geocoded start coordinates via Cloud Function:', location);
-            setSelectedStart({
-              address: userStart,
-              coords: { lat: location.lat, lon: location.lng }
-            });
+        // Only attempt geocoding if the start text looks like a complete address
+        // This prevents API calls on partial input
+        if (userStart.length >= 5 && (userStart.includes(',') || userStart.length >= 10)) {
+          console.log('🔍 Attempting to geocode start address:', userStart);
+          try {
+            // Use secure Cloud Function instead of direct API call
+            const geocodeAddress = httpsCallable(functions, 'geocodeAddress');
+            const result = await geocodeAddress({ address: userStart });
+            
+            if (result.data.success && result.data.coordinates) {
+              const location = result.data.coordinates;
+              console.log('✅ Geocoded start coordinates via Cloud Function:', location);
+              setSelectedStart({
+                address: userStart,
+                coords: { lat: location.lat, lon: location.lng }
+              });
+            }
+          } catch (error) {
+            console.error('❌ Failed to geocode start address:', error);
           }
-        } catch (error) {
-          console.error('❌ Failed to geocode start address:', error);
+        } else {
+          console.log('🔍 Skipping geocoding for incomplete start address:', userStart);
         }
       }
 
       if (!selectedDestination?.coords?.lat && userDestination) {
-        console.log('🔍 Attempting to geocode destination address:', userDestination);
-        try {
-          // Use secure Cloud Function instead of direct API call
-          const geocodeAddress = httpsCallable(functions, 'geocodeAddress');
-          const result = await geocodeAddress({ address: userDestination });
-          
-          if (result.data.success && result.data.coordinates) {
-            const location = result.data.coordinates;
-            console.log('✅ Geocoded destination coordinates via Cloud Function:', location);
-            setSelectedDestination({
-              address: userDestination,
-              coords: { lat: location.lat, lon: location.lng }
-            });
+        // Only attempt geocoding if the destination text looks like a complete address
+        // This prevents API calls on partial input like "Phil" instead of "Philadelphia, PA"
+        if (userDestination.length >= 5 && (userDestination.includes(',') || userDestination.length >= 10)) {
+          console.log('🔍 Attempting to geocode destination address:', userDestination);
+          try {
+            // Use secure Cloud Function instead of direct API call
+            const geocodeAddress = httpsCallable(functions, 'geocodeAddress');
+            const result = await geocodeAddress({ address: userDestination });
+            
+            if (result.data.success && result.data.coordinates) {
+              const location = result.data.coordinates;
+              console.log('✅ Geocoded destination coordinates via Cloud Function:', location);
+              setSelectedDestination({
+                address: userDestination,
+                coords: { lat: location.lat, lon: location.lng }
+              });
+            }
+          } catch (error) {
+            console.error('❌ Failed to geocode destination address:', error);
           }
-        } catch (error) {
-          console.error('❌ Failed to geocode destination address:', error);
+        } else {
+          console.log('🔍 Skipping geocoding for incomplete destination address:', userDestination);
         }
       }
 
@@ -363,25 +373,16 @@ export default function DeliveryScreen() {
 
   // Add effect to monitor state changes
   useEffect(() => {
-    console.log('🔄 Route state updated:', {
-      userStart,
-      userDestination,
-      selectedStart,
-      selectedDestination
-    });
-  }, [userStart, userDestination, selectedStart, selectedDestination]);
+    if (userStart && userDestination) {
+      console.log('🔄 Route set:', userStart, '→', userDestination);
+    }
+  }, [userStart, userDestination]);
 
   // Monitor ordersWithDistance changes
   useEffect(() => {
-    console.log('📦 ordersWithDistance updated:', {
-      count: ordersWithDistance.length,
-      hasDistances: ordersWithDistance.some(o => o.detourTime !== undefined),
-      sample: ordersWithDistance.slice(0, 2).map(o => ({
-        id: o.id,
-        detourTime: o.detourTime,
-        valueRatio: o.bundleInfo?.valueRatio
-      }))
-    });
+    if (ordersWithDistance.length > 0) {
+      console.log('📦 Orders updated:', ordersWithDistance.length, 'orders with detour times');
+    }
   }, [ordersWithDistance]);
 
   const handleNegotiateOrder = (order) => {
@@ -726,12 +727,12 @@ export default function DeliveryScreen() {
 
     console.log('📊 Final processed orders for rendering:', {
       total: processedItems.length,
-              sample: processedItems.slice(0, 3).map(o => ({
-          id: o.id,
-          originalId: o.id.replace('individual-', ''),
-          price: o.price || o.bidPrice,
-          valuePerHour: o.bundleInfo?.detourTime ? `$${Math.round(o.valueRatio)}/hr` : `$${o.price || o.bidPrice} (no route)`
-        }))
+      sample: processedItems.slice(0, 3).map(o => ({
+        id: o.id,
+        originalId: o.id.replace('individual-', ''),
+        price: o.price || o.bidPrice,
+        valuePerHour: o.detourTime && o.detourTime < 999999 ? `$${Math.round(o.valueRatio)}/hr` : `$${o.price || o.bidPrice} (no route)`
+      }))
     });
 
     return [
@@ -744,29 +745,19 @@ export default function DeliveryScreen() {
   }, [ordersWithDistance]);
 
   const renderOrderItem = ({ item: order }) => {
-    console.log('🔄 Rendering order:', {
-      id: order.id,
-      originalId: order.id.replace('individual-', ''),
-      bundleInfo: order.bundleInfo,
-      price: order.price || order.bidPrice
-    });
-
     // All orders are individual orders now
     return (
-      <View style={styles.orderItemContainer}>
-        <BundleCard
-          key={order.id}
-          bundle={{
-            packages: [order],
-            totalPrice: order.bundleInfo?.totalPrice || order.price || order.bidPrice || 0,
-            extraMin: order.bundleInfo?.extraMin || 0,
-            valueRatio: order.bundleInfo?.valueRatio || 0,
-            type: 'individual'
-          }}
-          onPress={handleNegotiateOrder}
-          style={styles.bundleCard}
-        />
-      </View>
+      <BundleCard
+        key={order.id}
+        bundle={{
+          packages: [order],
+          totalPrice: order.bundleInfo?.totalPrice || order.price || order.bidPrice || 0,
+          extraMin: order.bundleInfo?.extraMin ?? (order.extraTime || order.detourTime || 0),
+          valueRatio: order.valueRatio || 0,
+          type: 'individual'
+        }}
+        onPress={handleNegotiateOrder}
+      />
     );
   };
 
@@ -1164,30 +1155,6 @@ const styles = StyleSheet.create({
     color: '#ffffff',
     fontWeight: '600',
     marginLeft: 5,
-  },
-
-  // Order Item Container
-  orderItemContainer: {
-    backgroundColor: '#ffffff',
-    borderRadius: 12,
-    marginBottom: 8,
-    overflow: 'hidden',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
-    shadowRadius: 4,
-    elevation: 2,
-  },
-  bundleCard: {
-    borderRadius: 0,
-    shadowColor: 'transparent',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0,
-    shadowRadius: 0,
-    elevation: 0,
-    backgroundColor: '#ffffff',
-    margin: 0,
-    marginBottom: 0,
   },
 
   // Legacy styles (keeping for compatibility)

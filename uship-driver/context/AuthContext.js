@@ -5,6 +5,7 @@ import {
   signOut, 
   onAuthStateChanged 
 } from 'firebase/auth';
+import { AppState } from 'react-native';
 import { auth } from '../config/firebase';
 import { getDriverProfile } from '../services/authService';
 
@@ -19,6 +20,7 @@ export const AuthProvider = ({ children }) => {
   const [userProfile, setUserProfile] = useState(null);
   const [loading, setLoading] = useState(true);
   const [authChecked, setAuthChecked] = useState(false);
+  const [profileChecked, setProfileChecked] = useState(false);
 
   // Sign up function
   const signup = async (email, password) => {
@@ -38,33 +40,47 @@ export const AuthProvider = ({ children }) => {
 
   // Check if user has completed profile
   const checkUserProfile = async (user) => {
+    setProfileChecked(false); // Reset profile check state
     if (user) {
       try {
         const profile = await getDriverProfile(user.uid);
         setUserProfile(profile);
+        setProfileChecked(true);
         return profile;
       } catch (error) {
         console.error('Error checking user profile:', error);
         // If profile doesn't exist, that's okay - user needs to create one
         setUserProfile(null);
+        setProfileChecked(true);
         return null;
       }
     } else {
       setUserProfile(null);
+      setProfileChecked(true);
       return null;
     }
   };
 
   useEffect(() => {
+    console.log('🔐 Setting up auth state listener...');
+    
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
-      console.log('🔐 Auth state changed:', user ? 'User logged in' : 'No user');
+      console.log('🔐 Auth state changed:', user ? `User logged in (${user.uid})` : 'No user');
+      console.log('🔐 User object:', user ? {
+        uid: user.uid,
+        email: user.email,
+        emailVerified: user.emailVerified,
+        isAnonymous: user.isAnonymous
+      } : 'null');
       
       setCurrentUser(user);
       
       if (user) {
+        console.log('🔐 User authenticated, checking profile...');
         // User is authenticated, check profile
         await checkUserProfile(user);
       } else {
+        console.log('🔐 No user, clearing profile...');
         // No user, clear profile
         setUserProfile(null);
       }
@@ -72,10 +88,24 @@ export const AuthProvider = ({ children }) => {
       // Mark that we've completed the initial auth check
       setAuthChecked(true);
       setLoading(false);
+      console.log('🔐 Auth check complete, loading:', false);
     });
 
     return unsubscribe;
   }, []);
+
+  // Monitor app state changes
+  useEffect(() => {
+    const handleAppStateChange = (nextAppState) => {
+      console.log('📱 App state changed:', nextAppState);
+      if (nextAppState === 'active') {
+        console.log('📱 App became active, current user:', currentUser ? currentUser.uid : 'none');
+      }
+    };
+
+    const subscription = AppState.addEventListener('change', handleAppStateChange);
+    return () => subscription?.remove();
+  }, [currentUser]);
 
   // Refresh profile function for when profile is created/updated
   const refreshProfile = async () => {
@@ -85,12 +115,13 @@ export const AuthProvider = ({ children }) => {
   };
 
   // Only show children after auth has been checked AND loading is complete
-  const shouldRender = authChecked && !loading;
+  const shouldRender = authChecked && profileChecked && !loading;
 
   const value = {
     currentUser,
     userProfile,
     loading: !shouldRender, // Expose loading state to components
+    profileChecked,
     login,
     signup,
     logout,

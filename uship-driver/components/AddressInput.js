@@ -66,8 +66,10 @@ export default function AddressInput({
         onChangeText(address);
         onSelectAddress({
           formatted_address: address,
+          display_name: address,
           geometry: result.data.geometry,
-          coords: coords
+          lat: result.data.geometry?.location?.lat,
+          lon: result.data.geometry?.location?.lng
         });
         setShowPredictions(false);
         setPredictions([]);

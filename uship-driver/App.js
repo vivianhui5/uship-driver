@@ -20,7 +20,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 const Tab = createBottomTabNavigator();
 
 function MainApp() {
-  const { currentUser, userProfile, logout, loading } = useAuth();
+  const { currentUser, userProfile, logout, loading, profileChecked } = useAuth();
   const [totalUnreadCount, setTotalUnreadCount] = useState(0);
 
   // Show loading screen while auth state is being determined
@@ -140,7 +140,8 @@ function MainApp() {
   }
 
   // Show profile creation if user is authenticated but profile is not complete
-  if (currentUser && !userProfile) {
+  // Only show this after we've actually checked for the profile to prevent flash
+  if (currentUser && profileChecked && !userProfile) {
     return (
       <GestureHandlerRootView style={{ flex: 1 }}>
         <StatusBar barStyle="dark-content" backgroundColor="#fff" />

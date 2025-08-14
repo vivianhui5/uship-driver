@@ -1,7 +1,6 @@
 import Expo
 import React
 import ReactAppDependencyProvider
-import GoogleMaps
 
 @UIApplicationMain
 public class AppDelegate: ExpoAppDelegate {
@@ -21,14 +20,6 @@ public class AppDelegate: ExpoAppDelegate {
     reactNativeDelegate = delegate
     reactNativeFactory = factory
     bindReactNativeFactory(factory)
-
-    // Configure Google Maps
-    // Get API key from environment or bundle
-    guard let googleMapsApiKey = Bundle.main.object(forInfoDictionaryKey: "GOOGLE_MAPS_API_KEY") as? String else {
-      fatalError("Google Maps API key not found in Info.plist")
-    }
-    print("🗺️ Configuring Google Maps with API key: \(String(googleMapsApiKey.prefix(10)))...")
-    GMSServices.provideAPIKey(googleMapsApiKey)
 
 #if os(iOS) || os(tvOS)
     window = UIWindow(frame: UIScreen.main.bounds)
