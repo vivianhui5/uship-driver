@@ -569,47 +569,9 @@ export const updateOrderStatus = async (orderId, status, driverId) => {
       });
       console.log('✅ Driver availability updated');
 
-      // Send review request when order is delivered
+      // Review request disabled - only sending delivery completion message with photo
       if (status === 'delivered') {
-        console.log('📝 Sending review request...');
-        try {
-          const { sendReviewRequestMessage } = await import('../services/messagingService');
-          const { createOrFindConversation } = await import('../services/messagingService');
-          
-          // Get driver info
-          const driverDoc = await getDoc(doc(db, 'drivers', driverId));
-          const driverData = driverDoc.data();
-          
-          // Find or create conversation between customer and driver
-          const conversationId = await createOrFindConversation(
-            orderData.userId,
-            driverId,
-            {
-              name: orderData.userName,
-              username: orderData.userName,
-              email: orderData.userEmail
-            },
-            {
-              name: driverData.username,
-              username: driverData.username,
-              email: driverData.email
-            },
-            orderId
-          );
-
-          await sendReviewRequestMessage(
-            orderId,
-            conversationId,
-            driverId,
-            driverData.username,
-            orderData.userId
-          );
-          
-          console.log('✅ Review request sent successfully');
-        } catch (reviewError) {
-          console.error('❌ Failed to send review request:', reviewError);
-          // Don't throw - delivery should still complete even if review request fails
-        }
+        console.log('📝 Review request disabled - delivery completion handled separately');
       }
     }
 

@@ -323,6 +323,55 @@ export const createConversationForOrder = async (orderId, customer, driver) => {
 };
 
 /**
+ * Send a delivery completion message with photo to customer
+ * @param {string} orderId - Order ID
+ * @param {string} conversationId - Conversation ID
+ * @param {string} driverId - Driver ID
+ * @param {string} driverName - Driver name
+ * @param {string} customerId - Customer ID
+ * @param {Object} photoData - Photo data from camera (should include downloadURL from Firebase Storage)
+ * @returns {Promise<string>} Message ID
+ */
+export const sendDeliveryCompletionMessage = async (orderId, conversationId, driverId, driverName, customerId, photoData) => {
+  try {
+    // Ensure all values are strings or numbers, no undefined/null
+    const deliveryMessage = {
+      conversationId: String(conversationId),
+      senderId: String(driverId),
+      senderName: String(driverName || ''),
+      message: '📦 Your delivery has arrived! Here is proof of delivery.',
+      messageType: 'delivery_completion',
+      orderId: String(orderId),
+      driverId: String(driverId),
+      driverName: String(driverName || ''),
+      customerId: String(customerId),
+      completedAt: new Date().toISOString(),
+      photoDownloadURL: photoData.downloadURL || '',
+      photoFilename: photoData.filename || '',
+      photoWidth: parseInt(photoData.width) || 0,
+      photoHeight: parseInt(photoData.height) || 0,
+      photoSize: parseInt(photoData.size) || 0,
+      createdAt: new Date().toISOString(),
+      readBy: { [String(driverId)]: true }
+    };
+
+    const messageId = await sendMessage(deliveryMessage);
+    
+    // Update conversation with delivery completion message
+    await updateConversationLastMessage(
+      conversationId,
+      '📦 Delivery completed with photo',
+      driverId
+    );
+
+    return messageId;
+  } catch (error) {
+    console.error('Error sending delivery completion message:', error);
+    throw error;
+  }
+};
+
+/**
  * Send a review request message to customer after delivery
  * @param {string} orderId - Order ID
  * @param {string} conversationId - Conversation ID
@@ -363,6 +412,28 @@ export const sendReviewRequestMessage = async (orderId, conversationId, driverId
   } catch (error) {
     console.error('Error sending review request:', error);
     throw error;
+  }
+};
+
+/**
+ * Get conversation by order ID
+ * @param {string} orderId - Order ID
+ * @returns {Promise<string|null>} Conversation ID or null if not found
+ */
+export const getConversationByOrderId = async (orderId) => {
+  try {
+    const conversationsRef = collection(db, 'conversations');
+    const q = query(conversationsRef, where('orderId', '==', orderId));
+    const snapshot = await getDocs(q);
+    
+    if (!snapshot.empty) {
+      return snapshot.docs[0].id;
+    }
+    
+    return null;
+  } catch (error) {
+    console.error('Error getting conversation by order ID:', error);
+    return null;
   }
 };
 

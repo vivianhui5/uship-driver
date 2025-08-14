@@ -10,7 +10,7 @@ import LiveLocationTracker from './LiveLocationTracker';
 const OrderCard = ({ 
   order, 
   onPress, 
-  buttonText = "Make Offer",
+  buttonText = "Accept Order",
   showDistance = false,
   onChatPress,
   currentUser,

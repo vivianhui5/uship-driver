@@ -12,9 +12,8 @@ import {
   StyleSheet
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import AddressInput from './AddressInput';
-import { getFunctions, httpsCallable } from 'firebase/functions';
-import { app } from '../config/firebase';
+// AddressInput no longer needed - simplified to accept only
+// Firebase Functions no longer needed - simplified to accept only
 
 const NegotiationModal = ({
   visible,
@@ -23,113 +22,29 @@ const NegotiationModal = ({
   currentUser,
   onSubmit
 }) => {
-  const [negotiationType, setNegotiationType] = useState('accept'); // 'accept' or 'counter'
-  const [selectedBundleOrder, setSelectedBundleOrder] = useState(null); // For bundle negotiations
-  const [pickupAddress, setPickupAddress] = useState('');
-  const [destinationAddress, setDestinationAddress] = useState('');
-  const [proposedPrice, setProposedPrice] = useState('');
-  const [pickupCoords, setPickupCoords] = useState(null);
-  const [destinationCoords, setDestinationCoords] = useState(null);
+  // Simplified - only accept functionality, no negotiation
+  const [selectedBundleOrder, setSelectedBundleOrder] = useState(null); // For bundle order selection only
   
-  // Initialize Firebase Functions
-  const functions = getFunctions(app);
+  // No Firebase Functions needed - simplified to accept only
 
   useEffect(() => {
     if (order && visible) {
       console.log('🔍 Initializing NegotiationModal with order:', order);
       // Reset selected bundle order when modal opens
       setSelectedBundleOrder(null);
-      setNegotiationType('accept');
-      
-      // For bundles, don't pre-populate fields until an order is selected
-      if (!order.isBundle) {
-        setPickupAddress(order.pickupAddress || '');
-        setDestinationAddress(order.destinationAddress || '');
-        setProposedPrice(order.bidPrice?.toString() || '');
-        fetchCoordinates(order.pickupAddress, 'pickup');
-        fetchCoordinates(order.destinationAddress, 'destination');
-      }
     }
   }, [order, visible]);
 
-  // Update form when a bundle order is selected
-  useEffect(() => {
-    if (selectedBundleOrder) {
-      setPickupAddress(selectedBundleOrder.pickupAddress || '');
-      setDestinationAddress(selectedBundleOrder.destinationAddress || '');
-      setProposedPrice(selectedBundleOrder.bidPrice?.toString() || '');
-      fetchCoordinates(selectedBundleOrder.pickupAddress, 'pickup');
-      fetchCoordinates(selectedBundleOrder.destinationAddress, 'destination');
-    }
-  }, [selectedBundleOrder]);
+  // No form fields to update - simplified to accept only
 
-  const fetchCoordinates = async (address, type) => {
-    if (!address) return;
-    
-    try {
-      // Use secure Cloud Function instead of direct API call
-      const geocodeAddress = httpsCallable(functions, 'geocodeAddress');
-      const result = await geocodeAddress({ address });
-      
-      if (result.data.success && result.data.coordinates) {
-        const coords = {
-          lat: result.data.coordinates.lat,
-          lng: result.data.coordinates.lng
-        };
-        console.log(`📍 Fetched coordinates for ${type} via Cloud Function:`, coords);
-        if (type === 'pickup') {
-          setPickupCoords(coords);
-        } else {
-          setDestinationCoords(coords);
-        }
-      }
-    } catch (error) {
-      console.error(`Error fetching coordinates for ${type}:`, error);
-    }
-  };
+  // No coordinates needed - simplified to accept only
 
   const handleSubmit = async () => {
     console.log('📝 Starting handleSubmit...');
     
-    if (order.isBundle && !selectedBundleOrder && negotiationType === 'counter') {
-      Alert.alert('Error', 'Please select an order from the bundle to negotiate');
-      return;
-    }
-
-    if (negotiationType === 'counter') {
-      // Validate required fields for counter-offer
-      if (!pickupAddress) {
-        Alert.alert('Error', 'Please select a pickup address from the suggestions');
-        return;
-      }
-      if (!destinationAddress) {
-        Alert.alert('Error', 'Please select a destination address from the suggestions');
-        return;
-      }
-      if (!proposedPrice.trim()) {
-        Alert.alert('Error', 'Please enter a proposed price');
-        return;
-      }
-      
-      const price = parseFloat(proposedPrice);
-      if (isNaN(price) || price <= 0) {
-        Alert.alert('Error', 'Please enter a valid price');
-        return;
-      }
-
-      if (!pickupCoords?.lat || !pickupCoords?.lng || !destinationCoords?.lat || !destinationCoords?.lng) {
-        Alert.alert('Error', 'Please select valid addresses from the suggestions');
-        return;
-      }
-    }
-
+    // Simplified - only accept functionality
     const negotiationData = {
-      type: negotiationType,
-      pickupAddress: pickupAddress,
-      destinationAddress: destinationAddress,
-      pickupCoords: pickupCoords,
-      destinationCoords: destinationCoords,
-      proposedPrice: negotiationType === 'counter' ? parseFloat(proposedPrice) : (selectedBundleOrder?.bidPrice || order.bidPrice),
+      type: 'accept', // Always accept
       driverInfo: {
         driverId: currentUser.id,
         driverName: currentUser.username,
@@ -137,28 +52,22 @@ const NegotiationModal = ({
       }
     };
 
-    // If this is a bundle negotiation, include the selected order
+    // If this is a bundle, include the selected order
     if (order.isBundle) {
-      if (negotiationType === 'accept') {
-        if (selectedBundleOrder) {
-          // Accepting individual order from bundle
-          negotiationData.orderId = selectedBundleOrder.id;
-          negotiationData.originalPrice = selectedBundleOrder.bidPrice;
-        } else {
-          // Accepting entire bundle
-          negotiationData.isBundle = true;
-          negotiationData.bundleOrders = order.bundleOrders;
-          negotiationData.bundleInfo = {
-            totalOrders: order.bundleOrders.length,
-            bundleTotalPrice: order.totalPrice,
-            bundleValueRatio: order.valueRatio,
-            bundleExtraMin: order.extraMin
-          };
-        }
-      } else {
-        // For counter-offers, only include the selected order
+      if (selectedBundleOrder) {
+        // Accepting individual order from bundle
         negotiationData.orderId = selectedBundleOrder.id;
         negotiationData.originalPrice = selectedBundleOrder.bidPrice;
+      } else {
+        // Accepting entire bundle
+        negotiationData.isBundle = true;
+        negotiationData.bundleOrders = order.bundleOrders;
+        negotiationData.bundleInfo = {
+          totalOrders: order.bundleOrders.length,
+          bundleTotalPrice: order.totalPrice,
+          bundleValueRatio: order.valueRatio,
+          bundleExtraMin: order.extraMin
+        };
       }
     } else {
       negotiationData.orderId = order.id;
@@ -170,25 +79,11 @@ const NegotiationModal = ({
       onClose();
     } catch (error) {
       console.error('Error submitting negotiation:', error);
-      Alert.alert('Error', 'Failed to submit negotiation. Please try again.');
+      Alert.alert('Error', 'Failed to submit offer. Please try again.');
     }
   };
 
-  const handleAddressSelect = (address, type) => {
-    const formattedAddress = address.formatted_address || address.display_name;
-    const coords = {
-      lat: address.geometry?.location?.lat || address.lat || 0,
-      lng: address.geometry?.location?.lng || address.lon || 0
-    };
-    
-    if (type === 'pickup') {
-      setPickupAddress(formattedAddress);
-      setPickupCoords(coords);
-    } else {
-      setDestinationAddress(formattedAddress);
-      setDestinationCoords(coords);
-    }
-  };
+  // No address selection needed - simplified to accept only
 
   if (!order) return null;
 
@@ -210,7 +105,7 @@ const NegotiationModal = ({
             <Ionicons name="close" size={24} color="#007AFF" />
           </TouchableOpacity>
           <Text style={styles.title}>
-            {order?.isBundle ? 'Bundle Offer' : 'Make Offer'}
+            {order?.isBundle ? 'Accept Bundle' : 'Accept Order'}
           </Text>
           <View style={styles.placeholder} />
         </View>
@@ -299,91 +194,76 @@ const NegotiationModal = ({
             )}
           </View>
 
-          {/* Negotiation Type Selection */}
+          {/* Accept Offer Section */}
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Your Offer</Text>
+            <Text style={styles.sectionTitle}>Accept Offer</Text>
             
-            <TouchableOpacity
-              style={[
-                styles.radioOption,
-                negotiationType === 'accept' && styles.selectedOption
-              ]}
-              onPress={() => {
-                setNegotiationType('accept');
-                setSelectedBundleOrder(null);
-              }}
-            >
-              <View style={styles.radioButton}>
-                {negotiationType === 'accept' && <View style={styles.radioSelected} />}
+            <View style={styles.acceptOption}>
+              <View style={styles.acceptIcon}>
+                <Ionicons name="checkmark-circle" size={24} color="#10b981" />
               </View>
-              <View style={styles.radioContent}>
-                <Text style={styles.radioTitle}>Accept as-is</Text>
-                <Text style={styles.radioSubtitle}>
+              <View style={styles.acceptContent}>
+                <Text style={styles.acceptTitle}>Accept as-is</Text>
+                <Text style={styles.acceptSubtitle}>
                   {order.isBundle 
                     ? `Accept entire bundle for $${order.totalPrice}`
                     : `Accept the order with current terms: $${order.bidPrice}`
                   }
                 </Text>
               </View>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[
-                styles.radioOption,
-                negotiationType === 'counter' && styles.selectedOption
-              ]}
-              onPress={() => setNegotiationType('counter')}
-            >
-              <View style={styles.radioButton}>
-                {negotiationType === 'counter' && <View style={styles.radioSelected} />}
-              </View>
-              <View style={styles.radioContent}>
-                <Text style={styles.radioTitle}>Make counter-offer</Text>
-                <Text style={styles.radioSubtitle}>
-                  {order.isBundle 
-                    ? 'Select an order from the bundle to negotiate individually'
-                    : 'Propose changes to pickup, destination, or price'
-                  }
-                </Text>
-              </View>
-            </TouchableOpacity>
+            </View>
           </View>
 
-          {/* Counter-offer Details */}
-          {negotiationType === 'counter' && (!order.isBundle || selectedBundleOrder) && (
+          {/* Bundle Order Selection - Only for bundles */}
+          {order.isBundle && (
             <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Counter-offer Details</Text>
+              <Text style={styles.sectionTitle}>Bundle Options</Text>
+              <Text style={styles.sectionSubtitle}>
+                You can accept the entire bundle or select a specific order
+              </Text>
               
-              <AddressInput
-                label="Pickup Address"
-                placeholder="Enter pickup address"
-                value={pickupAddress}
-                onChangeText={setPickupAddress}
-                onSelectAddress={(address) => handleAddressSelect(address, 'pickup')}
-                style={styles.input}
-                required
-              />
-
-              <AddressInput
-                label="Destination Address"
-                placeholder="Enter destination address"
-                value={destinationAddress}
-                onChangeText={setDestinationAddress}
-                onSelectAddress={(address) => handleAddressSelect(address, 'destination')}
-                style={styles.input}
-                required
-              />
-
-              <View style={styles.inputContainer}>
-                <Text style={styles.inputLabel}>Proposed Price *</Text>
-                <TextInput
-                  style={styles.textInput}
-                  placeholder="Enter your price"
-                  value={proposedPrice}
-                  onChangeText={setProposedPrice}
-                  keyboardType="numeric"
+              <TouchableOpacity
+                style={[
+                  styles.bundleOption,
+                  !selectedBundleOrder && styles.selectedBundleOption
+                ]}
+                onPress={() => setSelectedBundleOrder(null)}
+              >
+                <View style={styles.bundleOptionContent}>
+                  <Text style={styles.bundleOptionTitle}>Accept Entire Bundle</Text>
+                  <Text style={styles.bundleOptionSubtitle}>
+                    {order.bundleOrders.length} orders for ${order.totalPrice}
+                  </Text>
+                </View>
+                <Ionicons
+                  name={!selectedBundleOrder ? "checkmark-circle" : "radio-button-off"}
+                  size={24}
+                  color={!selectedBundleOrder ? "#10b981" : "#94a3b8"}
                 />
-              </View>
+              </TouchableOpacity>
+
+              {order.bundleOrders.map((bundledOrder, index) => (
+                <TouchableOpacity
+                  key={bundledOrder.id}
+                  style={[
+                    styles.bundleOption,
+                    selectedBundleOrder?.id === bundledOrder.id && styles.selectedBundleOption
+                  ]}
+                  onPress={() => setSelectedBundleOrder(bundledOrder)}
+                >
+                  <View style={styles.bundleOptionContent}>
+                    <Text style={styles.bundleOptionTitle}>Order #{index + 1}</Text>
+                    <Text style={styles.bundleOptionSubtitle}>
+                      ${bundledOrder.price || bundledOrder.bidPrice} • {bundledOrder.pickupAddress} → {bundledOrder.destinationAddress}
+                    </Text>
+                  </View>
+                  <Ionicons
+                    name={selectedBundleOrder?.id === bundledOrder.id ? "checkmark-circle" : "radio-button-off"}
+                    size={24}
+                    color={selectedBundleOrder?.id === bundledOrder.id ? "#10b981" : "#94a3b8"}
+                  />
+                </TouchableOpacity>
+              ))}
             </View>
           )}
         </ScrollView>
@@ -400,10 +280,7 @@ const NegotiationModal = ({
             onPress={handleSubmit}
           >
             <Text style={styles.submitButtonText}>
-              {negotiationType === 'accept' 
-                ? (order?.isBundle ? 'Accept Bundle' : 'Accept Order')
-                : 'Send Counter-Offer'
-              }
+              {order?.isBundle ? 'Accept Bundle' : 'Accept Order'}
             </Text>
           </TouchableOpacity>
         </View>
@@ -536,6 +413,81 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: '#64748b',
     lineHeight: 22,
+  },
+  // New styles for simplified accept-only UI
+  acceptOption: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    padding: 20,
+    borderWidth: 2,
+    borderColor: '#10b981',
+    borderRadius: 16,
+    marginBottom: 16,
+    backgroundColor: '#f0fdf4',
+    shadowColor: '#10b981',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 1,
+  },
+  acceptIcon: {
+    marginRight: 16,
+    marginTop: 2,
+  },
+  acceptContent: {
+    flex: 1,
+  },
+  acceptTitle: {
+    fontSize: 17,
+    fontWeight: '600',
+    color: '#1e293b',
+    marginBottom: 6,
+  },
+  acceptSubtitle: {
+    fontSize: 15,
+    color: '#64748b',
+    lineHeight: 22,
+  },
+  sectionSubtitle: {
+    fontSize: 14,
+    color: '#64748b',
+    marginBottom: 16,
+    lineHeight: 20,
+  },
+  bundleOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 16,
+    borderWidth: 1.5,
+    borderColor: '#e2e8f0',
+    borderRadius: 12,
+    marginBottom: 12,
+    backgroundColor: '#fff',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.02,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  selectedBundleOption: {
+    borderColor: '#10b981',
+    backgroundColor: '#f0fdf4',
+    shadowColor: '#10b981',
+    shadowOpacity: 0.1,
+  },
+  bundleOptionContent: {
+    flex: 1,
+  },
+  bundleOptionTitle: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#1e293b',
+    marginBottom: 4,
+  },
+  bundleOptionSubtitle: {
+    fontSize: 14,
+    color: '#64748b',
+    lineHeight: 20,
   },
   inputContainer: {
     marginBottom: 20,

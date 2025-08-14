@@ -204,7 +204,7 @@ export default function BundleCard({ bundle, onPress }) {
       {/* Action Button */}
       <View style={styles.actionSection}>
         <Text style={styles.actionButtonText}>
-          {isBundle ? 'Make Bundle Offer' : 'Make Offer'}
+          {isBundle ? 'Make Bundle Offer' : 'Accept Order'}
         </Text>
         <Ionicons name="arrow-forward" size={16} color="#fff" />
       </View>

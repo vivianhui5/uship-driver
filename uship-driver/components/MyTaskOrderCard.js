@@ -4,8 +4,10 @@ import { Ionicons } from '@expo/vector-icons';
 import OrderCard from './OrderCard';
 import { updateOrderStatus } from '../services/orderService';
 import { startLiveLocationSharing, stopLiveLocationSharing, pauseLiveLocationSharing, resumeLiveLocationSharing, getCurrentLocation, getAccurateDistance } from '../services/locationService';
-import { sendCompleteMessage, createOrFindConversation } from '../services/messagingService';
+import { sendCompleteMessage, createOrFindConversation, sendDeliveryCompletionMessage, getConversationByOrderId } from '../services/messagingService';
+import { uploadDeliveryPhoto } from '../services/photoService';
 import { formatDate } from '../utils/dateUtils';
+import DeliveryPhotoCamera from './DeliveryPhotoCamera';
 
 const MyTaskOrderCard = ({ 
   order, 
@@ -23,6 +25,31 @@ const MyTaskOrderCard = ({
   const [startingLocationShare, setStartingLocationShare] = useState(false);
   const [conversationId, setConversationId] = useState(null);
   const [completingDelivery, setCompletingDelivery] = useState(false);
+  const [showCamera, setShowCamera] = useState(false);
+  const [deliveryPhoto, setDeliveryPhoto] = useState(null);
+
+  // Get conversation ID when component loads
+  useEffect(() => {
+    const getConversationId = async () => {
+      if (order?.id && !conversationId) {
+        try {
+          console.log('🔍 Looking for conversation for order:', order.id);
+          const convId = await getConversationByOrderId(order.id);
+          console.log('🔍 Conversation ID result:', convId);
+          if (convId) {
+            setConversationId(convId);
+            console.log('✅ Conversation ID set:', convId);
+          } else {
+            console.warn('⚠️ No conversation found for order:', order.id);
+          }
+        } catch (error) {
+          console.error('❌ Error getting conversation ID:', error);
+        }
+      }
+    };
+
+    getConversationId();
+  }, [order?.id, conversationId]);
 
   // Ensure we have valid order data
   if (!order) {
@@ -381,17 +408,23 @@ const MyTaskOrderCard = ({
   };
 
   const proceedWithDeliveryCompletion = async (newStatus, notificationMessage) => {
-          try {
-            // Set loading state immediately for delivery completion
-            if (newStatus === 'delivered') {
-              setCompletingDelivery(true);
-            }
-            
-            if (order.status === 'picked-up') {
-              // Update UI immediately
-              setStartingLocationShare(true);
-              setLocationSharingActive(true);
-              
+    try {
+      // If this is delivery completion, show camera first
+      if (newStatus === 'delivered' && order.status === 'on-the-way') {
+        setShowCamera(true);
+        return; // Don't proceed with status update yet
+      }
+
+      // Set loading state immediately for delivery completion
+      if (newStatus === 'delivered') {
+        setCompletingDelivery(true);
+      }
+      
+      if (order.status === 'picked-up') {
+        // Update UI immediately
+        setStartingLocationShare(true);
+        setLocationSharingActive(true);
+        
         console.log('🚀 Starting location sharing for order:', order.id);
         
         // Start location sharing in the background with better error handling
@@ -400,7 +433,7 @@ const MyTaskOrderCard = ({
           console.log('✅ Location sharing started successfully');
         } catch (locationError) {
           console.error('❌ Error starting location sharing:', locationError);
-                setLocationSharingActive(false);
+          setLocationSharingActive(false);
           
           // Show more specific error messages
           let errorMessage = 'Could not start live location sharing. ';
@@ -414,48 +447,48 @@ const MyTaskOrderCard = ({
             errorMessage += 'Please check your location settings and try again.';
           }
           
-                Alert.alert(
-                  'Location Sharing Error',
+          Alert.alert(
+            'Location Sharing Error',
             errorMessage + '\n\nThe delivery will still be marked as started, but location tracking may not be available.',
-                  [
-                    { text: 'OK' }
-                  ]
-                );
+            [
+              { text: 'OK' }
+            ]
+          );
         }
 
         // Update order status even if location sharing fails
-              await updateOrderStatus(order.id, newStatus, currentUser.id);
-              await sendOrderUpdateMessage(notificationMessage);
-              onStatusUpdate?.(order.id, newStatus);
-            } else {
-              if (order.status === 'on-the-way' && locationSharingActive) {
-                // Stop location sharing in the background
+        await updateOrderStatus(order.id, newStatus, currentUser.id);
+        await sendOrderUpdateMessage(notificationMessage);
+        onStatusUpdate?.(order.id, newStatus);
+      } else {
+        if (order.status === 'on-the-way' && locationSharingActive) {
+          // Stop location sharing in the background
           try {
             await stopLiveLocationSharing(order.id);
             console.log('✅ Location sharing stopped successfully');
           } catch (error) {
             console.error('❌ Error stopping location sharing:', error);
           }
-                setLocationSharingActive(false);
-                setLocationSharingPaused(false);
-              }
-              
-              // Update order status immediately
-              await updateOrderStatus(order.id, newStatus, currentUser.id);
-              await sendOrderUpdateMessage(notificationMessage);
-              onStatusUpdate?.(order.id, newStatus);
-            }
-          } catch (error) {
+          setLocationSharingActive(false);
+          setLocationSharingPaused(false);
+        }
+        
+        // Update order status immediately
+        await updateOrderStatus(order.id, newStatus, currentUser.id);
+        await sendOrderUpdateMessage(notificationMessage);
+        onStatusUpdate?.(order.id, newStatus);
+      }
+    } catch (error) {
       console.error('❌ Error updating order status:', error);
       Alert.alert('Error', 'Failed to update order status. Please try again.');
-            // Revert UI state on error
-            if (order.status === 'picked-up') {
-              setLocationSharingActive(false);
-            }
-          } finally {
-            setStartingLocationShare(false);
-            setCompletingDelivery(false);
-          }
+      // Revert UI state on error
+      if (order.status === 'picked-up') {
+        setLocationSharingActive(false);
+      }
+    } finally {
+      setStartingLocationShare(false);
+      setCompletingDelivery(false);
+    }
   };
 
   const handlePauseLocationSharing = async () => {
@@ -480,6 +513,128 @@ const MyTaskOrderCard = ({
       console.error('Error resuming location sharing:', error);
       Alert.alert('Error', 'Failed to resume location sharing. Please try again.');
     }
+  };
+
+  // Camera handlers for delivery completion
+  const handlePhotoTaken = async (photoData) => {
+    try {
+      console.log('📸 Photo taken, data:', {
+        hasUri: !!photoData.uri,
+        hasBase64: !!photoData.base64,
+        width: photoData.width,
+        height: photoData.height
+      });
+
+      setDeliveryPhoto(photoData);
+      setShowCamera(false);
+      setCompletingDelivery(true);
+
+      // Stop location sharing
+      if (locationSharingActive) {
+        try {
+          await stopLiveLocationSharing(order.id);
+          setLocationSharingActive(false);
+        } catch (error) {
+          console.error('Error stopping location sharing:', error);
+        }
+      }
+
+      // Upload photo to Firebase Storage first
+      console.log('📤 Uploading photo to Firebase Storage...');
+      let uploadedPhotoData;
+      try {
+        uploadedPhotoData = await uploadDeliveryPhoto(photoData, order.id, currentUser.id);
+        console.log('✅ Photo uploaded successfully:', uploadedPhotoData);
+      } catch (uploadError) {
+        console.error('❌ Photo upload failed:', uploadError);
+        Alert.alert('Error', 'Failed to upload photo. Please try again.');
+        setCompletingDelivery(false);
+        return;
+      }
+
+      // Update order status to delivered
+      await updateOrderStatus(order.id, 'delivered', currentUser.id);
+
+      // Send delivery completion message with uploaded photo data
+      if (conversationId) {
+        try {
+          console.log('📤 Sending delivery completion message with photo...');
+          const messageId = await sendDeliveryCompletionMessage(
+            order.id,
+            conversationId,
+            currentUser.id,
+            currentUser.username,
+            order.userId,
+            uploadedPhotoData
+          );
+          console.log('✅ Delivery completion message sent successfully:', messageId);
+        } catch (messageError) {
+          console.error('❌ Error sending delivery completion message:', messageError);
+          Alert.alert('Warning', 'Delivery completed but photo message failed to send.');
+        }
+      } else {
+        console.warn('⚠️ No conversation ID found, trying to create one...');
+        try {
+          // Try to create a conversation if one doesn't exist
+          const newConversationId = await createOrFindConversation(
+            order.userId,
+            currentUser.id,
+            {
+              name: order.userName || 'Customer',
+              username: order.userName || 'Customer',
+              email: order.userEmail || ''
+            },
+            {
+              name: currentUser.username,
+              username: currentUser.username,
+              email: currentUser.email
+            },
+            order.id
+          );
+          
+          if (newConversationId) {
+            console.log('✅ Created new conversation:', newConversationId);
+            // Now send the delivery completion message
+            const messageId = await sendDeliveryCompletionMessage(
+              order.id,
+              newConversationId,
+              currentUser.id,
+              currentUser.username,
+              order.userId,
+              uploadedPhotoData
+            );
+            console.log('✅ Delivery completion message sent successfully:', messageId);
+          } else {
+            console.error('❌ Failed to create conversation');
+            Alert.alert('Warning', 'Delivery completed but could not send photo message.');
+          }
+        } catch (conversationError) {
+          console.error('❌ Error creating conversation:', conversationError);
+          Alert.alert('Warning', 'Delivery completed but could not send photo message.');
+        }
+      }
+
+      // Update UI
+      onStatusUpdate?.(order.id, 'delivered');
+      
+      Alert.alert(
+        'Delivery Completed! 📸',
+        'Photo has been sent to the customer as proof of delivery.',
+        [{ text: 'OK' }]
+      );
+
+    } catch (error) {
+      console.error('Error completing delivery with photo:', error);
+      Alert.alert('Error', 'Failed to complete delivery. Please try again.');
+    } finally {
+      setCompletingDelivery(false);
+      setDeliveryPhoto(null);
+    }
+  };
+
+  const handleCameraCancel = () => {
+    setShowCamera(false);
+    setCompletingDelivery(false);
   };
 
   const handleStopLocationSharing = async () => {
@@ -581,6 +736,14 @@ const MyTaskOrderCard = ({
           </View>
         </View>
       </Modal>
+
+      {/* Delivery Photo Camera */}
+      <DeliveryPhotoCamera
+        visible={showCamera}
+        onPhotoTaken={handlePhotoTaken}
+        onCancel={handleCameraCancel}
+        orderInfo={order}
+      />
     </View>
   );
 };

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, Image, Modal } from 'react-native';
 import { formatTime } from '../utils/dateUtils';
+import { Ionicons } from '@expo/vector-icons';
 
 const MessageItem = ({ 
   message, 
@@ -9,9 +10,12 @@ const MessageItem = ({
   onAcceptNegotiation, 
   onRejectNegotiation
 }) => {
+  const [showPhotoModal, setShowPhotoModal] = useState(false);
+  
   const isSystemMessage = message.senderId === 'system';
   const isNegotiationMessage = message.messageType === 'negotiation';
   const isNegotiationResponse = message.messageType === 'negotiation_response';
+  const isDeliveryCompletionMessage = message.messageType === 'delivery_completion';
   
   // System messages appear in the center
   if (isSystemMessage) {
@@ -94,6 +98,59 @@ const MessageItem = ({
           
           <Text style={[
             styles.messageTime,
+            isMyMessage ? styles.myMessageTime : styles.myMessageTime
+          ]}>
+            {formatTime(message.createdAt)}
+          </Text>
+        </View>
+      </View>
+    );
+  }
+
+  // Delivery completion messages with photos
+  if (isDeliveryCompletionMessage) {
+    const hasPhoto = message.photoDownloadURL;
+    
+    return (
+      <View style={[
+        styles.messageContainer,
+        isMyMessage ? styles.myMessageContainer : styles.theirMessageContainer
+      ]}>
+        <View style={[
+          styles.messageBubble,
+          styles.deliveryBubble,
+          isMyMessage ? styles.myDeliveryBubble : styles.theirDeliveryBubble
+        ]}>
+          {!isMyMessage && (
+            <Text style={styles.senderName}>{message.senderName}</Text>
+          )}
+          
+          <Text style={[
+            styles.messageText,
+            isMyMessage ? styles.myMessageText : styles.theirMessageText
+          ]}>
+            {message.message}
+          </Text>
+
+          {hasPhoto && (
+            <TouchableOpacity 
+              style={styles.deliveryPhotoContainer}
+              onPress={() => setShowPhotoModal(true)}
+            >
+              <Image
+                source={{ uri: message.photoDownloadURL }}
+                style={styles.deliveryPhoto}
+                resizeMode="cover"
+              />
+              <View style={styles.photoOverlay}>
+                <Ionicons name="expand-outline" size={20} color="white" />
+                <Text style={styles.photoOverlayText}>Tap to view</Text>
+              </View>
+            </TouchableOpacity>
+          )}
+
+          <Text style={[
+            styles.messageTime,
             isMyMessage ? styles.myMessageTime : styles.theirMessageTime
           ]}>
             {formatTime(message.createdAt)}
@@ -102,7 +159,7 @@ const MessageItem = ({
       </View>
     );
   }
-  
+
   // Regular messages
   return (
     <View style={[
@@ -116,12 +173,14 @@ const MessageItem = ({
         {!isMyMessage && (
           <Text style={styles.senderName}>{message.senderName}</Text>
         )}
+        
         <Text style={[
           styles.messageText,
           isMyMessage ? styles.myMessageText : styles.theirMessageText
         ]}>
           {message.message}
         </Text>
+        
         <Text style={[
           styles.messageTime,
           isMyMessage ? styles.myMessageTime : styles.theirMessageTime
@@ -130,6 +189,72 @@ const MessageItem = ({
         </Text>
       </View>
     </View>
+  );
+  
+  // Regular messages
+  return (
+    <>
+      <View style={[
+        styles.messageContainer,
+        isMyMessage ? styles.myMessageContainer : styles.theirMessageContainer
+      ]}>
+        <View style={[
+          styles.messageBubble,
+          isMyMessage ? styles.myMessageBubble : styles.theirMessageBubble
+        ]}>
+          {!isMyMessage && (
+            <Text style={styles.senderName}>{message.senderName}</Text>
+          )}
+          <Text style={[
+            styles.messageText,
+            isMyMessage ? styles.myMessageText : styles.theirMessageText
+          ]}>
+            {message.message}
+          </Text>
+          <Text style={[
+            styles.messageTime,
+            isMyMessage ? styles.myMessageTime : styles.theirMessageTime
+          ]}>
+            {formatTime(message.createdAt)}
+          </Text>
+        </View>
+      </View>
+
+      {/* Photo Modal for Delivery Completion Messages */}
+      {isDeliveryCompletionMessage && message.photoDownloadURL && (
+        <Modal
+          visible={showPhotoModal}
+          transparent={true}
+          animationType="fade"
+          onRequestClose={() => setShowPhotoModal(false)}
+        >
+          <View style={styles.photoModalOverlay}>
+            <TouchableOpacity 
+              style={styles.photoModalCloseButton}
+              onPress={() => setShowPhotoModal(false)}
+            >
+              <Ionicons name="close" size={28} color="white" />
+            </TouchableOpacity>
+            
+            <Image
+              source={{ uri: message.photoDownloadURL }}
+              style={styles.photoModalImage}
+              resizeMode="contain"
+            />
+            
+            <View style={styles.photoModalInfo}>
+              <Text style={styles.photoModalTitle}>📦 Delivery Proof</Text>
+              <Text style={styles.photoModalSubtitle}>
+                Order #{message.orderId?.slice(-6) || 'N/A'}
+              </Text>
+              <Text style={styles.photoModalTime}>
+                {formatTime(message.createdAt)}
+              </Text>
+            </View>
+          </View>
+        </Modal>
+      )}
+    </>
   );
 };
 
@@ -257,6 +382,95 @@ const styles = StyleSheet.create({
   negotiationStatusText: {
     fontSize: 12,
     fontWeight: 'bold',
+  },
+  // Delivery completion message styles
+  deliveryBubble: {
+    borderWidth: 2,
+    borderColor: '#28a745',
+  },
+  myDeliveryBubble: {
+    backgroundColor: '#f0fff4',
+    borderColor: '#28a745',
+  },
+  theirDeliveryBubble: {
+    backgroundColor: '#f0fff4',
+    borderColor: '#28a745',
+  },
+  deliveryPhotoContainer: {
+    marginTop: 12,
+    borderRadius: 12,
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  deliveryPhoto: {
+    width: '100%',
+    height: 200,
+    borderRadius: 12,
+  },
+  photoOverlay: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    backgroundColor: 'rgba(0, 0, 0, 0.6)',
+    padding: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  photoOverlayText: {
+    color: 'white',
+    fontSize: 12,
+    marginLeft: 4,
+  },
+  // Photo modal styles
+  photoModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.9)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  photoModalCloseButton: {
+    position: 'absolute',
+    top: 50,
+    right: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    zIndex: 1,
+  },
+  photoModalImage: {
+    width: '90%',
+    height: '70%',
+    borderRadius: 12,
+  },
+  photoModalInfo: {
+    position: 'absolute',
+    bottom: 50,
+    left: 20,
+    right: 20,
+    backgroundColor: 'rgba(0, 0, 0, 0.7)',
+    padding: 16,
+    borderRadius: 12,
+    alignItems: 'center',
+  },
+  photoModalTitle: {
+    color: 'white',
+    fontSize: 18,
+    fontWeight: 'bold',
+    marginBottom: 4,
+  },
+  photoModalSubtitle: {
+    color: 'rgba(255, 255, 255, 0.8)',
+    fontSize: 14,
+    marginBottom: 4,
+  },
+  photoModalTime: {
+    color: 'rgba(255, 255, 255, 0.6)',
+    fontSize: 12,
   },
 });
 

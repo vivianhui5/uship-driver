@@ -10,7 +10,7 @@ const firebaseConfig = {
   apiKey: "AIzaSyDZOSWQ-hiIccwcqywwBoBXw7NOEr5CPHo",
   authDomain: "uship-4a210.firebaseapp.com",
   projectId: "uship-4a210",
-  storageBucket: "uship-4a210.appspot.com",
+  storageBucket: "uship-4a210.firebasestorage.app",
   messagingSenderId: "820223089947",
   appId: "1:820223089947:web:5539f68c73d2d3b43007be",
   measurementId: "G-FSBSRP71T5"

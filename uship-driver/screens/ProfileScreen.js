@@ -47,6 +47,7 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
   const [transactions, setTransactions] = useState([]);
   const [loadingTransactions, setLoadingTransactions] = useState(false);
   const [activePaymentTab, setActivePaymentTab] = useState('setup'); // 'setup' or 'history'
+  const [hasStripeAccount, setHasStripeAccount] = useState(false); // Track Stripe Connect account status
   
   // Reviews state - get from currentUser object
   const [reviewStats, setReviewStats] = useState(null);
@@ -54,9 +55,11 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
 
   useEffect(() => {
     if (currentUser?.id) {
+      console.log('🔄 ProfileScreen useEffect triggered for user:', currentUser.id);
       loadBalance();
       loadTransactions();
       loadReviews();
+      checkStripeAccountStatus();
     }
   }, [currentUser]);
 
@@ -71,6 +74,44 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
       setBalance({ available: 0, pending: 0, currency: 'usd' });
     } finally {
       setLoadingBalance(false);
+    }
+  };
+
+  const checkStripeAccountStatus = async () => {
+    try {
+      console.log('🔍 Checking Stripe account status for driver:', currentUser.id);
+      
+      // Call Firebase Function to get real-time Stripe account status
+      const getDriverBalance = httpsCallable(functions, 'getDriverBalance');
+      const result = await getDriverBalance({ driverId: currentUser.id });
+      
+      console.log('🔍 Stripe account check result:', result.data);
+      
+      // Check if the user has a valid Stripe Connect account
+      // If getDriverBalance succeeds, it means they have a Stripe account
+      // If it fails with "No Stripe Connect account found", they don't have one
+      if (result.data && (result.data.available > 0 || result.data.pending > 0 || result.data.available === 0)) {
+        console.log('✅ Stripe Connect account found and active');
+        setHasStripeAccount(true);
+        console.log('✅ hasStripeAccount set to true');
+      } else {
+        console.log('❌ No valid Stripe Connect account found');
+        setHasStripeAccount(false);
+        console.log('❌ hasStripeAccount set to false');
+      }
+      
+    } catch (error) {
+      console.log('❌ Error checking Stripe account status:', error.message);
+      
+      // If the error specifically mentions no Stripe account, definitely set to false
+      if (error.message && error.message.includes('No Stripe Connect account found')) {
+        console.log('🔒 Confirmed: No Stripe Connect account');
+        setHasStripeAccount(false);
+      } else {
+        // For other errors, we can't determine, so assume no account
+        setHasStripeAccount(false);
+      }
+      console.log('❌ hasStripeAccount set to false due to error');
     }
   };
 
@@ -254,7 +295,15 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
         stack: error.stack,
         driverId: currentUser.id
       });
-      Alert.alert('Error', error.message || 'Failed to update bank account. Please try again.');
+      
+      // If no Stripe account found, redirect to setup instead
+      if (error.message && error.message.includes('No Stripe Connect account found')) {
+        console.log('🔄 No Stripe account found, redirecting to setup...');
+        setHasStripeAccount(false);
+        setShowStripeConnectModal(true);
+      } else {
+        Alert.alert('Error', error.message || 'Failed to update bank account. Please try again.');
+      }
     } finally {
       setUpdatingBankAccount(false);
     }
@@ -267,7 +316,8 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
       await Promise.all([
         loadBalance(),
         loadTransactions(),
-        loadReviews()
+        loadReviews(),
+        checkStripeAccountStatus()
       ]);
       console.log('✅ Profile data refreshed');
     } catch (error) {
@@ -373,14 +423,20 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
               
               <TouchableOpacity
             style={styles.actionButton} 
-            onPress={() => balance ? handleUpdateBankAccount() : setShowStripeConnectModal(true)}
+            onPress={() => {
+              if (hasStripeAccount) {
+                handleUpdateBankAccount();
+              } else {
+                setShowStripeConnectModal(true);
+              }
+            }}
             disabled={updatingBankAccount}
           >
             <Ionicons name="card-outline" size={20} color="#434fa8" />
             <Text style={styles.actionButtonText}>
               {updatingBankAccount 
                 ? 'Updating...' 
-                : balance 
+                : hasStripeAccount 
                   ? 'Edit Payment' 
                   : 'Set Up Payment'
               }

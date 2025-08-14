@@ -352,15 +352,11 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
         <Text style={styles.welcomeTitle}>Messages</Text>
         <View style={styles.welcomeSubtitle}>
           <Text style={styles.messageCount}>
-            {conversations.length} conversation{conversations.length !== 1 ? 's' : ''}
+            {totalUnreadCount > 0 
+              ? `${totalUnreadCount} unread message${totalUnreadCount !== 1 ? 's' : ''}`
+              : 'All caught up! ✨'
+            }
           </Text>
-          {totalUnreadCount > 0 && (
-            <View style={styles.notificationBadge}>
-              <Text style={styles.badgeText}>
-                {totalUnreadCount > 99 ? '99+' : totalUnreadCount}
-              </Text>
-            </View>
-          )}
         </View>
       </View>
       
@@ -369,9 +365,9 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
           <View style={styles.emptyIconContainer}>
             <Ionicons name="chatbubbles-outline" size={80} color="#d1d5db" />
           </View>
-          <Text style={styles.emptyText}>No conversations yet</Text>
+          <Text style={styles.emptyText}>No messages yet</Text>
           <Text style={styles.emptySubtext}>
-            Messages will appear here when you accept or create orders
+            Conversations will appear here when you interact with customers or drivers
           </Text>
         </View>
       ) : (

@@ -35,8 +35,8 @@ export default function DeliveryScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   
-  // Negotiation modal states
-  const [showNegotiationModal, setShowNegotiationModal] = useState(false);
+  // Order acceptance modal states
+  const [showOrderAcceptModal, setShowOrderAcceptModal] = useState(false);
   const [selectedOrder, setSelectedOrder] = useState(null);
   
   // Route-based ranking states
@@ -404,11 +404,12 @@ export default function DeliveryScreen() {
     } else {
     setSelectedOrder(order);
     }
-    setShowNegotiationModal(true);
+    setShowOrderAcceptModal(true);
   };
 
   const handleNegotiationSubmit = async (negotiationData) => {
     try {
+      // Simplified - only accept functionality
       if (negotiationData.type === 'accept') {
         // For accepting individual orders from a bundle
         if (negotiationData.orderId && selectedOrder.isBundle) {
@@ -426,82 +427,18 @@ export default function DeliveryScreen() {
           }
         } else {
           // Accept as-is - either whole bundle or individual order
-        await handleAcceptOrder(selectedOrder);
+          await handleAcceptOrder(selectedOrder);
         }
-      } else {
-        // Send negotiation message - requires customer approval
-        await sendNegotiationMessage(selectedOrder, negotiationData);
-        Alert.alert('Success', 'Your counter-offer has been sent to the customer and they will need to approve it!');
       }
       
-      setShowNegotiationModal(false);
+      setShowOrderAcceptModal(false);
     } catch (error) {
-      console.error('Error handling negotiation:', error);
-      Alert.alert('Error', 'Failed to process negotiation');
+      console.error('Error handling order acceptance:', error);
+      Alert.alert('Error', 'Failed to accept order. Please try again.');
     }
   };
 
-  const sendNegotiationMessage = async (order, proposalData) => {
-    try {
-      // For counter-offers of bundle orders, use the selected order's info
-      const targetOrder = proposalData.orderId ? {
-        id: proposalData.orderId,
-        userId: order.bundleOrders.find(o => o.id === proposalData.orderId)?.userId,
-        userName: order.bundleOrders.find(o => o.id === proposalData.orderId)?.userName,
-        userEmail: order.bundleOrders.find(o => o.id === proposalData.orderId)?.userEmail
-      } : order;
-
-      // Create or find conversation between driver and customer
-      const conversationId = await createOrFindConversation(
-        targetOrder.userId,
-        userProfile.id,
-        {
-          name: targetOrder.userName,
-          email: targetOrder.userEmail
-        },
-        {
-          name: userProfile.username,
-          email: userProfile.email
-        },
-        targetOrder.id
-      );
-
-      // Create counter-offer message
-      const messageText = `💼 Counter-offer for Order #${targetOrder.id.slice(-6)}:\n\n` +
-        `Pickup: ${proposalData.pickupAddress}\n` +
-        `Destination: ${proposalData.destinationAddress}\n` +
-        `Price: $${proposalData.proposedPrice}\n\n` +
-        `Do you accept these terms?`;
-
-      // Send negotiation message
-      const messageData = {
-        conversationId: conversationId,
-        senderId: userProfile.id,
-        senderName: userProfile.username,
-        message: messageText,
-        messageType: 'negotiation',
-        negotiationData: {
-          orderId: targetOrder.id,
-          pickupAddress: proposalData.pickupAddress,
-          destinationAddress: proposalData.destinationAddress,
-          proposedPrice: proposalData.proposedPrice,
-          originalPrice: proposalData.originalPrice,
-          driverInfo: {
-            driverId: userProfile.id,
-            driverName: userProfile.username,
-            driverEmail: userProfile.email,
-            driverPhone: userProfile.phoneNumber
-          },
-          status: 'pending'
-        }
-      };
-
-      await sendCompleteMessage(messageData, conversationId);
-    } catch (error) {
-      console.error('Error sending negotiation message:', error);
-      throw error;
-    }
-  };
+  // sendNegotiationMessage function removed - simplified to accept only
 
   const handleAcceptOrder = async (order) => {
     try {
@@ -917,10 +854,10 @@ export default function DeliveryScreen() {
         )}
       </View>
 
-      {/* Negotiation Modal */}
+      {/* Order Acceptance Modal */}
       <NegotiationModal
-        visible={showNegotiationModal}
-        onClose={() => setShowNegotiationModal(false)}
+        visible={showOrderAcceptModal}
+        onClose={() => setShowOrderAcceptModal(false)}
         order={selectedOrder}
         currentUser={userProfile}
         onSubmit={handleNegotiationSubmit}
