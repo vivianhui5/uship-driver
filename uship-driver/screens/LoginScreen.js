@@ -12,7 +12,8 @@ import {
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
-  ScrollView
+  ScrollView,
+  Modal
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
@@ -28,8 +29,18 @@ export default function LoginScreen() {
   const [isSignUp, setIsSignUp] = useState(false);
   const [loading, setLoading] = useState(false);
   const [currentStep, setCurrentStep] = useState(1);
+  const [showEmailExistsModal, setShowEmailExistsModal] = useState(false);
   
-  const { login, signup } = useAuth();
+  const { login, signup, logout, currentUser, userProfile, loading: authLoading } = useAuth();
+  
+  // Check if user is already authenticated and has a profile
+  React.useEffect(() => {
+    if (currentUser && userProfile && !authLoading) {
+      console.log('✅ User already authenticated with profile, redirecting...');
+      // User is already logged in and has a profile, redirect to main app
+      // This will be handled by the navigation logic in App.js
+    }
+  }, [currentUser, userProfile, authLoading]);
   
   // Animation values
   const slideAnim = useRef(new Animated.Value(0)).current;
@@ -117,6 +128,10 @@ export default function LoginScreen() {
   };
 
   const handleSubmit = async () => {
+    if (authLoading) {
+      console.log('⏳ Auth is still loading, please wait...');
+      return;
+    }
     if (isSignUp) {
       // For sign-up, check all fields
       if (!fullName || !email || !phoneNumber || !username || !password) {
@@ -139,7 +154,13 @@ export default function LoginScreen() {
         await handleLogin();
       }
     } catch (error) {
-      Alert.alert('Error', error.message);
+      // Show friendly modal for email already in use
+      if (error.code === 'auth/email-already-in-use') {
+        setShowEmailExistsModal(true);
+      } else {
+        // For other errors, still use alert
+        Alert.alert('Error', error.message);
+      }
     }
     setLoading(false);
   };
@@ -217,6 +238,8 @@ export default function LoginScreen() {
     >
       {/* Header Section */}
       <View style={styles.header}>
+
+
         <View style={styles.logoContainer}>
           <View style={styles.logoIcon}>
             <Ionicons name="car" size={18} color="#fff" />
@@ -231,6 +254,8 @@ export default function LoginScreen() {
 
       {/* Form Section */}
       <View style={styles.formContainer}>
+
+
         <View style={styles.formHeader}>
           <Text style={styles.formTitle}>
             {isSignUp ? 'What\'s your name?' : 'Welcome Back'}
@@ -349,6 +374,8 @@ export default function LoginScreen() {
       {renderStepIndicator()}
 
       <View style={styles.formContainer}>
+
+
         <View style={styles.formHeader}>
           <Text style={styles.formTitle}>Contact Information</Text>
           <Text style={styles.formSubtitle}>
@@ -438,6 +465,8 @@ export default function LoginScreen() {
       {renderStepIndicator()}
 
       <View style={styles.formContainer}>
+
+
         <View style={styles.formHeader}>
           <Text style={styles.formTitle}>Account Details</Text>
           <Text style={styles.formSubtitle}>
@@ -516,8 +545,34 @@ export default function LoginScreen() {
     </Animated.View>
   );
 
+  // Show loading state while auth is being checked
+  if (authLoading) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator size="large" color="#434fa8" />
+          <Text style={styles.loadingText}>Checking authentication...</Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  // If user is already authenticated and has a profile, show loading
+  if (currentUser && userProfile) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator size="large" color="#434fa8" />
+          <Text style={styles.loadingText}>Redirecting to app...</Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
   return (
     <SafeAreaView style={styles.container}>
+
+
       <KeyboardAvoidingView 
         style={styles.keyboardView}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -533,6 +588,52 @@ export default function LoginScreen() {
            renderStep1()}
         </ScrollView>
       </KeyboardAvoidingView>
+
+      {/* Friendly Email Exists Modal */}
+      <Modal
+        visible={showEmailExistsModal}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => setShowEmailExistsModal(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContainer}>
+            <View style={styles.modalHeader}>
+              <View style={styles.modalIconContainer}>
+                <Ionicons name="information-circle" size={32} color="#434fa8" />
+              </View>
+              <Text style={styles.modalTitle}>Account Already Exists</Text>
+              <Text style={styles.modalSubtitle}>
+                This email is already in use. 
+              </Text>
+            </View>
+            
+            <View style={styles.modalContent}>
+              <Text style={styles.modalMessage}>
+                Don't think so? Perhaps you've registered as a BoxRides Customer? If so, please sign in with the same credentials instead of creating a new account.
+              </Text>
+            </View>
+
+            <TouchableOpacity
+              style={styles.modalCloseX}
+              onPress={() => setShowEmailExistsModal(false)}
+            >
+              <Ionicons name="close" size={24} color="#9ca3af" />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.modalButton}
+              onPress={() => {
+                setShowEmailExistsModal(false);
+                setIsSignUp(false); // Switch to sign in mode
+                setCurrentStep(1); // Reset to first step
+              }}
+            >
+              <Text style={styles.modalButtonText}>Back to Sign In</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -793,4 +894,94 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 20,
   },
+  
+  // Loading states
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 24,
+  },
+  loadingText: {
+    fontSize: 16,
+    color: '#6b7280',
+    marginTop: 16,
+    textAlign: 'center',
+  },
+  
+  // Email Exists Modal Styles
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  modalContainer: {
+    backgroundColor: '#ffffff',
+    borderRadius: 20,
+    padding: 24,
+    marginHorizontal: 20,
+    maxWidth: 400,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.15,
+    shadowRadius: 12,
+    elevation: 8,
+  },
+  modalHeader: {
+    alignItems: 'center',
+    marginBottom: 20,
+  },
+  modalIconContainer: {
+    marginBottom: 16,
+  },
+  modalTitle: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#1f2937',
+    marginBottom: 8,
+    textAlign: 'center',
+  },
+  modalSubtitle: {
+    fontSize: 16,
+    color: '#6b7280',
+    textAlign: 'center',
+    lineHeight: 22,
+  },
+  modalContent: {
+    marginBottom: 24,
+  },
+  modalMessage: {
+    fontSize: 15,
+    color: '#374151',
+    textAlign: 'center',
+    lineHeight: 22,
+  },
+  modalCloseX: {
+    position: 'absolute',
+    top: 16,
+    right: 16,
+    padding: 8,
+    borderRadius: 20,
+    backgroundColor: '#f9fafb',
+  },
+  modalButton: {
+    backgroundColor: '#434fa8',
+    paddingVertical: 16,
+    paddingHorizontal: 24,
+    borderRadius: 12,
+    alignItems: 'center',
+    shadowColor: '#434fa8',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 4,
+    elevation: 3,
+  },
+  modalButtonText: {
+    color: '#ffffff',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  
+
 }); 

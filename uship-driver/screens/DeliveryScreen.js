@@ -480,6 +480,11 @@ export default function DeliveryScreen() {
           coords: coords
         });
         setStartSuggestions([]);
+        
+        // Automatically advance to next step after selecting start address
+        setTimeout(() => {
+          nextStep();
+        }, 500); // Small delay for better UX
       }
     } catch (error) {
       console.error('Error getting start place details:', error);
@@ -504,6 +509,11 @@ export default function DeliveryScreen() {
           coords: coords
         });
         setDestSuggestions([]);
+        
+        // Automatically advance to next step after selecting destination address
+        setTimeout(() => {
+          nextStep();
+        }, 500); // Small delay for better UX
       }
     } catch (error) {
       console.error('Error getting destination place details:', error);
@@ -981,7 +991,7 @@ export default function DeliveryScreen() {
           >
             <View style={styles.routeHeaderLeft}>
               <Ionicons name="map-outline" size={22} color="#434fa8" />
-              <Text style={styles.routeTitle}>Plan Your Route</Text>
+              <Text style={styles.routeTitle}>Your Upcoming Route</Text>
             </View>
             <Ionicons name="chevron-forward" size={20} color="#9ca3af" />
           </TouchableOpacity>

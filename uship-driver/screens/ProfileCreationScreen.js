@@ -468,7 +468,7 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   input: {
-    backgroundColor: '#f8f9fa',
+    backgroundColor: '#ffffff',
     paddingHorizontal: 18,
     paddingVertical: 16,
     borderRadius: 14,
