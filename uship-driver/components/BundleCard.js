@@ -13,7 +13,7 @@ import OrderCard from './OrderCard';
 
 const SCREEN_WIDTH = Dimensions.get('window').width;
 
-export default function BundleCard({ bundle, onPress }) {
+export default function BundleCard({ bundle, onPress, onNavigateToProfile }) {
   const {
     packages,
     totalPrice = 0,

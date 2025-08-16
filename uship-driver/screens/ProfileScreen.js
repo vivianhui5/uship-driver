@@ -20,6 +20,7 @@ import { useAuth } from '../context/AuthContext';
 import StripeConnectSetup from '../components/StripeConnectSetup';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { app } from '../config/firebase';
+import { testBackgroundLocationStatus, checkBackgroundLocationHealth, testStartBackgroundLocation, checkBackgroundLocationActivity } from '../services/locationService';
 
 export default function ProfileScreen({ currentUser, onLogout, navigation }) {
   const { refreshProfile } = useAuth();
@@ -164,8 +165,24 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
   };
 
   const handleSaveProfile = async () => {
-    if (!profileForm.username || !profileForm.email) {
-      Alert.alert('Error', 'Username and email are required');
+    // Validate all fields are filled
+    if (!profileForm.username?.trim()) {
+      Alert.alert('Error', 'Username is required');
+      return;
+    }
+    
+    if (!profileForm.email?.trim()) {
+      Alert.alert('Error', 'Email is required');
+      return;
+    }
+    
+    if (!profileForm.phoneNumber?.trim()) {
+      Alert.alert('Error', 'Phone number is required');
+      return;
+    }
+    
+    if (!profileForm.role?.trim()) {
+      Alert.alert('Error', 'Role is required');
       return;
     }
 
@@ -177,15 +194,20 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
 
       // Update in Firestore
       await updateDoc(doc(db, 'drivers', currentUser.id), {
-        username: profileForm.username,
-        email: profileForm.email,
-        phoneNumber: profileForm.phoneNumber,
-        role: profileForm.role,
+        username: profileForm.username.trim(),
+        email: profileForm.email.trim(),
+        phoneNumber: profileForm.phoneNumber.trim(),
+        role: profileForm.role.trim(),
         updatedAt: new Date()
       });
 
-      // Refresh the profile in context
-      await refreshProfile();
+      // Update local state without navigation
+      setProfileForm({
+        username: profileForm.username.trim(),
+        email: profileForm.email.trim(),
+        phoneNumber: profileForm.phoneNumber.trim(),
+        role: profileForm.role.trim()
+      });
 
       Alert.alert('Success', 'Profile updated successfully');
       setShowEditProfileModal(false);
@@ -485,11 +507,74 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
         {/* Logout Section */}
         <View style={styles.logoutSection}>
           <TouchableOpacity
-            style={styles.logoutButton}
+            style={styles.testButton}
+            onPress={async () => {
+              try {
+                const result = await checkBackgroundLocationHealth();
+                Alert.alert(
+                  'Background Location Health Check',
+                  `Task Registered: ${result.taskRegistered}\nForeground Permission: ${result.permissions.foreground}\nBackground Permission: ${result.permissions.background}\nTask Running: ${result.taskRunning}\nActive Subscriptions: ${result.activeSubscriptions}\nLast Update: ${result.lastUpdate || 'Never'}`,
+                  [{ text: 'OK' }]
+                );
+              } catch (error) {
+                Alert.alert('Test Error', error.message);
+              }
+            }}
+          >
+            <Ionicons name="bug-outline" size={20} color="#ffffff" />
+            <Text style={styles.testButtonText}>Check Background Location</Text>
+          </TouchableOpacity>
+          
+          <TouchableOpacity
+            style={[styles.testButton, { backgroundColor: '#10b981', marginTop: 8 }]}
+            onPress={async () => {
+              try {
+                const result = await testStartBackgroundLocation();
+                Alert.alert(
+                  'Background Location Test',
+                  `Success: ${result.success}\nMessage: ${result.message}${result.orderId ? `\nTest Order: ${result.orderId}` : ''}`,
+                  [{ text: 'OK' }]
+                );
+              } catch (error) {
+                Alert.alert('Test Error', error.message);
+              }
+            }}
+          >
+            <Ionicons name="play-outline" size={20} color="#ffffff" />
+            <Text style={styles.testButtonText}>Start Test Background Location</Text>
+          </TouchableOpacity>
+          
+          <TouchableOpacity
+            style={[styles.testButton, { backgroundColor: '#8b5cf6', marginTop: 8 }]}
+            onPress={async () => {
+              try {
+                const result = await checkBackgroundLocationActivity();
+                const details = Object.entries(result.subscriptionDetails)
+                  .map(([orderId, details]) => 
+                    `Order ${orderId}:\n  Paused: ${details.paused}\n  Last Update: ${details.lastUpdate}\n  Source: ${details.locationSource || 'None'}`
+                  )
+                  .join('\n\n');
+                
+                Alert.alert(
+                  'Background Location Activity',
+                  `Task Registered: ${result.taskRegistered}\nTask Running: ${result.taskRunning}\nActive Subscriptions: ${result.activeSubscriptions}\n\nSubscription Details:\n${details || 'No active subscriptions'}`,
+                  [{ text: 'OK' }]
+                );
+              } catch (error) {
+                Alert.alert('Test Error', error.message);
+              }
+            }}
+          >
+            <Ionicons name="analytics-outline" size={20} color="#ffffff" />
+            <Text style={styles.testButtonText}>Check Background Activity</Text>
+          </TouchableOpacity>
+          
+          <TouchableOpacity
+            style={[styles.logoutButton, { backgroundColor: '#dc3545', borderWidth: 0 }]}
             onPress={onLogout}
           >
-            <Ionicons name="log-out-outline" size={20} color="#dc3545" />
-            <Text style={styles.logoutButtonText}>Logout</Text>
+            <Ionicons name="exit-outline" size={20} color="#ffffff" />
+            <Text style={[styles.logoutButtonText, { color: '#ffffff', fontWeight: '600' }]}>Logout</Text>
           </TouchableOpacity>
         </View>
       </ScrollView>
@@ -497,67 +582,90 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
       {/* Edit Profile Modal */}
       <Modal
         visible={showEditProfileModal}
-        animationType="slide"
+        animationType="fade"
         transparent={true}
+        onRequestClose={closeEditProfileModal}
       >
-        <KeyboardAvoidingView 
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          style={styles.modalContainer}
-        >
-          <View style={styles.modalContent}>
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContainer}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Edit Profile</Text>
-              <TouchableOpacity onPress={closeEditProfileModal}>
-                <Ionicons name="close" size={24} color="#666" />
+              <TouchableOpacity onPress={closeEditProfileModal} style={styles.modalCloseButton}>
+                <Ionicons name="close" size={24} color="#6b7280" />
+              </TouchableOpacity>
+              <View style={styles.modalTitleContainer}>
+                <Ionicons name="person" size={20} color="#434fa8" />
+                <Text style={styles.modalTitle}>Edit Profile</Text>
+              </View>
+              <View style={styles.modalSpacer} />
+            </View>
+
+            <View style={styles.modalContent}>
+              <View style={styles.formGroup}>
+                <Text style={styles.label}>Username <Text style={styles.required}>*</Text></Text>
+                <TextInput
+                  style={[styles.input, !profileForm.username?.trim() && styles.inputError]}
+                  value={profileForm.username}
+                  onChangeText={(text) => setProfileForm({ ...profileForm, username: text })}
+                  placeholder="Enter username"
+                  placeholderTextColor="#9ca3af"
+                />
+              </View>
+
+              <View style={styles.formGroup}>
+                <Text style={styles.label}>Email <Text style={styles.required}>*</Text></Text>
+                <TextInput
+                  style={[styles.input, !profileForm.email?.trim() && styles.inputError]}
+                  value={profileForm.email}
+                  onChangeText={(text) => setProfileForm({ ...profileForm, email: text })}
+                  placeholder="Enter email"
+                  placeholderTextColor="#9ca3af"
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                />
+              </View>
+
+              <View style={styles.formGroup}>
+                <Text style={styles.label}>Phone Number <Text style={styles.required}>*</Text></Text>
+                <TextInput
+                  style={[styles.input, !profileForm.phoneNumber?.trim() && styles.inputError]}
+                  value={profileForm.phoneNumber}
+                  onChangeText={(text) => setProfileForm({ ...profileForm, phoneNumber: text })}
+                  placeholder="Enter phone number"
+                  placeholderTextColor="#9ca3af"
+                  keyboardType="phone-pad"
+                />
+              </View>
+
+              <View style={styles.formGroup}>
+                <Text style={styles.label}>Role <Text style={styles.required}>*</Text></Text>
+                <TextInput
+                  style={[styles.input, !profileForm.role?.trim() && styles.inputError]}
+                  value={profileForm.role}
+                  onChangeText={(text) => setProfileForm({ ...profileForm, role: text })}
+                  placeholder="Enter your role"
+                  placeholderTextColor="#9ca3af"
+                />
+              </View>
+            </View>
+
+            <View style={styles.modalFooter}>
+              <TouchableOpacity
+                style={[styles.saveButton, editingProfile && styles.saveButtonDisabled]}
+                onPress={handleSaveProfile}
+                disabled={editingProfile}
+              >
+                {editingProfile ? (
+                  <ActivityIndicator color="#fff" size="small" />
+                ) : (
+                  <>
+                    <Ionicons name="checkmark" size={18} color="#ffffff" />
+                    <Text style={styles.saveButtonText}>Save Changes</Text>
+                  </>
+                )}
               </TouchableOpacity>
             </View>
-
-            <View style={styles.formGroup}>
-              <Text style={styles.label}>Username</Text>
-              <TextInput
-                style={styles.input}
-                value={profileForm.username}
-                onChangeText={(text) => setProfileForm({ ...profileForm, username: text })}
-                placeholder="Enter username"
-              />
-            </View>
-
-            <View style={styles.formGroup}>
-              <Text style={styles.label}>Email</Text>
-              <TextInput
-                style={styles.input}
-                value={profileForm.email}
-                onChangeText={(text) => setProfileForm({ ...profileForm, email: text })}
-                placeholder="Enter email"
-                keyboardType="email-address"
-                autoCapitalize="none"
-              />
-            </View>
-
-            <View style={styles.formGroup}>
-              <Text style={styles.label}>Phone Number</Text>
-              <TextInput
-                style={styles.input}
-                value={profileForm.phoneNumber}
-                onChangeText={(text) => setProfileForm({ ...profileForm, phoneNumber: text })}
-                placeholder="Enter phone number"
-                keyboardType="phone-pad"
-              />
-            </View>
-
-            <TouchableOpacity
-              style={[styles.saveButton, editingProfile && styles.saveButtonDisabled]}
-              onPress={handleSaveProfile}
-              disabled={editingProfile}
-            >
-              {editingProfile ? (
-                <Text style={styles.saveButtonText}>Saving...</Text>
-              ) : (
-                <Text style={styles.saveButtonText}>Save Changes</Text>
-              )}
-            </TouchableOpacity>
           </View>
-        </KeyboardAvoidingView>
+        </View>
       </Modal>
 
       {/* Stripe Connect Setup Modal */}
@@ -794,47 +902,97 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#fff',
+    backgroundColor: '#dc3545',
+    padding: 16,
+    borderRadius: 12,
+    borderWidth: 0,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.1,
+    shadowRadius: 3,
+    elevation: 2,
+    // Force the styles to take precedence
+    minHeight: 56,
+    width: '100%',
+  },
+  logoutButtonText: {
+    color: '#ffffff',
+    fontSize: 16,
+    fontWeight: '600',
+    marginLeft: 8,
+  },
+  testButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#434fa8',
     padding: 16,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#dc3545',
+    borderColor: '#e5e7eb',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.05,
     shadowRadius: 2,
     elevation: 1,
+    marginBottom: 12, // Add some space below the test button
   },
-  logoutButtonText: {
-    color: '#dc3545',
-    fontSize: 16,
+  testButtonText: {
+    color: '#fff',
+    fontSize: 14,
     fontWeight: '600',
     marginLeft: 8,
   },
 
   // Modal Styles
-  modalContainer: {
+  modalOverlay: {
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.5)',
-    justifyContent: 'flex-end',
+    justifyContent: 'center',
+    alignItems: 'center',
   },
-  modalContent: {
+  modalContainer: {
     backgroundColor: '#fff',
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    padding: 20,
-    maxHeight: '80%',
+    borderRadius: 20,
+    width: '90%',
+    maxWidth: 400,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.2,
+    shadowRadius: 10,
+    elevation: 5,
   },
   modalHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 20,
+    paddingHorizontal: 20,
+    paddingTop: 20,
+    paddingBottom: 10,
+  },
+  modalCloseButton: {
+    padding: 5,
+  },
+  modalTitleContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
   },
   modalTitle: {
     fontSize: 20,
     fontWeight: 'bold',
     color: '#333',
+    marginLeft: 8,
+  },
+  modalSpacer: {
+    width: 40, // Adjust as needed for spacing
+  },
+  modalContent: {
+    paddingHorizontal: 20,
+    paddingBottom: 20,
+  },
+  modalFooter: {
+    paddingHorizontal: 20,
+    paddingBottom: 20,
   },
   formGroup: {
     marginBottom: 15,
@@ -846,18 +1004,33 @@ const styles = StyleSheet.create({
   },
   input: {
     borderWidth: 1,
-    borderColor: '#ddd',
-    borderRadius: 8,
-    padding: 12,
+    borderColor: '#e5e7eb',
+    borderRadius: 12,
+    padding: 16,
     fontSize: 16,
-    color: '#333',
+    color: '#1f2937',
+    backgroundColor: '#ffffff',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  inputError: {
+    borderColor: '#dc3545',
+    borderWidth: 2,
+  },
+  required: {
+    color: '#dc3545',
+    fontWeight: 'bold',
   },
   saveButton: {
     backgroundColor: '#434fa8',
     padding: 15,
     borderRadius: 8,
     alignItems: 'center',
-    marginTop: 20,
+    flexDirection: 'row',
+    justifyContent: 'center',
   },
   saveButtonDisabled: {
     opacity: 0.7,
@@ -866,5 +1039,6 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontSize: 16,
     fontWeight: '600',
+    marginLeft: 8,
   },
 }); 

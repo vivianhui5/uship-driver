@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   View,
   Text,
@@ -6,33 +6,129 @@ import {
   TouchableOpacity,
   StyleSheet,
   Alert,
+  SafeAreaView,
+  Dimensions,
+  Animated,
+  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
-  SafeAreaView,
-  ScrollView,
-  ActivityIndicator
+  ScrollView
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
+
+const { height: screenHeight, width: screenWidth } = Dimensions.get('window');
 
 export default function LoginScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [username, setUsername] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
+  const [fullName, setFullName] = useState('');
   const [isSignUp, setIsSignUp] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [currentStep, setCurrentStep] = useState(1);
+  
   const { login, signup } = useAuth();
+  
+  // Animation values
+  const slideAnim = useRef(new Animated.Value(0)).current;
+  const fadeAnim = useRef(new Animated.Value(1)).current;
 
-  const handleSubmit = async () => {
-    if (!email || !password) {
+  const totalSteps = isSignUp ? 3 : 1;
+
+  const nextStep = () => {
+    if (currentStep === 1 && !fullName.trim() && isSignUp) {
+      Alert.alert('Error', 'Please enter your full legal name');
+      return;
+    }
+    
+    if (currentStep === 1 && (!email.trim() || !password.trim()) && !isSignUp) {
       Alert.alert('Error', 'Please fill in email and password');
       return;
     }
-
-    if (isSignUp && (!username || !phoneNumber)) {
-      Alert.alert('Error', 'Please fill in all fields for sign up');
+    
+    if (currentStep === 2 && isSignUp && (!email.trim() || !phoneNumber.trim())) {
+      Alert.alert('Error', 'Please fill in email and phone number');
       return;
+    }
+
+    if (currentStep === 3 && isSignUp && (!username.trim() || !password.trim())) {
+      Alert.alert('Error', 'Please fill in username and password');
+      return;
+    }
+
+    // Animate to next step
+    Animated.parallel([
+      Animated.timing(slideAnim, {
+        toValue: -screenWidth,
+        duration: 300,
+        useNativeDriver: true,
+      }),
+      Animated.timing(fadeAnim, {
+        toValue: 0,
+        duration: 150,
+        useNativeDriver: true,
+      })
+    ]).start(() => {
+      setCurrentStep(currentStep + 1);
+      slideAnim.setValue(screenWidth);
+      Animated.timing(slideAnim, {
+        toValue: 0,
+        duration: 300,
+        useNativeDriver: true,
+      }).start();
+      Animated.timing(fadeAnim, {
+        toValue: 1,
+        duration: 150,
+        useNativeDriver: true,
+      }).start();
+    });
+  };
+
+  const prevStep = () => {
+    if (currentStep === 1) return;
+    
+    Animated.parallel([
+      Animated.timing(slideAnim, {
+        toValue: screenWidth,
+        duration: 300,
+        useNativeDriver: true,
+      }),
+      Animated.timing(fadeAnim, {
+        toValue: 0,
+        duration: 150,
+        useNativeDriver: true,
+      })
+    ]).start(() => {
+      setCurrentStep(currentStep - 1);
+      slideAnim.setValue(-screenWidth);
+      Animated.timing(slideAnim, {
+        toValue: 0,
+        duration: 300,
+        useNativeDriver: true,
+      }).start();
+      Animated.timing(fadeAnim, {
+        toValue: 1,
+        duration: 150,
+        useNativeDriver: true,
+      }).start();
+    });
+  };
+
+  const handleSubmit = async () => {
+    if (isSignUp) {
+      // For sign-up, check all fields
+      if (!fullName || !email || !phoneNumber || !username || !password) {
+        Alert.alert('Error', 'Please fill in all fields');
+        return;
+      }
+    } else {
+      // For sign-in, only check email and password
+      if (!email || !password) {
+        Alert.alert('Error', 'Please fill in email and password');
+        return;
+      }
     }
 
     setLoading(true);
@@ -60,145 +156,381 @@ export default function LoginScreen() {
     try {
       const userData = {
         username,
+        fullName,
         phoneNumber
       };
 
-      // Create driver account (this will create both Firebase Auth user and driver profile)
       const { createDriverAccount } = await import('../services/authService');
       await createDriverAccount(email, password, userData);
 
-      Alert.alert('Success', 'Account created successfully!');
+      // Auto-login after account creation
+      await login(email, password);
+      
+      Alert.alert('Success', 'Account created and logged in successfully!');
     } catch (error) {
       throw error;
     }
   };
 
+  const renderStepIndicator = () => {
+    if (!isSignUp) return null;
+    
+    return (
+      <View style={styles.stepIndicator}>
+        {Array.from({ length: totalSteps }, (_, index) => (
+          <View key={index} style={styles.stepContainer}>
+            <View style={[
+              styles.stepCircle,
+              currentStep > index + 1 ? styles.stepCompleted :
+              currentStep === index + 1 ? styles.stepActive :
+              styles.stepInactive
+            ]}>
+              {currentStep > index + 1 ? (
+                <Ionicons name="checkmark" size={16} color="#fff" />
+              ) : (
+                <Text style={[
+                  styles.stepNumber,
+                  currentStep === index + 1 ? styles.stepNumberActive : styles.stepNumberInactive
+                ]}>
+                  {index + 1}
+                </Text>
+              )}
+            </View>
+            {index < totalSteps - 1 && (
+              <View style={[
+                styles.stepLine,
+                currentStep > index + 1 ? styles.stepLineCompleted : styles.stepLineInactive
+              ]} />
+            )}
+          </View>
+        ))}
+      </View>
+    );
+  };
+
+  const renderStep1 = () => (
+    <Animated.View 
+      style={[
+        styles.stepContainer,
+        { transform: [{ translateX: slideAnim }], opacity: fadeAnim }
+      ]}
+    >
+      {/* Header Section */}
+      <View style={styles.header}>
+        <View style={styles.logoContainer}>
+          <View style={styles.logoIcon}>
+            <Ionicons name="car" size={18} color="#fff" />
+          </View>
+        </View>
+        <Text style={styles.appName}>UShip Driver</Text>
+        <Text style={styles.tagline}>Drive. Deliver. Earn.</Text>
+      </View>
+
+      {/* Step indicator for signup */}
+      {renderStepIndicator()}
+
+      {/* Form Section */}
+      <View style={styles.formContainer}>
+        <View style={styles.formHeader}>
+          <Text style={styles.formTitle}>
+            {isSignUp ? 'What\'s your name?' : 'Welcome Back'}
+          </Text>
+          <Text style={styles.formSubtitle}>
+            {isSignUp ? 'Enter your full legal name' : 'Sign in to your account'}
+          </Text>
+        </View>
+
+        {isSignUp ? (
+          // Sign-up: Show full name input
+          <View style={styles.inputGroup}>
+            <Text style={styles.label}>Full Legal Name</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="Enter your full legal name"
+              placeholderTextColor="#999"
+              value={fullName}
+              onChangeText={setFullName}
+              autoCapitalize="words"
+              returnKeyType="done"
+              onSubmitEditing={nextStep}
+            />
+          </View>
+        ) : (
+          // Sign-in: Show email + password inputs
+          <View style={styles.inputGroup}>
+            <Text style={styles.label}>Email Address</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="Enter your email"
+              placeholderTextColor="#999"
+              value={email}
+              onChangeText={setEmail}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoComplete="email"
+              returnKeyType="next"
+            />
+          </View>
+        )}
+
+        {!isSignUp && (
+          <View style={styles.inputGroup}>
+            <Text style={styles.label}>Password</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="Enter your password"
+              placeholderTextColor="#999"
+              value={password}
+              onChangeText={setPassword}
+              secureTextEntry
+              returnKeyType="done"
+              onSubmitEditing={handleSubmit}
+              autoComplete="password"
+            />
+          </View>
+        )}
+
+        <TouchableOpacity
+          style={[
+            styles.nextButton, 
+            isSignUp 
+              ? (!fullName.trim() && styles.buttonDisabled)
+              : (!email.trim() || !password.trim()) && styles.buttonDisabled
+          ]}
+          onPress={isSignUp ? nextStep : handleSubmit}
+          disabled={
+            isSignUp 
+              ? !fullName.trim()
+              : !email.trim() || !password.trim()
+          }
+          activeOpacity={0.8}
+        >
+          <Text style={styles.nextButtonText}>
+            {isSignUp ? 'Continue' : 'Sign In'}
+          </Text>
+          {isSignUp ? (
+            <Ionicons name="arrow-forward" size={20} color="#fff" />
+          ) : (
+            <Ionicons name="log-in" size={20} color="#fff" />
+          )}
+        </TouchableOpacity>
+
+        {/* Switch Section */}
+        <View style={styles.switchContainer}>
+          <TouchableOpacity
+            style={styles.switchButton}
+            onPress={() => {
+              setIsSignUp(!isSignUp);
+              setCurrentStep(1); // Reset to first step when switching
+            }}
+          >
+            <Text style={styles.switchText}>
+              {isSignUp ? 'Already have an account? Sign In' : "Don't have an account? Sign Up"}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    </Animated.View>
+  );
+
+  const renderStep2 = () => (
+    <Animated.View 
+      style={[
+        styles.stepContainer,
+        { transform: [{ translateX: slideAnim }], opacity: fadeAnim }
+      ]}
+    >
+      <View style={styles.header}>
+        <Text style={styles.appName}>UShip Driver</Text>
+        <Text style={styles.tagline}>Contact Information</Text>
+      </View>
+
+      {/* Step indicator */}
+      {renderStepIndicator()}
+
+      <View style={styles.formContainer}>
+        <View style={styles.formHeader}>
+          <Text style={styles.formTitle}>Contact Information</Text>
+          <Text style={styles.formSubtitle}>
+            Set up your email and phone number
+          </Text>
+        </View>
+
+        <View style={styles.inputGroup}>
+          <Text style={styles.label}>Email Address</Text>
+          <TextInput
+            style={styles.input}
+            placeholder="Enter your email"
+            placeholderTextColor="#999"
+            value={email}
+            onChangeText={setEmail}
+            keyboardType="email-address"
+            autoCapitalize="none"
+            autoComplete="email"
+            returnKeyType="next"
+          />
+        </View>
+
+        <View style={styles.inputGroup}>
+          <Text style={styles.label}>Phone Number</Text>
+          <TextInput
+            style={styles.input}
+            placeholder="Enter your phone number"
+            placeholderTextColor="#999"
+            value={phoneNumber}
+            onChangeText={setPhoneNumber}
+            keyboardType="phone-pad"
+            autoComplete="tel"
+            returnKeyType="done"
+            onSubmitEditing={nextStep}
+          />
+        </View>
+
+        <View style={styles.buttonRow}>
+          <TouchableOpacity
+            style={styles.backButton}
+            onPress={prevStep}
+          >
+            <Ionicons name="arrow-back" size={20} color="#434fa8" />
+            <Text style={styles.backButtonText}>Back</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.nextButton, (!email.trim() || !phoneNumber.trim()) && styles.buttonDisabled]}
+            onPress={nextStep}
+            disabled={!email.trim() || !phoneNumber.trim()}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.nextButtonText}>Continue</Text>
+            <Ionicons name="arrow-forward" size={20} color="#fff" />
+          </TouchableOpacity>
+        </View>
+
+        {/* Return to Sign In */}
+        <View style={styles.switchContainer}>
+          <TouchableOpacity
+            style={styles.switchButton}
+            onPress={() => {
+              setIsSignUp(false);
+              setCurrentStep(1);
+            }}
+          >
+            <Text style={styles.switchText}>Return to Sign In</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    </Animated.View>
+  );
+
+  const renderStep3 = () => (
+    <Animated.View 
+      style={[
+        styles.stepContainer,
+        { transform: [{ translateX: slideAnim }], opacity: fadeAnim }
+      ]}
+    >
+      <View style={styles.header}>
+        <Text style={styles.appName}>UShip Driver</Text>
+        <Text style={styles.tagline}>Account Details</Text>
+      </View>
+
+      {/* Step indicator */}
+      {renderStepIndicator()}
+
+      <View style={styles.formContainer}>
+        <View style={styles.formHeader}>
+          <Text style={styles.formTitle}>Account Details</Text>
+          <Text style={styles.formSubtitle}>
+            Set up your username and password
+          </Text>
+        </View>
+
+        <View style={styles.inputGroup}>
+          <Text style={styles.label}>Username</Text>
+          <TextInput
+            style={styles.input}
+            placeholder="Choose a username"
+            placeholderTextColor="#999"
+            value={username}
+            onChangeText={setUsername}
+            autoCapitalize="none"
+            autoComplete="username"
+            returnKeyType="next"
+          />
+        </View>
+
+        <View style={styles.inputGroup}>
+          <Text style={styles.label}>Password</Text>
+          <TextInput
+            style={styles.input}
+            placeholder="Create a password"
+            placeholderTextColor="#999"
+            value={password}
+            onChangeText={setPassword}
+            secureTextEntry
+            returnKeyType="done"
+            onSubmitEditing={handleSubmit}
+            autoComplete="new-password"
+          />
+          <Text style={styles.passwordHint}>
+            Must be at least 6 characters long
+          </Text>
+        </View>
+
+        <View style={styles.buttonRow}>
+          <TouchableOpacity
+            style={styles.backButton}
+            onPress={prevStep}
+          >
+            <Ionicons name="arrow-back" size={20} color="#434fa8" />
+            <Text style={styles.backButtonText}>Back</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.submitButton, (!username.trim() || !password.trim()) && styles.buttonDisabled]}
+            onPress={handleSubmit}
+            disabled={!username.trim() || !password.trim() || loading}
+            activeOpacity={0.8}
+          >
+            {loading ? (
+              <ActivityIndicator color="white" size="small" />
+            ) : (
+              <Text style={styles.submitButtonText}>Create Account</Text>
+            )}
+          </TouchableOpacity>
+        </View>
+
+        {/* Return to Sign In */}
+        <View style={styles.switchContainer}>
+          <TouchableOpacity
+            style={styles.switchButton}
+            onPress={() => {
+              setIsSignUp(false);
+              setCurrentStep(1);
+            }}
+          >
+            <Text style={styles.switchText}>Return to Sign In</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    </Animated.View>
+  );
+
   return (
     <SafeAreaView style={styles.container}>
       <KeyboardAvoidingView 
-        style={styles.keyboardAvoid}
+        style={styles.keyboardView}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         <ScrollView 
-          contentContainerStyle={styles.scrollContent}
+          style={styles.scrollView} 
+          contentContainerStyle={styles.scrollContainer}
           showsVerticalScrollIndicator={false}
         >
-          {/* Header Section */}
-          <View style={styles.header}>
-            <View style={styles.logoContainer}>
-              <View style={styles.logoIcon}>
-                <Ionicons name="car" size={32} color="#fff" />
-              </View>
-            </View>
-            <Text style={styles.appName}>UShip Driver</Text>
-            <Text style={styles.tagline}>Drive. Deliver. Earn.</Text>
-          </View>
-
-          {/* Form Section */}
-          <View style={styles.formContainer}>
-            <View style={styles.formHeader}>
-              <Text style={styles.formTitle}>
-                {isSignUp ? 'Join Our Team' : 'Welcome Back'}
-              </Text>
-              <Text style={styles.formSubtitle}>
-                {isSignUp 
-                  ? 'Create your driver account to get started' 
-                  : 'Sign in to continue driving'
-                }
-              </Text>
-            </View>
-
-            <View style={styles.inputContainer}>
-              {isSignUp && (
-                <View style={styles.inputWrapper}>
-                  <Ionicons name="person-outline" size={20} color="#434fa8" style={styles.inputIcon} />
-                  <TextInput
-                    style={styles.input}
-                    placeholder="Full Name"
-                    placeholderTextColor="#999"
-                    value={username}
-                    onChangeText={setUsername}
-                    autoCapitalize="words"
-                  />
-                </View>
-              )}
-
-              <View style={styles.inputWrapper}>
-                <Ionicons name="mail-outline" size={20} color="#434fa8" style={styles.inputIcon} />
-                <TextInput
-                  style={styles.input}
-                  placeholder="Email Address"
-                  placeholderTextColor="#999"
-                  value={email}
-                  onChangeText={setEmail}
-                  keyboardType="email-address"
-                  autoCapitalize="none"
-                />
-              </View>
-
-              <View style={styles.inputWrapper}>
-                <Ionicons name="lock-closed-outline" size={20} color="#434fa8" style={styles.inputIcon} />
-                <TextInput
-                  style={styles.input}
-                  placeholder="Password"
-                  placeholderTextColor="#999"
-                  value={password}
-                  onChangeText={setPassword}
-                  secureTextEntry
-                />
-              </View>
-
-              {isSignUp && (
-                <View style={styles.inputWrapper}>
-                  <Ionicons name="call-outline" size={20} color="#434fa8" style={styles.inputIcon} />
-                  <TextInput
-                    style={styles.input}
-                    placeholder="Phone Number"
-                    placeholderTextColor="#999"
-                    value={phoneNumber}
-                    onChangeText={setPhoneNumber}
-                    keyboardType="phone-pad"
-                  />
-                </View>
-              )}
-            </View>
-
-            <TouchableOpacity
-              style={[styles.button, loading && styles.buttonDisabled]}
-              onPress={handleSubmit}
-              disabled={loading}
-            >
-              {loading ? (
-                <ActivityIndicator color="#fff" size="small" />
-              ) : (
-                <>
-                  <Text style={styles.buttonText}>
-                    {isSignUp ? 'Create Account' : 'Sign In'}
-                  </Text>
-                  <Ionicons 
-                    name="arrow-forward" 
-                    size={18} 
-                    color="#fff" 
-                    style={styles.buttonIcon} 
-                  />
-                </>
-              )}
-            </TouchableOpacity>
-
-            <View style={styles.switchContainer}>
-              <Text style={styles.switchLabel}>
-                {isSignUp ? 'Already have an account?' : "Don't have an account?"}
-              </Text>
-              <TouchableOpacity
-                style={styles.switchButton}
-                onPress={() => setIsSignUp(!isSignUp)}
-              >
-                <Text style={styles.switchText}>
-                  {isSignUp ? 'Sign In' : 'Sign Up'}
-                </Text>
-              </TouchableOpacity>
-            </View>
-          </View>
+          {currentStep === 1 ? renderStep1() : 
+           currentStep === 2 && isSignUp ? renderStep2() : 
+           currentStep === 3 && isSignUp ? renderStep3() : 
+           renderStep1()}
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -208,50 +540,101 @@ export default function LoginScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#f8fafc',
+    backgroundColor: '#f8f9fa',
   },
-  keyboardAvoid: {
+  keyboardView: {
     flex: 1,
   },
-  scrollContent: {
+  scrollView: {
+    flex: 1,
+  },
+  scrollContainer: {
     flexGrow: 1,
-    paddingBottom: 40,
   },
   
   // Header Section
   header: {
     alignItems: 'center',
-    paddingTop: 60,
-    paddingBottom: 40,
-    paddingHorizontal: 20,
+    marginBottom: 20,
+    paddingTop: 5,
   },
   logoContainer: {
-    marginBottom: 24,
+    marginBottom: 8,
   },
   logoIcon: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     backgroundColor: '#434fa8',
     justifyContent: 'center',
     alignItems: 'center',
     shadowColor: '#434fa8',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.3,
-    shadowRadius: 20,
-    elevation: 10,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 4,
+    elevation: 3,
   },
   appName: {
-    fontSize: 28,
+    fontSize: 20,
     fontWeight: '700',
     color: '#1f2937',
-    marginBottom: 8,
+    marginBottom: 4,
     letterSpacing: -0.5,
   },
   tagline: {
-    fontSize: 16,
+    fontSize: 14,
     color: '#6b7280',
     fontWeight: '500',
+  },
+
+  // Step Indicator
+  stepIndicator: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 24,
+    marginBottom: 32,
+  },
+  stepContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  stepCircle: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  stepActive: {
+    backgroundColor: '#434fa8',
+  },
+  stepCompleted: {
+    backgroundColor: '#28a745',
+  },
+  stepInactive: {
+    backgroundColor: '#e0e0e0',
+  },
+  stepNumber: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  stepNumberActive: {
+    color: '#fff',
+  },
+  stepNumberInactive: {
+    color: '#999',
+  },
+  stepLine: {
+    width: 40,
+    height: 2,
+    marginHorizontal: 8,
+  },
+  stepLineCompleted: {
+    backgroundColor: '#28a745',
+  },
+  stepLineInactive: {
+    backgroundColor: '#e0e0e0',
   },
 
   // Form Section
@@ -287,68 +670,111 @@ const styles = StyleSheet.create({
   },
 
   // Input Section
-  inputContainer: {
-    marginBottom: 32,
+  inputGroup: {
+    marginBottom: 24,
+    width: '100%',
   },
-  inputWrapper: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#f9fafb',
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: '#e5e7eb',
-    marginBottom: 16,
-    paddingHorizontal: 16,
-    height: 56,
-  },
-  inputIcon: {
-    marginRight: 12,
+  label: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#1a1a1a',
+    marginBottom: 10,
   },
   input: {
-    flex: 1,
+    backgroundColor: '#f8f9fa',
+    paddingHorizontal: 18,
+    paddingVertical: 16,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#e0e0e0',
     fontSize: 16,
-    color: '#1f2937',
-    fontWeight: '500',
+    color: '#1a1a1a',
+    minHeight: 50,
+    textAlignVertical: 'center',
+  },
+  passwordHint: {
+    fontSize: 14,
+    color: '#666',
+    marginTop: 8,
+    fontStyle: 'italic',
   },
 
   // Button Section
-  button: {
+  nextButton: {
     backgroundColor: '#434fa8',
+    paddingVertical: 16,
+    paddingHorizontal: 20,
     borderRadius: 16,
-    height: 56,
-    flexDirection: 'row',
     alignItems: 'center',
+    flexDirection: 'row',
+    minWidth: 120,
     justifyContent: 'center',
-    marginBottom: 24,
     shadowColor: '#434fa8',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 12,
-    elevation: 6,
+    shadowOpacity: 0.2,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  nextButtonText: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '600',
+    marginRight: 8,
+  },
+  submitButton: {
+    backgroundColor: '#434fa8',
+    paddingVertical: 16,
+    paddingHorizontal: 20,
+    borderRadius: 16,
+    alignItems: 'center',
+    minWidth: 120,
+    shadowColor: '#434fa8',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.2,
+    shadowRadius: 8,
+    elevation: 4,
   },
   buttonDisabled: {
     backgroundColor: '#9ca3af',
     shadowOpacity: 0,
     elevation: 0,
   },
-  buttonText: {
-    color: '#ffffff',
+  submitButtonText: {
+    color: '#fff',
     fontSize: 16,
     fontWeight: '600',
-    letterSpacing: 0.5,
   },
-  buttonIcon: {
+
+  // Button Row for step 2 and 3
+  buttonRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 24,
+    gap: 12,
+  },
+  backButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 16,
+    paddingHorizontal: 20,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#434fa8',
+    backgroundColor: 'transparent',
+    minWidth: 120,
+    justifyContent: 'center',
+  },
+  backButtonText: {
+    color: '#434fa8',
+    fontSize: 16,
+    fontWeight: '600',
     marginLeft: 8,
   },
 
   // Switch Section
   switchContainer: {
     alignItems: 'center',
-  },
-  switchLabel: {
-    fontSize: 14,
-    color: '#6b7280',
-    marginBottom: 8,
   },
   switchButton: {
     paddingVertical: 8,
@@ -358,5 +784,13 @@ const styles = StyleSheet.create({
     color: '#434fa8',
     fontSize: 16,
     fontWeight: '600',
+  },
+
+  // Step Container
+  stepContainer: {
+    flex: 1,
+    width: screenWidth,
+    justifyContent: 'center',
+    paddingHorizontal: 20,
   },
 }); 

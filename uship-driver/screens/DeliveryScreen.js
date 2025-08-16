@@ -4,29 +4,32 @@ import {
   Text, 
   StyleSheet, 
   FlatList, 
+  TouchableOpacity,
   Alert,
   RefreshControl,
-  ScrollView,
-  TouchableOpacity,
-  ActivityIndicator,
-  Platform,
   SafeAreaView,
-  Keyboard
+  ActivityIndicator,
+  Modal,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  Animated,
+  TextInput
 } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
-
-import AddressInput from '../components/AddressInput';
-import NegotiationModal from '../components/NegotiationModal';
-import BundleCard from '../components/BundleCard';
-import { calculateOrderDistances, preFilterOrdersByRoute } from '../utils/distanceUtils';
-
-import { sendCompleteMessage, createOrFindConversation } from '../services/messagingService';
-import { acceptOrder } from '../services/orderService';
 import { Ionicons } from '@expo/vector-icons';
-import { Timestamp } from 'firebase/firestore';
+import { useNavigation } from '@react-navigation/native';
 import { useAuth } from '../context/AuthContext';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { app } from '../config/firebase';
+import { Timestamp } from 'firebase/firestore';
+import { createConversationForOrder, sendCompleteMessage } from '../services/messagingService';
+import OrderCard from '../components/OrderCard';
+import BundleCard from '../components/BundleCard';
+import BundleSwiper from '../components/BundleSwiper';
+import NegotiationModal from '../components/NegotiationModal';
+import PaymentSetupRequiredModal from '../components/PaymentSetupRequiredModal';
+import { calculateOrderDistances } from '../utils/distanceUtils';
+import { optimizeDeliveryBundles } from '../utils/deliveryOptimizer';
 
 export default function DeliveryScreen() {
   const navigation = useNavigation();
@@ -39,6 +42,10 @@ export default function DeliveryScreen() {
   const [showOrderAcceptModal, setShowOrderAcceptModal] = useState(false);
   const [selectedOrder, setSelectedOrder] = useState(null);
   
+  // Payment setup required modal state
+  const [showPaymentSetupModal, setShowPaymentSetupModal] = useState(false);
+  const [pendingOrder, setPendingOrder] = useState(null);
+  
   // Route-based ranking states
   const [userStart, setUserStart] = useState('');
   const [userDestination, setUserDestination] = useState('');
@@ -48,6 +55,19 @@ export default function DeliveryScreen() {
   const [loadingDistances, setLoadingDistances] = useState(false);
   const [filteringStats, setFilteringStats] = useState({ processed: 0, total: 0 });
   const [isRouteExpanded, setIsRouteExpanded] = useState(true);
+  
+  // Route planning modal state
+  const [showRouteModal, setShowRouteModal] = useState(false);
+  const [tempStart, setTempStart] = useState('');
+  const [tempDestination, setTempDestination] = useState('');
+  
+  // Multi-step form state
+  const [currentStep, setCurrentStep] = useState(1);
+  const [slideAnim] = useState(new Animated.Value(0));
+  
+  // Address suggestions state
+  const [startSuggestions, setStartSuggestions] = useState([]);
+  const [destSuggestions, setDestSuggestions] = useState([]);
   
   // Refs for input fields
   const startInputRef = useRef(null);
@@ -351,24 +371,218 @@ export default function DeliveryScreen() {
     }, 100);
   };
 
-  const handleDestinationAddressSelect = (address) => {
-    console.log('📍 Destination address selected:', address);
-    const formattedAddress = address.formatted_address || address.display_name;
-    setUserDestination(formattedAddress);
-    setSelectedDestination({
-      address: formattedAddress,
-      coords: {
-        lat: address.geometry?.location?.lat || address.lat || 0,
-        lng: address.geometry?.location?.lng || address.lon || 0
-      }
-    });
+  const handleDestinationAddressSelect = async (address, location) => {
+    console.log('🎯 Destination address selected:', address);
+    setUserDestination(address);
+    setSelectedDestination(location);
     
     // Automatically calculate distances and collapse keyboard
     setTimeout(() => {
       handleCalculateDistances();
-      // Dismiss keyboard
-      Keyboard.dismiss();
-    }, 200);
+    }, 500);
+  };
+
+  // Route modal functions
+  const openRouteModal = () => {
+    setTempStart(userStart);
+    setTempDestination(userDestination);
+    
+    // If we already have a start location, go to step 2
+    if (selectedStart) {
+      setTempStartLocation(selectedStart);
+      setCurrentStep(2);
+    } else {
+      setCurrentStep(1);
+    }
+    
+    setShowRouteModal(true);
+  };
+
+  const closeRouteModal = () => {
+    setShowRouteModal(false);
+    setTempStart('');
+    setTempDestination('');
+    setCurrentStep(1);
+    setTempStartLocation(null);
+    setTempDestLocation(null);
+    setStartSuggestions([]);
+    setDestSuggestions([]);
+  };
+
+  const nextStep = () => {
+    if (currentStep === 1 && tempStart.trim()) {
+      setCurrentStep(2);
+    } else if (currentStep === 2 && tempDestination.trim()) {
+      setCurrentStep(3);
+    }
+  };
+
+  const prevStep = () => {
+    if (currentStep > 1) {
+      setCurrentStep(currentStep - 1);
+    }
+  };
+
+  // Address search functions
+  const searchStartAddress = async (text) => {
+    if (!text.trim()) {
+      setStartSuggestions([]);
+      return;
+    }
+    
+    try {
+      const getPlaceSuggestions = httpsCallable(functions, 'getPlaceSuggestions');
+      const result = await getPlaceSuggestions({ input: text });
+      
+      if (result.data.predictions) {
+        setStartSuggestions(result.data.predictions);
+      }
+    } catch (error) {
+      console.error('Error fetching start address suggestions:', error);
+      setStartSuggestions([]);
+    }
+  };
+
+  const searchDestinationAddress = async (text) => {
+    if (!text.trim()) {
+      setDestSuggestions([]);
+      return;
+    }
+    
+    try {
+      const getPlaceSuggestions = httpsCallable(functions, 'getPlaceSuggestions');
+      const result = await getPlaceSuggestions({ input: text });
+      
+      if (result.data.predictions) {
+        setDestSuggestions(result.data.predictions);
+      }
+    } catch (error) {
+      console.error('Error fetching destination address suggestions:', error);
+      setDestSuggestions([]);
+    }
+  };
+
+  const selectStartAddress = async (suggestion) => {
+    try {
+      const getPlaceDetails = httpsCallable(functions, 'getPlaceDetails');
+      const result = await getPlaceDetails({ placeId: suggestion.place_id });
+      
+      if (result.data) {
+        const address = result.data.formatted_address;
+        const coords = {
+          lat: result.data.geometry?.location?.lat,
+          lng: result.data.geometry?.location?.lng
+        };
+        
+        setTempStart(address);
+        setTempStartLocation({
+          address: address,
+          coords: coords
+        });
+        setStartSuggestions([]);
+      }
+    } catch (error) {
+      console.error('Error getting start place details:', error);
+    }
+  };
+
+  const selectDestinationAddress = async (suggestion) => {
+    try {
+      const getPlaceDetails = httpsCallable(functions, 'getPlaceDetails');
+      const result = await getPlaceDetails({ placeId: suggestion.place_id });
+      
+      if (result.data) {
+        const address = result.data.formatted_address;
+        const coords = {
+          lat: result.data.geometry?.location?.lat,
+          lng: result.data.geometry?.location?.lng
+        };
+        
+        setTempDestination(address);
+        setTempDestLocation({
+          address: address,
+          coords: coords
+        });
+        setDestSuggestions([]);
+      }
+    } catch (error) {
+      console.error('Error getting destination place details:', error);
+    }
+  };
+
+  const handleRouteModalSubmit = async () => {
+    if (!tempStart.trim() || !tempDestination.trim()) {
+      Alert.alert('Missing Information', 'Please enter both start and destination addresses.');
+      return;
+    }
+
+    // Check if we have location data from address selection
+    if (!tempStartLocation || !tempDestLocation) {
+      Alert.alert('Address Selection Required', 'Please select addresses from the suggestions to get accurate coordinates.');
+      return;
+    }
+
+    // Update the main route state with the selected addresses and coordinates
+    setUserStart(tempStart);
+    setUserDestination(tempDestination);
+    setSelectedStart(tempStartLocation);
+    setSelectedDestination(tempDestLocation);
+    
+    // Close modal
+    closeRouteModal();
+    
+    // Clear temporary data
+    setTempStartLocation(null);
+    setTempDestLocation(null);
+    
+    // Calculate distances will be triggered by useEffect
+    console.log('✅ Route set successfully:', {
+      start: tempStartLocation,
+      destination: tempDestLocation
+    });
+  };
+
+  // Store temporary locations for modal
+  const [tempStartLocation, setTempStartLocation] = useState(null);
+  const [tempDestLocation, setTempDestLocation] = useState(null);
+
+  const handleModalStartAddressSelect = (addressData) => {
+    setTempStart(addressData.formatted_address);
+    setTempStartLocation({
+      address: addressData.formatted_address,
+      coords: { 
+        lat: addressData.geometry?.location?.lat || addressData.lat, 
+        lng: addressData.geometry?.location?.lng || addressData.lon 
+      }
+    });
+  };
+
+  const handleModalDestAddressSelect = (addressData) => {
+    setTempDestination(addressData.formatted_address);
+    setTempDestLocation({
+      address: addressData.formatted_address,
+      coords: { 
+        lat: addressData.geometry?.location?.lat || addressData.lat, 
+        lng: addressData.geometry?.location?.lng || addressData.lon 
+      }
+    });
+  };
+
+  // Function to summarize addresses for display
+  const summarizeAddress = (fullAddress) => {
+    if (!fullAddress) return '';
+    
+    // Split address into parts
+    const parts = fullAddress.split(',').map(part => part.trim());
+    
+    if (parts.length === 1) {
+      return parts[0];
+    } else if (parts.length === 2) {
+      return `${parts[0]}, ${parts[1]}`;
+    } else {
+      // Return street + city + state
+      return `${parts[0]}, ${parts[parts.length - 2]}, ${parts[parts.length - 1]}`;
+    }
   };
 
   // Add effect to monitor state changes
@@ -385,26 +599,65 @@ export default function DeliveryScreen() {
     }
   }, [ordersWithDistance]);
 
-  const handleNegotiateOrder = (order) => {
-    // If this is a bundle, pass the entire bundle info
-    if (order.bundleInfo?.type === 'bundle') {
-      const bundle = ordersWithDistance.find(o => 
-        o.id === `bundle-${order.bundleInfo.bundleKey}`
-      );
-      if (bundle) {
-        setSelectedOrder({
-          ...bundle,
-          isBundle: true,
-          bundleOrders: bundle.bundleOrders,
-          totalPrice: bundle.bundleInfo.totalPrice,
-          extraMin: bundle.bundleInfo.extraMin,
-          valueRatio: bundle.bundleInfo.valueRatio
-        });
+  const handleNegotiateOrder = async (order) => {
+    // Check Stripe payment status before allowing order acceptance
+    try {
+      console.log('🔍 Checking Stripe status before order acceptance...');
+      const getConnectAccountStatus = httpsCallable(functions, 'getConnectAccountStatus');
+      const result = await getConnectAccountStatus({ driverId: currentUser?.id });
+      
+      console.log('🔍 Stripe status check result:', result.data);
+      
+      // Check if user has a fully enabled Stripe account
+      const hasValidPaymentAccount = result.data?.isConnected && 
+                                   result.data?.status === 'enabled' && 
+                                   result.data?.chargesEnabled && 
+                                   result.data?.payoutsEnabled;
+      
+      if (!hasValidPaymentAccount) {
+        // Show payment setup required modal
+        setPendingOrder(order);
+        setShowPaymentSetupModal(true);
+        return;
       }
-    } else {
-    setSelectedOrder(order);
+      
+      // If Stripe is properly set up, proceed with order acceptance
+      console.log('✅ Stripe account verified, proceeding with order acceptance');
+      
+      // If this is a bundle, pass the entire bundle info
+      if (order.bundleInfo?.type === 'bundle') {
+        const bundle = ordersWithDistance.find(o => 
+          o.id === `bundle-${order.bundleInfo.bundleKey}`
+        );
+        if (bundle) {
+          setSelectedOrder({
+            ...bundle,
+            isBundle: true,
+            bundleOrders: bundle.bundleOrders,
+            totalPrice: bundle.bundleInfo.totalPrice,
+            extraMin: bundle.bundleInfo.extraMin,
+            valueRatio: bundle.bundleInfo.valueRatio
+          });
+        }
+      } else {
+        setSelectedOrder(order);
+      }
+      setShowOrderAcceptModal(true);
+      
+    } catch (error) {
+      // Don't log this as an error since it's expected when no Stripe account exists
+      console.log('ℹ️ No Stripe account found or verification failed - showing payment setup modal');
+      
+      // If we can't verify Stripe status, just show the payment setup modal
+      // This is the expected behavior when no payment account exists
+      setPendingOrder(order);
+      setShowPaymentSetupModal(true);
     }
-    setShowOrderAcceptModal(true);
+  };
+
+  const handlePaymentSetupRequired = () => {
+    // Navigate to Profile screen for payment setup
+    navigation.navigate('Profile');
   };
 
   const handleNegotiationSubmit = async (negotiationData) => {
@@ -492,7 +745,7 @@ export default function DeliveryScreen() {
           
           // Create conversation for each order in bundle
           try {
-            await createConversationForOrder(
+            await handleConversationCreation(
               bundledOrder.id,
               {
                 userId: bundledOrder.userId,
@@ -560,7 +813,7 @@ export default function DeliveryScreen() {
 
       // Create conversation between customer and driver
       try {
-        const conversationId = await createConversationForOrder(
+        const conversationId = await handleConversationCreation(
             orderId,
           {
             userId: order.userId,
@@ -607,23 +860,13 @@ export default function DeliveryScreen() {
     }
   };
 
-  // Import createConversationForOrder function
-  const createConversationForOrder = async (orderId, customer, driver) => {
+  // Local function to handle conversation creation
+  const handleConversationCreation = async (orderId, customer, driver) => {
     try {
-      const conversationId = await createOrFindConversation(
-        customer.userId, 
-        driver.driverId, 
-        {
-          name: customer.userName,
-          username: customer.userName,
-          email: customer.userEmail
-        },
-        {
-          name: driver.driverName,
-          username: driver.driverName,
-          email: driver.driverEmail
-        },
-        orderId
+      const conversationId = await createConversationForOrder(
+        orderId,
+        customer,
+        driver
       );
 
       // Add initial message from the driver who accepted
@@ -694,6 +937,7 @@ export default function DeliveryScreen() {
           type: 'individual'
         }}
         onPress={handleNegotiateOrder}
+        onNavigateToProfile={() => navigation.navigate('Profile')}
       />
     );
   };
@@ -727,23 +971,19 @@ export default function DeliveryScreen() {
         </View>
       </View>
       
-      {/* Simple Route Planning */}
+      {/* Route Planning Section */}
       <View style={styles.routeSection}>
         <View style={styles.routeCard}>
           <TouchableOpacity 
             style={styles.routeHeader}
-            onPress={() => setIsRouteExpanded(!isRouteExpanded)}
+            onPress={openRouteModal}
             activeOpacity={0.7}
           >
             <View style={styles.routeHeaderLeft}>
               <Ionicons name="map-outline" size={22} color="#434fa8" />
               <Text style={styles.routeTitle}>Plan Your Route</Text>
             </View>
-            <Ionicons
-              name={isRouteExpanded ? 'chevron-up' : 'chevron-down'}
-              size={20}
-              color="#9ca3af"
-            />
+            <Ionicons name="chevron-forward" size={20} color="#9ca3af" />
           </TouchableOpacity>
 
           {/* Route Status - Always visible when there are deliveries */}
@@ -758,59 +998,60 @@ export default function DeliveryScreen() {
             </View>
           )}
 
-          {isRouteExpanded && (
-            <>
-              <View style={styles.routeInputs}>
-                <Text style={styles.inputLabel}>Start</Text>
-                <AddressInput
-                  placeholder="Where are you starting from?"
-                  value={userStart}
-                  onChangeText={(text) => {
-                    setUserStart(text);
-                    if (text && !isRouteExpanded) {
-                      setIsRouteExpanded(true);
-                    }
-                  }}
-                  onSelectAddress={handleStartAddressSelect}
-                  icon="location"
-                  style={styles.startInput}
-                  ref={startInputRef}
-                />
+          {/* Route Summary - Show selected route in small text */}
+          {selectedStart && selectedDestination && (
+            <View style={styles.routeSummaryContainer}>
+              <View style={styles.routeSummaryContent}>
+                <View style={styles.routeSummaryPoint}>
+                  <Text style={styles.routeSummaryText} numberOfLines={2}>
+                    {summarizeAddress(selectedStart.address)}
+                  </Text>
+                </View>
                 
-                <Text style={styles.inputLabel}>End</Text>
-                <AddressInput
-                  placeholder="Where are you heading?"
-                  value={userDestination}
-                  onChangeText={(text) => {
-                    setUserDestination(text);
-                    if (text && !isRouteExpanded) {
-                      setIsRouteExpanded(true);
-                    }
-                  }}
-                  onSelectAddress={handleDestinationAddressSelect}
-                  icon="flag"
-                  style={styles.destinationInput}
-                  ref={destinationInputRef}
-                />
+                <View style={styles.routeSummaryArrow}>
+                  <Ionicons name="arrow-down" size={16} color="#9ca3af" />
               </View>
 
-              {loadingDistances && (
-                <View style={styles.loadingRouteContainer}>
-                  <ActivityIndicator color="#434fa8" size="small" />
-                  <Text style={styles.loadingRouteText}>Finding optimal deliveries...</Text>
+                <View style={styles.routeSummaryPoint}>
+                  <Text style={styles.routeSummaryText} numberOfLines={2}>
+                    {summarizeAddress(selectedDestination.address)}
+                  </Text>
+                </View>
+              </View>
+              
+              <View style={styles.routeActionButtons}>
+                <TouchableOpacity 
+                  style={styles.editRouteButton}
+                  onPress={openRouteModal}
+                >
+                  <Text style={styles.editRouteText}>Edit</Text>
+                </TouchableOpacity>
+                
+                <TouchableOpacity 
+                  style={styles.clearRouteButton}
+                  onPress={() => {
+                    setUserStart('');
+                    setUserDestination('');
+                    setSelectedStart(null);
+                    setSelectedDestination(null);
+                    setOrdersWithDistance([]);
+                  }}
+                >
+                  <Text style={styles.clearRouteText}>Clear</Text>
+                </TouchableOpacity>
+              </View>
                 </View>
               )}
 
+          {/* Route Hint - Show when no route is set */}
               {!selectedStart || !selectedDestination ? (
                 <View style={styles.routeHint}>
-                  <Ionicons name="information-circle-outline" size={16} color="#6b7280" />
+              <Ionicons name="sparkles-outline" size={18} color="#f59e0b" />
                   <Text style={styles.routeHintText}>
-                    Set your route to find the best delivery opportunities
+                Set your upcoming route to discover amazing delivery opportunities! 🌟
                   </Text>
                 </View>
               ) : null}
-            </>
-          )}
         </View>
       </View>
       
@@ -854,13 +1095,228 @@ export default function DeliveryScreen() {
         )}
       </View>
 
+      {/* Route Planning Modal */}
+      <Modal
+        visible={showRouteModal}
+        animationType="fade"
+        transparent={true}
+        onRequestClose={closeRouteModal}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContainer}>
+            <View style={styles.modalHeader}>
+              <TouchableOpacity onPress={closeRouteModal} style={styles.modalCloseButton}>
+                <Ionicons name="close" size={24} color="#6b7280" />
+              </TouchableOpacity>
+              <View style={styles.modalTitleContainer}>
+                <Ionicons name="map" size={20} color="#434fa8" />
+                <Text style={styles.modalTitle}>Plan Your Route</Text>
+              </View>
+              <View style={styles.modalSpacer} />
+            </View>
+
+            <View style={styles.modalContent}>
+              {/* Step 1: Start Location */}
+              {currentStep === 1 && (
+                <View style={styles.modalSection}>
+                  <View style={styles.modalSectionHeader}>
+                    <Ionicons name="location" size={18} color="#434fa8" />
+                    <Text style={styles.modalSectionTitle}>Where are you starting from?</Text>
+                  </View>
+                  <View style={styles.modalInputContainer}>
+                    <TextInput
+                      style={styles.modalInput}
+                      placeholder="Enter start address..."
+                      value={tempStart}
+                      onChangeText={(text) => {
+                        setTempStart(text);
+                        searchStartAddress(text);
+                      }}
+                      placeholderTextColor="#9ca3af"
+                    />
+                    {tempStart && (
+                      <TouchableOpacity 
+                        style={styles.clearButton}
+                        onPress={() => {
+                          setTempStart('');
+                          setTempStartLocation(null);
+                          setStartSuggestions([]);
+                        }}
+                      >
+                        <Ionicons name="close-circle" size={20} color="#9ca3af" />
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                  
+                  {/* Start Address Suggestions */}
+                  {startSuggestions.length > 0 && (
+                    <View style={styles.suggestionsContainer}>
+                      {startSuggestions.slice(0, 4).map((suggestion, index) => (
+                        <TouchableOpacity
+                          key={suggestion.place_id}
+                          style={styles.suggestionItem}
+                          onPress={() => selectStartAddress(suggestion)}
+                        >
+                          <Ionicons name="location-outline" size={16} color="#6b7280" />
+                          <Text style={styles.suggestionText} numberOfLines={2}>
+                            {suggestion.description}
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  )}
+                  
+                  {tempStartLocation && (
+                    <View style={styles.addressSelectedIndicator}>
+                      <Text style={styles.addressSelectedText}>✓ Start set</Text>
+                    </View>
+                  )}
+                </View>
+              )}
+
+              {/* Step 2: Destination */}
+              {currentStep === 2 && (
+                <View style={styles.modalSection}>
+                  <View style={styles.modalSectionHeader}>
+                    <Ionicons name="flag" size={18} color="#434fa8" />
+                    <Text style={styles.modalSectionTitle}>Where are you heading?</Text>
+                  </View>
+                  <View style={styles.modalInputContainer}>
+                    <TextInput
+                      style={styles.modalInput}
+                      placeholder="Enter destination address..."
+                      value={tempDestination}
+                      onChangeText={(text) => {
+                        setTempDestination(text);
+                        searchDestinationAddress(text);
+                      }}
+                      placeholderTextColor="#9ca3af"
+                    />
+                    {tempDestination && (
+                      <TouchableOpacity 
+                        style={styles.clearButton}
+                        onPress={() => {
+                          setTempDestination('');
+                          setTempDestLocation(null);
+                          setDestSuggestions([]);
+                        }}
+                      >
+                        <Ionicons name="close-circle" size={20} color="#9ca3af" />
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                  
+                  {/* Destination Address Suggestions */}
+                  {destSuggestions.length > 0 && (
+                    <View style={styles.suggestionsContainer}>
+                      {destSuggestions.slice(0, 4).map((suggestion, index) => (
+                        <TouchableOpacity
+                          key={suggestion.place_id}
+                          style={styles.suggestionItem}
+                          onPress={() => selectDestinationAddress(suggestion)}
+                        >
+                          <Ionicons name="flag-outline" size={16} color="#6b7280" />
+                          <Text style={styles.suggestionText} numberOfLines={2}>
+                            {suggestion.description}
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  )}
+                  
+                  {tempDestLocation && (
+                    <View style={styles.addressSelectedIndicator}>
+                      <Text style={styles.addressSelectedText}>✓ Destination set</Text>
+                    </View>
+                  )}
+                </View>
+              )}
+
+              {/* Step 3: Confirmation */}
+              {currentStep === 3 && (
+                <View style={styles.modalSection}>
+                  <View style={styles.modalSectionHeader}>
+                    <Ionicons name="checkmark-circle" size={18} color="#10b981" />
+                    <Text style={styles.modalSectionTitle}>Confirm Your Route</Text>
+                  </View>
+                  
+                  <View style={styles.confirmationContainer}>
+                    <View style={styles.confirmationRow}>
+                      <Ionicons name="location" size={16} color="#434fa8" />
+                      <Text style={styles.confirmationText} numberOfLines={2}>
+                        {tempStart}
+                      </Text>
+                    </View>
+                    
+                    <View style={styles.confirmationArrow}>
+                      <Ionicons name="arrow-down" size={16} color="#9ca3af" />
+                    </View>
+                    
+                    <View style={styles.confirmationRow}>
+                      <Ionicons name="flag" size={16} color="#ef4444" />
+                      <Text style={styles.confirmationText} numberOfLines={2}>
+                        {tempDestination}
+                      </Text>
+                    </View>
+                  </View>
+                </View>
+              )}
+            </View>
+
+            <View style={styles.modalFooter}>
+              {currentStep > 1 && (
+                <TouchableOpacity 
+                  style={styles.modalBackButton}
+                  onPress={prevStep}
+                >
+                  <Ionicons name="arrow-back" size={18} color="#6b7280" />
+                  <Text style={styles.modalBackText}>Back</Text>
+                </TouchableOpacity>
+              )}
+              
+              {currentStep < 3 ? (
+                <TouchableOpacity 
+                  style={[
+                    styles.modalNextButton,
+                    ((currentStep === 1 && !tempStart.trim()) || 
+                     (currentStep === 2 && !tempDestination.trim())) && styles.modalButtonDisabled
+                  ]}
+                  onPress={nextStep}
+                  disabled={((currentStep === 1 && !tempStart.trim()) || 
+                            (currentStep === 2 && !tempDestination.trim()))}
+                >
+                  <Text style={styles.modalNextText}>Next</Text>
+                  <Ionicons name="arrow-forward" size={18} color="#ffffff" />
+                </TouchableOpacity>
+              ) : (
+                <TouchableOpacity 
+                  style={styles.modalSubmitButton}
+                  onPress={handleRouteModalSubmit}
+                >
+                  <Ionicons name="checkmark" size={18} color="#ffffff" />
+                  <Text style={styles.modalSubmitText}>Set Route</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          </View>
+        </View>
+      </Modal>
+
       {/* Order Acceptance Modal */}
       <NegotiationModal
         visible={showOrderAcceptModal}
-        onClose={() => setShowOrderAcceptModal(false)}
         order={selectedOrder}
-        currentUser={userProfile}
+        currentUser={currentUser}
+        userProfile={userProfile}
         onSubmit={handleNegotiationSubmit}
+        onClose={() => setShowOrderAcceptModal(false)}
+      />
+
+      {/* Payment Setup Required Modal */}
+      <PaymentSetupRequiredModal
+        visible={showPaymentSetupModal}
+        onClose={() => setShowPaymentSetupModal(false)}
+        onSetupPayment={handlePaymentSetupRequired}
       />
     </SafeAreaView>
   );
@@ -1172,5 +1628,294 @@ const styles = StyleSheet.create({
     color: '#434fa8',
     fontWeight: '500',
     marginLeft: 6,
+  },
+  routeSummaryContainer: {
+    paddingHorizontal: 20,
+    paddingVertical: 16,
+    borderTopWidth: 1,
+    borderTopColor: '#f1f5f9',
+  },
+  routeSummaryContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  routeSummaryPoint: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  routeSummaryText: {
+    fontSize: 12,
+    color: '#6b7280',
+    textAlign: 'center',
+    lineHeight: 16,
+    maxWidth: 120,
+  },
+  routeSummaryArrow: {
+    marginHorizontal: 8,
+  },
+  editRouteButton: {
+    backgroundColor: '#f0f4ff',
+    borderRadius: 8,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderWidth: 1,
+    borderColor: '#dbeafe',
+    flex: 1,
+    marginRight: 8,
+    alignItems: 'center',
+  },
+  editRouteText: {
+    fontSize: 12,
+    color: '#434fa8',
+    fontWeight: '500',
+  },
+  clearRouteButton: {
+    backgroundColor: '#fef2f2',
+    borderRadius: 8,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderWidth: 1,
+    borderColor: '#fecaca',
+    flex: 1,
+    marginLeft: 8,
+    alignItems: 'center',
+  },
+  clearRouteText: {
+    fontSize: 12,
+    color: '#dc2626',
+    fontWeight: '500',
+  },
+  // Modal Styles
+  modalOverlay: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: 'rgba(0,0,0,0.5)',
+  },
+  modalContainer: {
+    backgroundColor: '#ffffff',
+    borderRadius: 16,
+    width: '90%',
+    maxWidth: 400,
+    maxHeight: '80%',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.25,
+    shadowRadius: 20,
+    elevation: 10,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingTop: 20,
+    paddingBottom: 15,
+    borderBottomWidth: 1,
+    borderBottomColor: '#e5e7eb',
+  },
+  modalCloseButton: {
+    padding: 8,
+  },
+  modalTitleContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flex: 1,
+  },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#1f2937',
+    marginLeft: 8,
+    textAlign: 'center',
+  },
+  modalSpacer: {
+    width: 40,
+  },
+  modalContent: {
+    paddingHorizontal: 20,
+    paddingVertical: 20,
+  },
+  modalScrollView: {
+    flex: 1,
+  },
+  modalScrollContent: {
+    paddingBottom: 20,
+  },
+  modalSection: {
+    alignItems: 'flex-start', // Left-aligned instead of center
+  },
+  modalSectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 16,
+    justifyContent: 'flex-start', // Left-aligned instead of center
+  },
+  modalSectionTitle: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#1f2937',
+    marginLeft: 8,
+    textAlign: 'left', // Left-aligned instead of center
+  },
+  modalInputContainer: {
+    backgroundColor: '#f9fafb',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#e5e7eb',
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    width: '100%',
+    marginBottom: 8,
+    flexDirection: 'row', // Added for clear button alignment
+    alignItems: 'center', // Added for clear button alignment
+  },
+  modalInput: {
+    fontSize: 16,
+    color: '#1f2937',
+    width: '100%',
+    textAlign: 'center',
+  },
+  modalFooter: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingBottom: 20,
+    // Removed borderTopWidth and borderTopColor to eliminate separator line
+  },
+  modalBackButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#f0f4ff',
+    borderRadius: 8,
+    paddingVertical: 10, // Consistent with other buttons
+    paddingHorizontal: 16, // Consistent with other buttons
+    borderWidth: 1,
+    borderColor: '#dbeafe',
+    minWidth: 80, // Consistent minimum width
+  },
+  modalBackText: {
+    fontSize: 14, // Consistent font size
+    color: '#434fa8',
+    fontWeight: '500',
+    marginLeft: 6,
+  },
+  modalNextButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#434fa8',
+    borderRadius: 8,
+    paddingVertical: 10, // Consistent with other buttons
+    paddingHorizontal: 16, // Consistent with other buttons
+    borderWidth: 1,
+    borderColor: '#434fa8',
+    minWidth: 80, // Consistent minimum width
+  },
+  modalNextText: {
+    fontSize: 14, // Consistent font size
+    color: '#ffffff',
+    fontWeight: '600',
+    marginRight: 6,
+  },
+  modalButtonDisabled: {
+    backgroundColor: '#e0e7ff',
+    borderColor: '#e0e7ff',
+  },
+  modalSubmitButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 10, // Same as other buttons
+    borderRadius: 8, // Same as other buttons
+    backgroundColor: '#434fa8',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 2,
+    minWidth: 140, // Wider than before (was 100)
+  },
+  modalSubmitButtonDisabled: {
+    backgroundColor: '#e0e7ff',
+    borderColor: '#e0e7ff',
+  },
+  modalSubmitText: {
+    fontSize: 14, // Same as Back button (was 16)
+    color: '#ffffff',
+    fontWeight: '600',
+    marginLeft: 8,
+  },
+  addressSelectedIndicator: {
+    alignItems: 'center',
+    marginTop: 8,
+  },
+  addressSelectedText: {
+    fontSize: 13,
+    color: '#10b981',
+    fontWeight: '500',
+  },
+  confirmationContainer: {
+    backgroundColor: '#f9fafb',
+    borderRadius: 12,
+    padding: 20, // Increased padding
+    marginTop: 16,
+    borderWidth: 1,
+    borderColor: '#e5e7eb',
+    width: '100%', // Full width
+  },
+  confirmationRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 12, // Increased spacing between rows
+  },
+  confirmationText: {
+    fontSize: 15, // Slightly larger text
+    color: '#1f2937',
+    marginLeft: 12, // More space between icon and text
+    flex: 1,
+    lineHeight: 20, // Better line spacing
+  },
+  confirmationArrow: {
+    marginHorizontal: 12, // More space around arrow
+    marginVertical: 8, // Vertical spacing for arrow
+  },
+  suggestionsContainer: {
+    backgroundColor: '#f9fafb',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#e5e7eb',
+    marginTop: 8,
+    maxHeight: 200, // Increased height for better visibility
+    overflow: 'hidden',
+    width: '100%', // Full width to match input
+  },
+  suggestionItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 16, // Increased padding for better touch targets
+    paddingHorizontal: 20, // Increased horizontal padding
+    borderBottomWidth: 1,
+    borderBottomColor: '#f1f5f9',
+  },
+  suggestionText: {
+    fontSize: 15, // Slightly larger text
+    color: '#1f2937',
+    marginLeft: 16, // More space between icon and text
+    flex: 1,
+    lineHeight: 20, // Better line spacing
+  },
+  clearButton: {
+    position: 'absolute',
+    right: 10,
+    padding: 5,
+  },
+  routeActionButtons: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: 16,
   },
 }); 

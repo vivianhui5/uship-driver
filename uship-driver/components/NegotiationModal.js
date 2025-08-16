@@ -20,8 +20,12 @@ const NegotiationModal = ({
   onClose,
   order,
   currentUser,
+  userProfile,
   onSubmit
 }) => {
+  // Use userProfile if available, otherwise fall back to currentUser
+  const user = userProfile || currentUser;
+  
   // Simplified - only accept functionality, no negotiation
   const [selectedBundleOrder, setSelectedBundleOrder] = useState(null); // For bundle order selection only
   
@@ -41,16 +45,30 @@ const NegotiationModal = ({
 
   const handleSubmit = async () => {
     console.log('📝 Starting handleSubmit...');
+    console.log('👤 user:', user);
+    console.log('👤 currentUser:', currentUser);
+    console.log('👤 userProfile:', userProfile);
+    console.log('📦 order:', order);
+    console.log('🎯 selectedBundleOrder:', selectedBundleOrder);
+    
+    // Check if user is defined
+    if (!user) {
+      console.error('❌ user is undefined!');
+      Alert.alert('Error', 'User information not available. Please try again.');
+      return;
+    }
     
     // Simplified - only accept functionality
     const negotiationData = {
       type: 'accept', // Always accept
       driverInfo: {
-        driverId: currentUser.id,
-        driverName: currentUser.username,
-        driverEmail: currentUser.email
+        driverId: user.id,
+        driverName: user.username,
+        driverEmail: user.email
       }
     };
+
+    console.log('📝 Created negotiationData:', negotiationData);
 
     // If this is a bundle, include the selected order
     if (order.isBundle) {
@@ -74,11 +92,15 @@ const NegotiationModal = ({
       negotiationData.originalPrice = order.bidPrice;
     }
 
+    console.log('📝 Final negotiationData:', negotiationData);
+    console.log('📤 About to call onSubmit...');
+
     try {
       await onSubmit(negotiationData);
+      console.log('✅ onSubmit completed successfully');
       onClose();
     } catch (error) {
-      console.error('Error submitting negotiation:', error);
+      console.error('❌ Error submitting negotiation:', error);
       Alert.alert('Error', 'Failed to submit offer. Please try again.');
     }
   };
@@ -133,7 +155,7 @@ const NegotiationModal = ({
                 </Text>
                 
                 {/* Bundle Order Selection */}
-                {negotiationType === 'counter' && (
+                {/* negotiationType === 'counter' && ( */}
                   <View style={styles.bundleOrderSelection}>
                     <Text style={styles.selectionTitle}>Select an order to negotiate:</Text>
                     {order.bundleOrders.map((bundledOrder, index) => (
@@ -164,7 +186,7 @@ const NegotiationModal = ({
                       </TouchableOpacity>
                     ))}
                   </View>
-                )}
+                {/* ) */}
               </>
             ) : (
               <>

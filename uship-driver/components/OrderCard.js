@@ -1,11 +1,13 @@
-import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Alert } from 'react-native';
+import React, { useState } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, Alert, ActivityIndicator } from 'react-native';
 import { formatDate, formatDeadline, getDeadlineUrgency } from '../utils/dateUtils';
 import { Ionicons } from '@expo/vector-icons';
 import { updateOrderStatus } from '../services/orderService';
 import { startLiveLocationSharing, stopLiveLocationSharing, pauseLiveLocationSharing, resumeLiveLocationSharing } from '../services/locationService';
 import { sendCompleteMessage, createOrFindConversation } from '../services/messagingService';
+import { checkDriverStripeStatus } from '../utils/stripeUtils';
 import LiveLocationTracker from './LiveLocationTracker';
+import StripeSetupModal from './StripeSetupModal';
 
 const OrderCard = ({ 
   order, 
@@ -26,8 +28,13 @@ const OrderCard = ({
   isInBundle = false,
   orderIndex,
   totalOrders,
-  showOfferButton = true
+  showOfferButton = true,
+  onNavigateToProfile
 }) => {
+  const [showStripeModal, setShowStripeModal] = useState(false);
+  const [stripeStatus, setStripeStatus] = useState(null);
+  const [checkingStripe, setCheckingStripe] = useState(false);
+
   if (!order) {
     console.log('⚠️ OrderCard received null order');
     return null;
@@ -46,6 +53,48 @@ const OrderCard = ({
 
   const deadlineDate = deadline ? new Date(deadline) : null;
   const deadlineInfo = deadline ? getDeadlineUrgency(deadlineDate) : null;
+
+  // Check Stripe status when trying to accept an order
+  const handleOrderAction = async () => {
+    // Only check Stripe status for pending orders (when accepting)
+    if (order.status === 'pending' && currentUser?.id) {
+      setCheckingStripe(true);
+      try {
+        const status = await checkDriverStripeStatus(currentUser.id);
+        setStripeStatus(status);
+        
+        if (!status.isConnected) {
+          // Show Stripe setup modal
+          setShowStripeModal(true);
+          return;
+        }
+      } catch (error) {
+        console.error('Error checking Stripe status:', error);
+        // If we can't check Stripe status, allow the order to proceed
+        // but log the error for debugging
+      } finally {
+        setCheckingStripe(false);
+      }
+    }
+    
+    // If Stripe is connected or this is not a pending order, proceed with normal action
+    if (onPress) {
+      onPress();
+    }
+  };
+
+  const handleSetupPayment = () => {
+    if (onNavigateToProfile) {
+      onNavigateToProfile();
+    } else {
+      // Fallback: show alert with instructions
+      Alert.alert(
+        'Set Up Payment Account',
+        'Please go to your Profile screen to set up your payment account. You can find it in the bottom navigation.',
+        [{ text: 'OK' }]
+      );
+    }
+  };
 
   const sendOrderUpdateMessage = async (message) => {
     try {
@@ -272,7 +321,7 @@ const OrderCard = ({
         <View style={styles.statusContainer}>
           <Ionicons 
             name={getStatusIcon(order.status)} 
-            size={20} 
+            size={18} 
             color={getStatusColor(order.status)} 
           />
           <Text style={[styles.statusText, { color: getStatusColor(order.status) }]}>
@@ -289,74 +338,70 @@ const OrderCard = ({
       
       <View style={styles.routeContainer}>
         <View style={styles.routePoint}>
-          <Ionicons name="location" size={16} color="#434fa8" />
+          <Ionicons name="location" size={14} color="#434fa8" />
           <Text style={styles.addressText} numberOfLines={1}>
             {order.pickupAddress}
           </Text>
         </View>
         <View style={styles.routeLine} />
         <View style={styles.routePoint}>
-          <Ionicons name="location" size={16} color="#28a745" />
+          <Ionicons name="location" size={14} color="#28a745" />
           <Text style={styles.addressText} numberOfLines={1}>
             {order.destinationAddress}
           </Text>
         </View>
       </View>
 
-      {(extraTime !== 0 || extraTime === -1) && extraTime < 999999 && (
-        <View style={styles.timeSection}>
-          <Text style={styles.timeLabel}>Extra Driving Time:</Text>
-          <Text style={[styles.timeText, { 
-            color: extraTime === -1 
-              ? '#6b7280' 
-              : extraTime <= 15 
-                ? '#28a745' 
-                : extraTime <= 30 
-                  ? '#FFA500' 
-                  : '#dc3545' 
-          }]}>
-            {extraTime === -1 
-              ? 'N/A - Enter route' 
-              : extraTime > 0 
-                ? `+${Math.round(extraTime)} min`
-                : 'No detour'
-            }
-          </Text>
-        </View>
-      )}
-
-      <View style={styles.customerSection}>
+      {/* Compact info row combining customer, deadline, and extra time */}
+      <View style={styles.compactInfoRow}>
         <View style={styles.customerInfo}>
-          
-          <Ionicons name="person-outline" size={16} color="#666" />
+          <Ionicons name="person-outline" size={14} color="#666" />
           <Text style={styles.customerText}>{order.userName || 'Customer'}</Text>
         </View>
-      </View>
-
-      {deadline && (
-        <View style={styles.deadlineSection}>
-          <View style={styles.deadlineContainer}>
-            <Ionicons name="time-outline" size={20} color="#666" />
+        
+        {deadline && (
+          <View style={styles.deadlineInfo}>
+            <Ionicons name="time-outline" size={14} color="#666" />
             <Text style={[styles.deadlineText, { color: deadlineInfo?.color || '#666' }]}>
-              {formatDeadline(deadlineDate)} {deadlineInfo?.text ? `(${deadlineInfo.text})` : ''}
+              {formatDeadline(deadlineDate)}
             </Text>
           </View>
-        </View>
-      )}
+        )}
+        
+        {(extraTime !== 0 || extraTime === -1) && extraTime < 999999 && (
+          <View style={styles.timeInfo}>
+            <Ionicons name="car-outline" size={14} color="#666" />
+            <Text style={[styles.timeText, { 
+              color: extraTime === -1 
+                ? '#6b7280' 
+                : extraTime <= 15 
+                  ? '#28a745' 
+                  : extraTime <= 30 
+                    ? '#FFA500' 
+                    : '#dc3545' 
+            }]}>
+              {extraTime === -1 
+                ? 'N/A' 
+                : extraTime > 0 
+                  ? `+${Math.round(extraTime)}m`
+                  : 'No detour'
+              }
+            </Text>
+          </View>
+        )}
+      </View>
 
+      {/* Compact package info */}
       <View style={styles.packageSection}>
-        <Text style={styles.sectionTitle}>Package Information</Text>
-        <View style={styles.packageGrid}>
+        <View style={styles.packageRow}>
           <View style={styles.packageItem}>
-            <Ionicons name="cube-outline" size={20} color="#666" />
-            <Text style={styles.packageLabel}>Dimensions</Text>
+            <Ionicons name="cube-outline" size={16} color="#666" />
             <Text style={styles.packageValue}>
               {length}" × {width}" × {height}"
             </Text>
           </View>
           <View style={styles.packageItem}>
-            <Ionicons name="scale-outline" size={20} color="#666" />
-            <Text style={styles.packageLabel}>Weight</Text>
+            <Ionicons name="scale-outline" size={16} color="#666" />
             <Text style={styles.packageValue}>{weight} lbs</Text>
           </View>
         </View>
@@ -364,10 +409,9 @@ const OrderCard = ({
 
       {order.notes && (
         <View style={styles.notesSection}>
-          <Text style={styles.sectionTitle}>Notes</Text>
           <View style={styles.notesContainer}>
-            <Ionicons name="document-text-outline" size={20} color="#666" />
-            <Text style={styles.notesText}>{order.notes}</Text>
+            <Ionicons name="document-text-outline" size={16} color="#666" />
+            <Text style={styles.notesText} numberOfLines={2}>{order.notes}</Text>
           </View>
         </View>
       )}
@@ -376,11 +420,10 @@ const OrderCard = ({
       {bundleMetrics && order.bundleInfo?.type === 'bundle' && (
         <View style={styles.bundleInfo}>
           <Text style={styles.bundleStats}>
-            Total Value: {bundleMetrics.totalPriceText} • 
-            Extra Time: {bundleMetrics.extraMinText}
+            Total: {bundleMetrics.totalPriceText} • Extra: {bundleMetrics.extraMinText}
           </Text>
           <Text style={styles.valueRatio}>
-            Value Ratio: {bundleMetrics.valueRatioText}
+            {bundleMetrics.valueRatioText}
           </Text>
         </View>
       )}
@@ -400,7 +443,7 @@ const OrderCard = ({
                 <Ionicons 
                   name={locationSharingPaused ? "play-outline" : "pause-outline"} 
                   size={16} 
-                  color="#fff" 
+                  color={locationSharingPaused ? "#10b981" : "#f59e0b"} 
                 />
                 <Text style={styles.locationButtonText}>
                   {locationSharingPaused ? 'Resume' : 'Pause'}
@@ -429,11 +472,36 @@ const OrderCard = ({
             styles.actionButton,
             (order.status === 'delivered' || startingLocationShare || processingPayment) && styles.buttonDisabled
           ]}
-          onPress={onPress}
-          disabled={order.status === 'delivered' || startingLocationShare || processingPayment}
+          onPress={handleOrderAction}
+          disabled={order.status === 'delivered' || startingLocationShare || processingPayment || checkingStripe}
         >
-          <Text style={styles.actionButtonText}>{buttonText}</Text>
+          {checkingStripe ? (
+            <View style={styles.loadingContainer}>
+              <ActivityIndicator size="small" color="#fff" />
+              <Text style={[styles.actionButtonText, styles.loadingText]}>Checking Stripe...</Text>
+            </View>
+          ) : (
+            <>
+              {startingLocationShare || processingPayment ? (
+                <View style={styles.loadingContainer}>
+                  <ActivityIndicator size="small" color="#fff" />
+                  <Text style={[styles.actionButtonText, styles.loadingText]}>{buttonText}</Text>
+                </View>
+              ) : (
+                <Text style={styles.actionButtonText}>{buttonText}</Text>
+              )}
+            </>
+          )}
         </TouchableOpacity>
+      )}
+
+      {showStripeModal && stripeStatus && (
+        <StripeSetupModal
+          visible={showStripeModal}
+          onClose={() => setShowStripeModal(false)}
+          stripeStatus={stripeStatus}
+          onSetupPayment={handleSetupPayment}
+        />
       )}
     </View>
   );
@@ -443,7 +511,7 @@ const styles = StyleSheet.create({
   orderCard: {
     backgroundColor: '#fff',
     borderRadius: 16,
-    padding: 16,
+    padding: 12,
     marginBottom: 16,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
@@ -455,14 +523,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 12,
+    marginBottom: 10,
   },
   statusContainer: {
     flexDirection: 'row',
     alignItems: 'center',
   },
   statusText: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '600',
     marginLeft: 6,
   },
@@ -481,27 +549,221 @@ const styles = StyleSheet.create({
     color: '#666',
   },
   routeContainer: {
-    marginBottom: 16,
+    marginBottom: 12,
   },
   routePoint: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginVertical: 4,
+    marginVertical: 3,
   },
   routeLine: {
     width: 2,
-    height: 20,
+    height: 16,
     backgroundColor: '#434fa8',
     marginLeft: 7,
   },
   addressText: {
-    fontSize: 14,
+    fontSize: 13,
     color: '#1e293b',
     marginLeft: 8,
     flex: 1,
     fontWeight: '500',
   },
-  customerSection: {
+  compactInfoRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 10,
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  customerInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#f8f9fa',
+    padding: 4,
+    borderRadius: 4,
+    flex: 1,
+    minWidth: 70,
+  },
+  customerText: {
+    fontSize: 11,
+    color: '#333',
+    marginLeft: 4,
+  },
+  deadlineInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#f8f9fa',
+    padding: 4,
+    borderRadius: 4,
+    flex: 1,
+    minWidth: 70,
+  },
+  deadlineText: {
+    fontSize: 11,
+    color: '#333',
+    marginLeft: 4,
+  },
+  timeInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#f8f9fa',
+    padding: 4,
+    borderRadius: 4,
+    flex: 1,
+    minWidth: 70,
+  },
+  timeText: {
+    fontSize: 11,
+    fontWeight: '500',
+    marginLeft: 4,
+  },
+  packageSection: {
+    marginBottom: 10,
+  },
+  packageRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    backgroundColor: '#f8f9fa',
+    padding: 6,
+    borderRadius: 6,
+  },
+  packageItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+    justifyContent: 'center',
+  },
+  packageValue: {
+    fontSize: 11,
+    fontWeight: '500',
+    color: '#333',
+    marginLeft: 4,
+  },
+  notesSection: {
+    marginBottom: 12,
+  },
+  notesContainer: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    backgroundColor: '#f8f9fa',
+    padding: 10,
+    borderRadius: 8,
+  },
+  notesText: {
+    flex: 1,
+    fontSize: 13,
+    color: '#333',
+    marginLeft: 8,
+    lineHeight: 18,
+  },
+  locationControls: {
+    marginTop: 10,
+    padding: 10,
+    backgroundColor: '#f8f9fa',
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#e1e8ed',
+  },
+  locationButtons: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  locationButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    minWidth: 80,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.1,
+    shadowRadius: 2,
+    elevation: 2,
+    borderWidth: 1,
+  },
+  pauseButton: {
+    backgroundColor: '#fef3c7',
+    borderColor: '#f59e0b',
+  },
+  resumeButton: {
+    backgroundColor: '#d1fae5',
+    borderColor: '#10b981',
+  },
+  locationButtonText: {
+    color: '#1f2937',
+    fontSize: 12,
+    fontWeight: '600',
+    marginLeft: 4,
+  },
+  locationTrackerContainer: {
+    marginTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: '#e1e8ed',
+    paddingTop: 10,
+  },
+  actionButton: {
+    backgroundColor: '#28a745',
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    alignItems: 'center',
+    flexDirection: 'row',
+    justifyContent: 'center',
+  },
+  actionButtonText: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: 'bold',
+  },
+  buttonDisabled: {
+    opacity: 0.5,
+  },
+  bundleInfo: {
+    backgroundColor: '#f8f9fa',
+    padding: 10,
+    borderRadius: 8,
+    marginBottom: 10,
+  },
+  bundleStats: {
+    fontSize: 12,
+    color: '#666',
+    marginBottom: 4,
+  },
+  valueRatio: {
+    fontSize: 12,
+    color: '#434fa8',
+    fontWeight: '500',
+  },
+  progressContainer: {
+    backgroundColor: '#f8f9fa',
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: 6,
+    marginBottom: 10,
+  },
+  progressText: {
+    fontSize: 12,
+    color: '#666',
+    textAlign: 'center',
+  },
+  loadingContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  loadingText: {
+    marginLeft: 8,
+  },
+  compactInfoRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
     marginBottom: 12,
   },
   customerInfo: {
@@ -516,183 +778,24 @@ const styles = StyleSheet.create({
     color: '#333',
     marginLeft: 8,
   },
-  deadlineSection: {
-    marginBottom: 12,
-  },
-  deadlineContainer: {
+  deadlineInfo: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#f8f9fa',
-    padding: 12,
+    padding: 8,
     borderRadius: 8,
   },
-  deadlineText: {
-    fontSize: 16,
-    color: '#333',
-    marginLeft: 12,
+  timeInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#f8f9fa',
+    padding: 8,
+    borderRadius: 8,
   },
-  timeSection: {
+  packageRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 12,
-  },
-  timeLabel: {
-    fontSize: 14,
-    color: '#666',
-  },
-  timeText: {
-    fontSize: 14,
-    fontWeight: '500',
-  },
-  packageSection: {
-    marginBottom: 16,
-  },
-  sectionTitle: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#333',
-    marginBottom: 12,
-  },
-  packageGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    marginHorizontal: -8,
-  },
-  packageItem: {
-    width: '50%',
-    padding: 8,
-    alignItems: 'center',
-  },
-  packageLabel: {
-    fontSize: 14,
-    color: '#666',
-    marginTop: 8,
-    marginBottom: 4,
-  },
-  packageValue: {
-    fontSize: 16,
-    fontWeight: '500',
-    color: '#333',
-    textAlign: 'center',
-  },
-  notesSection: {
-    marginBottom: 16,
-  },
-  notesContainer: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    backgroundColor: '#f8f9fa',
-    padding: 12,
-    borderRadius: 8,
-  },
-  notesText: {
-    flex: 1,
-    fontSize: 16,
-    color: '#333',
-    marginLeft: 12,
-    lineHeight: 24,
-  },
-  locationControls: {
-    marginTop: 12,
-    padding: 12,
-    backgroundColor: '#f8f9fa',
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#e1e8ed',
-  },
-  locationButtons: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  locationButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 8,
-    borderRadius: 6,
-  },
-  pauseButton: {
-    backgroundColor: '#FF9500',
-  },
-  resumeButton: {
-    backgroundColor: '#28a745',
-  },
-  locationButtonText: {
-    color: '#fff',
-    fontSize: 14,
-    fontWeight: '600',
-    marginLeft: 4,
-  },
-  locationTrackerContainer: {
-    marginTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: '#e1e8ed',
-    paddingTop: 12,
-  },
-  actionButtons: {
-    marginTop: 16,
-    gap: 8,
-  },
-  actionButton: {
-    backgroundColor: '#28a745',
-    paddingVertical: 12,
-    paddingHorizontal: 20,
-    borderRadius: 8,
-    alignItems: 'center',
-    flexDirection: 'row',
-    justifyContent: 'center',
-  },
-  actionButtonText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: 'bold',
-  },
-  secondaryButton: {
-    backgroundColor: '#fff',
-    borderWidth: 1,
-    borderColor: '#434fa8',
-  },
-  secondaryButtonText: {
-    color: '#434fa8',
-    marginLeft: 8,
-  },
-  buttonDisabled: {
-    opacity: 0.5,
-  },
-  bundleInfo: {
-    backgroundColor: '#f8f9fa',
-    padding: 12,
-    borderRadius: 8,
-    marginBottom: 12,
-  },
-  bundleType: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#1a1a1a',
-    marginBottom: 4,
-  },
-  bundleStats: {
-    fontSize: 14,
-    color: '#666',
-    marginBottom: 2,
-  },
-  valueRatio: {
-    fontSize: 14,
-    color: '#434fa8',
-    fontWeight: '500',
-  },
-  progressContainer: {
-    backgroundColor: '#f8f9fa',
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderRadius: 6,
-    marginBottom: 12,
-  },
-  progressText: {
-    fontSize: 14,
-    color: '#666',
-    textAlign: 'center',
   },
 });
 

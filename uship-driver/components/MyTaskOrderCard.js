@@ -18,13 +18,15 @@ const MyTaskOrderCard = ({
   style = {},
   hideHeader = false,
   onRouteError,
-  processingPayment = false
+  processingPayment = false,
+  onNavigateToProfile
 }) => {
   const [locationSharingActive, setLocationSharingActive] = useState(order?.status === 'on-the-way');
   const [locationSharingPaused, setLocationSharingPaused] = useState(order?.locationSharingPaused || false);
   const [startingLocationShare, setStartingLocationShare] = useState(false);
   const [conversationId, setConversationId] = useState(null);
   const [completingDelivery, setCompletingDelivery] = useState(false);
+  const [verifyingLocation, setVerifyingLocation] = useState(false);
   const [showCamera, setShowCamera] = useState(false);
   const [deliveryPhoto, setDeliveryPhoto] = useState(null);
 
@@ -269,6 +271,8 @@ const MyTaskOrderCard = ({
       });
       
       try {
+        setVerifyingLocation(true); // Show loading state
+        
         console.log('📍 Attempting to get driver current location...');
         console.log('📍 Location request started at:', new Date().toISOString());
         
@@ -376,6 +380,8 @@ const MyTaskOrderCard = ({
           });
           console.warn('⚠️ Delivery will proceed without location verification');
         }
+        
+        setVerifyingLocation(false); // Reset loading state after verification
       } catch (locationError) {
         console.error('❌ LOCATION VERIFICATION FAILED:', {
           error: locationError.message,
@@ -387,6 +393,8 @@ const MyTaskOrderCard = ({
         // Show user that location check failed but delivery can still proceed
         console.log('📦 Location verification failed, but delivery completion will proceed');
         console.log('📦 Possible reasons: GPS disabled, no permission, timeout, or poor signal');
+      } finally {
+        setVerifyingLocation(false); // Reset loading state
       }
     } else {
       console.log('🔍 Location verification skipped:', {
@@ -666,6 +674,7 @@ const MyTaskOrderCard = ({
   const getButtonText = () => {
     if (order.status === 'delivered') return null;
     if (startingLocationShare) return 'Starting Route...';
+    if (verifyingLocation) return 'Verifying Location...';
     if (completingDelivery || (processingPayment && order.status === 'on-the-way')) return 'Processing Delivery/Payment...';
     
     switch (order.status) {
@@ -708,18 +717,19 @@ const MyTaskOrderCard = ({
       <OrderCard
         order={order}
         showDistance={showDistance}
-        onPress={order.status === 'delivered' || processingPayment || completingDelivery ? undefined : handleStatusUpdate}
+        onPress={order.status === 'delivered' || processingPayment || completingDelivery || verifyingLocation ? undefined : handleStatusUpdate}
         buttonText={order.status === 'delivered' ? undefined : getButtonText()}
         currentUser={currentUser}
         onChatPress={handleChatPress}
         locationSharingActive={locationSharingActive}
         locationSharingPaused={locationSharingPaused}
         startingLocationShare={startingLocationShare}
-        processingPayment={processingPayment || completingDelivery}
+        processingPayment={processingPayment || completingDelivery || verifyingLocation}
         onPauseLocationSharing={handlePauseLocationSharing}
         onResumeLocationSharing={handleResumeLocationSharing}
         onStopLocationSharing={handleStopLocationSharing}
         onRouteError={onRouteError}
+        onNavigateToProfile={onNavigateToProfile}
       />
 
       {/* Delivery Completion Loading Modal */}

@@ -1,7 +1,7 @@
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
 import { db, app } from '../config/firebase';
-import { doc, updateDoc, onSnapshot, collection, addDoc } from 'firebase/firestore';
+import { doc, updateDoc, onSnapshot, collection, addDoc, getDoc } from 'firebase/firestore';
 import { Platform } from 'react-native';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 
@@ -11,20 +11,97 @@ const functions = getFunctions(app);
 const LOCATION_TASK_NAME = 'background-location-task';
 let locationSubscription = null;
 let isPaused = false;
+let backgroundTaskStarted = false;
 
 // Store active location subscriptions
 const activeSubscriptions = {};
 
 // Define the background task for location tracking
-TaskManager.defineTask(LOCATION_TASK_NAME, ({ data, error }) => {
+TaskManager.defineTask(LOCATION_TASK_NAME, async ({ data, error }) => {
+  console.log('🔄 Background location task triggered:', { 
+    hasData: !!data, 
+    hasError: !!error,
+    timestamp: new Date().toISOString()
+  });
+  
   if (error) {
-    console.error('Location task error:', error);
+    console.error('❌ Background location task error:', error);
     return;
   }
+  
   if (data) {
     const { locations } = data;
-    // Handle location updates in background
-    console.log('Background location update:', locations);
+    const location = locations[0];
+    
+    if (location) {
+      console.log('📍 Background location update received:', {
+        latitude: location.coords.latitude,
+        longitude: location.coords.longitude,
+        accuracy: location.coords.accuracy,
+        timestamp: new Date().toISOString()
+      });
+      
+      // Update all active orders with new location
+      try {
+        const activeOrders = Object.keys(activeSubscriptions);
+        console.log('📦 Active orders for background update:', activeOrders);
+        
+        if (activeOrders.length === 0) {
+          console.warn('⚠️ No active orders found for background location update');
+          return;
+        }
+        
+        for (const orderId of activeOrders) {
+          if (activeSubscriptions[orderId] && !activeSubscriptions[orderId].paused) {
+            console.log(`🔄 Updating order ${orderId} with background location...`);
+            
+            const locationData = {
+              latitude: location.coords.latitude,
+              longitude: location.coords.longitude,
+              accuracy: location.coords.accuracy,
+              altitude: location.coords.altitude,
+              speed: location.coords.speed,
+              heading: location.coords.heading,
+              timestamp: new Date().toISOString(),
+              source: 'background-gps',
+              platform: Platform.OS
+            };
+            
+            try {
+              await updateDoc(doc(db, 'orders', orderId), {
+                driverLocation: locationData,
+                lastLocationUpdate: new Date().toISOString()
+              });
+              
+              console.log(`✅ Background location successfully updated for order: ${orderId}`);
+            } catch (firebaseError) {
+              console.error(`❌ Firebase update failed for order ${orderId}:`, firebaseError);
+              
+              // Try to get more details about the error
+              if (firebaseError.code) {
+                console.error(`Firebase error code: ${firebaseError.code}`);
+              }
+              if (firebaseError.message) {
+                console.error(`Firebase error message: ${firebaseError.message}`);
+              }
+            }
+          } else {
+            console.log(`⏸️ Skipping order ${orderId} - paused or inactive`);
+          }
+        }
+      } catch (updateError) {
+        console.error('❌ Critical error in background location update:', updateError);
+        console.error('Error details:', {
+          message: updateError.message,
+          stack: updateError.stack,
+          name: updateError.name
+        });
+      }
+    } else {
+      console.warn('⚠️ Background location data received but no location coordinates found');
+    }
+  } else {
+    console.warn('⚠️ Background location task triggered but no data received');
   }
 });
 
@@ -199,38 +276,50 @@ export const startLiveLocationSharing = async (orderId, driverId) => {
             platform: Platform.OS
           });
 
-          // Only update if location is reasonably accurate
-          if (newLocation.coords.accuracy <= 200) {
-            const updateData = {
-              latitude: newLocation.coords.latitude,
-              longitude: newLocation.coords.longitude,
-              accuracy: newLocation.coords.accuracy,
-              altitude: newLocation.coords.altitude,
-              speed: newLocation.coords.speed,
-              heading: newLocation.coords.heading,
-              timestamp: new Date().toISOString(),
-              source: 'device-gps-update',
-              platform: Platform.OS
-            };
+          // Update order with new location
+          const locationData = {
+            latitude: newLocation.coords.latitude,
+            longitude: newLocation.coords.longitude,
+            accuracy: newLocation.coords.accuracy,
+            altitude: newLocation.coords.altitude,
+            speed: newLocation.coords.speed,
+            heading: newLocation.coords.heading,
+            timestamp: new Date().toISOString(),
+            source: 'foreground-gps',
+            platform: Platform.OS
+          };
 
-            console.log('💾 Updating Firebase with new location:', updateData);
-            
-            await updateDoc(doc(db, 'orders', orderId), {
-              driverLocation: updateData
-            });
-          } else {
-            console.warn('⚠️ Skipping location update due to poor accuracy:', newLocation.coords.accuracy, 'meters');
-          }
-        } catch (error) {
-          console.error('❌ Error updating driver location:', error);
+          await updateDoc(doc(db, 'orders', orderId), {
+            driverLocation: locationData,
+            lastLocationUpdate: new Date().toISOString()
+          });
+
+          console.log('✅ Location updated in Firebase for order:', orderId);
+        } catch (updateError) {
+          console.error('❌ Error updating location in Firebase:', updateError);
         }
       }
     );
 
-    // Store subscription for cleanup
-    activeSubscriptions[orderId] = subscription;
-    console.log('✅ Location sharing started successfully');
+    // Store subscription for this order
+    activeSubscriptions[orderId] = {
+      subscription,
+      driverId,
+      paused: false,
+      startedAt: new Date().toISOString()
+    };
 
+    // Also start background location updates for persistent tracking
+    console.log('🌙 Starting background location updates for persistent tracking...');
+    const backgroundStarted = await startBackgroundLocationUpdates(orderId, driverId);
+    
+    if (backgroundStarted) {
+      console.log('✅ Background location tracking enabled - location will continue even when app is closed');
+    } else {
+      console.log('⚠️ Background location tracking not available - location will stop when app is closed');
+    }
+
+    console.log('✅ Location sharing started successfully for order:', orderId);
     return true;
   } catch (error) {
     console.error('❌ Error starting location sharing:', error);
@@ -261,7 +350,7 @@ export const stopLiveLocationSharing = async (orderId) => {
     
     // Stop location subscription
     if (activeSubscriptions[orderId]) {
-      await activeSubscriptions[orderId].remove();
+      await activeSubscriptions[orderId].subscription.remove();
       delete activeSubscriptions[orderId];
     }
 
@@ -278,19 +367,20 @@ export const stopLiveLocationSharing = async (orderId) => {
  */
 export const pauseLiveLocationSharing = async (orderId) => {
   try {
+    console.log('⏸️ Pausing location sharing for order:', orderId);
+    
     if (activeSubscriptions[orderId]) {
-      await activeSubscriptions[orderId].remove();
-      delete activeSubscriptions[orderId];
+      activeSubscriptions[orderId].paused = true;
+      console.log('✅ Location sharing paused for order:', orderId);
+      
+      // Update Firebase to show location sharing is paused
+      await updateDoc(doc(db, 'orders', orderId), {
+        locationSharingPaused: true,
+        lastLocationUpdate: new Date().toISOString()
+      });
     }
-
-    // Store pause state in Firestore
-    await updateDoc(doc(db, 'orders', orderId), {
-      locationSharingPaused: true
-    });
-
-    return true;
   } catch (error) {
-    console.error('Error pausing location sharing:', error);
+    console.error('❌ Error pausing location sharing:', error);
     throw error;
   }
 };
@@ -302,15 +392,20 @@ export const pauseLiveLocationSharing = async (orderId) => {
  */
 export const resumeLiveLocationSharing = async (orderId, driverId) => {
   try {
-    // Update pause state in Firestore
-    await updateDoc(doc(db, 'orders', orderId), {
-      locationSharingPaused: false
-    });
-
-    // Start a new location subscription
-    return await startLiveLocationSharing(orderId, driverId);
+    console.log('▶️ Resuming location sharing for order:', orderId);
+    
+    if (activeSubscriptions[orderId]) {
+      activeSubscriptions[orderId].paused = false;
+      console.log('✅ Location sharing resumed for order:', orderId);
+      
+      // Update Firebase to show location sharing is active
+      await updateDoc(doc(db, 'orders', orderId), {
+        locationSharingPaused: false,
+        lastLocationUpdate: new Date().toISOString()
+      });
+    }
   } catch (error) {
-    console.error('Error resuming location sharing:', error);
+    console.error('❌ Error resuming location sharing:', error);
     throw error;
   }
 };
@@ -595,5 +690,426 @@ export const getEstimatedArrivalTime = async (driverLocation, destinationCoords)
     });
     
     return result;
+  }
+}; 
+
+/**
+ * Start background location updates that continue even when app is closed
+ * @param {string} orderId - The ID of the order
+ * @param {string} driverId - The ID of the driver
+ */
+export const startBackgroundLocationUpdates = async (orderId, driverId) => {
+  try {
+    console.log('🌙 Starting background location updates for order:', orderId);
+    
+    // Check if background location is already running
+    if (backgroundTaskStarted) {
+      console.log('✅ Background location already running');
+      return true;
+    }
+    
+    // Check if background location permissions are granted
+    let backgroundStatus = 'denied';
+    try {
+      const backgroundResult = await Location.getBackgroundPermissionsAsync();
+      backgroundStatus = backgroundResult.status;
+      console.log('📱 Background permission status:', backgroundStatus);
+    } catch (permissionError) {
+      console.warn('⚠️ Could not check background permissions:', permissionError.message);
+    }
+    
+    if (backgroundStatus !== 'granted') {
+      console.warn('⚠️ Background location permission not granted. Location will stop when app is closed.');
+      
+      // Try to request background permissions again
+      try {
+        console.log('🔄 Requesting background location permissions...');
+        const requestResult = await Location.requestBackgroundPermissionsAsync();
+        backgroundStatus = requestResult.status;
+        console.log('📱 Background permission request result:', backgroundStatus);
+        
+        if (backgroundStatus !== 'granted') {
+          console.warn('⚠️ Background location permission denied. Location will stop when app is closed.');
+          return false;
+        }
+      } catch (requestError) {
+        console.warn('⚠️ Background permission request failed:', requestError.message);
+        return false;
+      }
+    }
+    
+    // Start background location updates
+    try {
+      console.log('🚀 Attempting to start background location updates...');
+      
+      const result = await Location.startLocationUpdatesAsync(LOCATION_TASK_NAME, {
+        accuracy: Location.Accuracy.BestForNavigation,
+        timeInterval: 10000, // Update every 10 seconds (10000ms)
+        // Alternative frequencies:
+        // timeInterval: 30000, // Every 30 seconds (more battery efficient)
+        // timeInterval: 60000, // Every 1 minute (most battery efficient)
+        distanceInterval: 10, // Update if moved 10 meters
+        // Alternative distances:
+        // distanceInterval: 25, // Every 25 meters (more battery efficient)
+        // distanceInterval: 50, // Every 50 meters (most battery efficient)
+        foregroundService: {
+          notificationTitle: 'UShip Driver',
+          notificationBody: 'Tracking your location for live delivery updates',
+          notificationColor: '#434fa8'
+        },
+        // Android specific options
+        ...(Platform.OS === 'android' && {
+          startForeground: true,
+          notificationTitle: 'UShip Driver',
+          notificationBody: 'Tracking your location for live delivery updates',
+          notificationColor: '#434fa8'
+        })
+      });
+      
+      console.log('📱 startLocationUpdatesAsync result:', result);
+      
+      // Some platforms don't return a result, so we'll assume success if no error was thrown
+      if (result === true || result === undefined || result === null) {
+        backgroundTaskStarted = true;
+        console.log('✅ Background location updates started successfully');
+        
+        // Store this order as active for background updates
+        activeSubscriptions[orderId] = {
+          driverId,
+          paused: false,
+          startedAt: new Date().toISOString()
+        };
+        
+        // Verify the task is actually running by checking TaskManager
+        try {
+          const isTaskDefined = await TaskManager.isTaskRegisteredAsync(LOCATION_TASK_NAME);
+          console.log('🔍 TaskManager verification - task registered:', isTaskDefined);
+          
+          if (!isTaskDefined) {
+            console.warn('⚠️ Task registered but TaskManager shows it as not defined');
+          }
+        } catch (taskCheckError) {
+          console.warn('⚠️ Could not verify task registration:', taskCheckError.message);
+        }
+        
+        return true;
+      } else {
+        console.error('❌ Failed to start background location updates - unexpected result:', result);
+        return false;
+      }
+    } catch (startError) {
+      console.error('❌ Error starting background location updates:', startError);
+      
+      // Check if it's a permission issue
+      if (startError.message.includes('permission') || startError.message.includes('denied')) {
+        console.warn('🔒 Permission issue detected. Trying to request permissions again...');
+        try {
+          const retryResult = await Location.requestBackgroundPermissionsAsync();
+          if (retryResult.status === 'granted') {
+            console.log('✅ Background permissions granted on retry. Trying to start again...');
+            // Could implement retry logic here if needed
+          }
+        } catch (retryError) {
+          console.error('❌ Retry permission request failed:', retryError.message);
+        }
+      }
+      
+      return false;
+    }
+  } catch (error) {
+    console.error('❌ Unexpected error starting background location updates:', error);
+    return false;
+  }
+};
+
+/**
+ * Stop background location updates
+ */
+export const stopBackgroundLocationUpdates = async () => {
+  try {
+    console.log('🛑 Stopping background location updates...');
+    
+    if (backgroundTaskStarted) {
+      await Location.stopLocationUpdatesAsync(LOCATION_TASK_NAME);
+      backgroundTaskStarted = false;
+      
+      // Clear all active subscriptions
+      Object.keys(activeSubscriptions).forEach(orderId => {
+        delete activeSubscriptions[orderId];
+      });
+      
+      console.log('✅ Background location updates stopped');
+    }
+  } catch (error) {
+    console.error('❌ Error stopping background location updates:', error);
+  }
+}; 
+
+/**
+ * Check if background location updates are currently running
+ */
+export const isBackgroundLocationRunning = () => {
+  return backgroundTaskStarted;
+};
+
+/**
+ * Get the current status of location sharing for an order
+ */
+export const getLocationSharingStatus = (orderId) => {
+  if (!activeSubscriptions[orderId]) {
+    return { active: false, paused: false, background: false };
+  }
+  
+  return {
+    active: true,
+    paused: activeSubscriptions[orderId].paused,
+    background: backgroundTaskStarted,
+    startedAt: activeSubscriptions[orderId].startedAt
+  };
+};
+
+/**
+ * Get all active location subscriptions
+ */
+export const getActiveLocationSubscriptions = () => {
+  return Object.keys(activeSubscriptions).map(orderId => ({
+    orderId,
+    ...activeSubscriptions[orderId]
+  }));
+}; 
+
+/**
+ * Test function to check background location status and permissions
+ * Use this to debug background location issues
+ */
+export const testBackgroundLocationStatus = async () => {
+  try {
+    console.log('🧪 Testing background location status...');
+    
+    // Check foreground permissions
+    const foregroundStatus = await Location.getForegroundPermissionsAsync();
+    console.log('📱 Foreground permission status:', foregroundStatus.status);
+    
+    // Check background permissions
+    let backgroundStatus = 'unknown';
+    try {
+      const backgroundResult = await Location.getBackgroundPermissionsAsync();
+      backgroundStatus = backgroundResult.status;
+      console.log('🌙 Background permission status:', backgroundStatus);
+    } catch (error) {
+      console.warn('⚠️ Could not check background permissions:', error.message);
+    }
+    
+    // Check if background task is running
+    const taskRunning = backgroundTaskStarted;
+    console.log('🔄 Background task running:', taskRunning);
+    
+    // Check active subscriptions
+    const activeOrders = Object.keys(activeSubscriptions);
+    console.log('📦 Active location subscriptions:', activeOrders.length);
+    
+    // Try to start a test background update
+    console.log('🧪 Attempting to start test background location...');
+    const testResult = await startBackgroundLocationUpdates('test-order', 'test-driver');
+    console.log('🧪 Test background location result:', testResult);
+    
+    return {
+      foreground: foregroundStatus.status,
+      background: backgroundStatus,
+      taskRunning,
+      activeSubscriptions: activeOrders.length,
+      testResult
+    };
+  } catch (error) {
+    console.error('❌ Error testing background location:', error);
+    return {
+      error: error.message,
+      foreground: 'unknown',
+      background: 'unknown',
+      taskRunning: false,
+      activeSubscriptions: 0,
+      testResult: false
+    };
+  }
+}; 
+
+/**
+ * Check if background location is actually working by monitoring for updates
+ */
+export const checkBackgroundLocationHealth = async () => {
+  try {
+    console.log('🏥 Checking background location health...');
+    
+    const health = {
+      taskRegistered: false,
+      permissions: {
+        foreground: 'unknown',
+        background: 'unknown'
+      },
+      taskRunning: backgroundTaskStarted,
+      activeSubscriptions: Object.keys(activeSubscriptions).length,
+      lastUpdate: null
+    };
+    
+    // Check if task is registered
+    try {
+      health.taskRegistered = await TaskManager.isTaskRegisteredAsync(LOCATION_TASK_NAME);
+      console.log('🔍 Task registered:', health.taskRegistered);
+    } catch (error) {
+      console.warn('⚠️ Could not check task registration:', error.message);
+    }
+    
+    // Check permissions
+    try {
+      const foregroundResult = await Location.getForegroundPermissionsAsync();
+      health.permissions.foreground = foregroundResult.status;
+      
+      const backgroundResult = await Location.getBackgroundPermissionsAsync();
+      health.permissions.background = backgroundResult.status;
+      
+      console.log('📱 Permissions - Foreground:', health.permissions.foreground, 'Background:', health.permissions.background);
+    } catch (error) {
+      console.warn('⚠️ Could not check permissions:', error.message);
+    }
+    
+    // Check for recent location updates
+    if (Object.keys(activeSubscriptions).length > 0) {
+      const orderId = Object.keys(activeSubscriptions)[0];
+      try {
+        const orderRef = doc(db, 'orders', orderId);
+        const orderDoc = await getDoc(orderRef);
+        if (orderDoc.exists()) {
+          const orderData = orderDoc.data();
+          health.lastUpdate = orderData.lastLocationUpdate || 'Never';
+          console.log('📍 Last location update:', health.lastUpdate);
+        }
+      } catch (error) {
+        console.warn('⚠️ Could not check last update:', error.message);
+      }
+    }
+    
+    console.log('🏥 Background location health check complete:', health);
+    return health;
+    
+  } catch (error) {
+    console.error('❌ Error checking background location health:', error);
+    return {
+      error: error.message,
+      taskRegistered: false,
+      permissions: { foreground: 'unknown', background: 'unknown' },
+      taskRunning: false,
+      activeSubscriptions: 0,
+      lastUpdate: null
+    };
+  }
+}; 
+
+/**
+ * Test function to manually start background location for debugging
+ */
+export const testStartBackgroundLocation = async () => {
+  try {
+    console.log('🧪 Manually testing background location start...');
+    
+    // Check if already running
+    if (backgroundTaskStarted) {
+      console.log('✅ Background location already running');
+      return { success: true, message: 'Already running' };
+    }
+    
+    // Try to start with a test order
+    const testOrderId = `test-${Date.now()}`;
+    const testDriverId = 'test-driver';
+    
+    const result = await startBackgroundLocationUpdates(testOrderId, testDriverId);
+    
+    if (result) {
+      console.log('✅ Test background location started successfully');
+      return { 
+        success: true, 
+        message: 'Test background location started',
+        orderId: testOrderId,
+        driverId: testDriverId
+      };
+    } else {
+      console.log('❌ Test background location failed to start');
+      return { 
+        success: false, 
+        message: 'Failed to start test background location' 
+      };
+    }
+  } catch (error) {
+    console.error('❌ Error in test background location:', error);
+    return { 
+      success: false, 
+      message: `Error: ${error.message}` 
+    };
+  }
+}; 
+
+/**
+ * Check if background location is actually receiving and processing updates
+ */
+export const checkBackgroundLocationActivity = async () => {
+  try {
+    console.log('🔍 Checking background location activity...');
+    
+    const activity = {
+      taskRegistered: false,
+      taskRunning: backgroundTaskStarted,
+      activeSubscriptions: Object.keys(activeSubscriptions).length,
+      lastBackgroundUpdate: null,
+      subscriptionDetails: {}
+    };
+    
+    // Check if task is registered
+    try {
+      activity.taskRegistered = await TaskManager.isTaskRegisteredAsync(LOCATION_TASK_NAME);
+      console.log('🔍 Task registered:', activity.taskRegistered);
+    } catch (error) {
+      console.warn('⚠️ Could not check task registration:', error.message);
+    }
+    
+    // Check subscription details
+    for (const [orderId, subscription] of Object.entries(activeSubscriptions)) {
+      activity.subscriptionDetails[orderId] = {
+        driverId: subscription.driverId,
+        paused: subscription.paused,
+        startedAt: subscription.startedAt,
+        lastUpdate: null
+      };
+      
+      // Try to get last update from Firebase
+      try {
+        const orderRef = doc(db, 'orders', orderId);
+        const orderDoc = await getDoc(orderRef);
+        if (orderDoc.exists()) {
+          const orderData = orderDoc.data();
+          activity.subscriptionDetails[orderId].lastUpdate = orderData.lastLocationUpdate || 'Never';
+          activity.subscriptionDetails[orderId].hasLocation = !!orderData.driverLocation;
+          
+          if (orderData.driverLocation) {
+            activity.subscriptionDetails[orderId].locationSource = orderData.driverLocation.source;
+            activity.subscriptionDetails[orderId].locationAge = orderData.driverLocation.timestamp;
+          }
+        }
+      } catch (error) {
+        console.warn(`⚠️ Could not check order ${orderId} details:`, error.message);
+      }
+    }
+    
+    console.log('🔍 Background location activity check complete:', activity);
+    return activity;
+    
+  } catch (error) {
+    console.error('❌ Error checking background location activity:', error);
+    return {
+      error: error.message,
+      taskRegistered: false,
+      taskRunning: false,
+      activeSubscriptions: 0,
+      lastBackgroundUpdate: null,
+      subscriptionDetails: {}
+    };
   }
 }; 

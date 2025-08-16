@@ -81,8 +81,9 @@ export const AuthProvider = ({ children }) => {
         await checkUserProfile(user);
       } else {
         console.log('🔐 No user, clearing profile...');
-        // No user, clear profile
+        // No user, clear profile and mark as checked immediately
         setUserProfile(null);
+        setProfileChecked(true);
       }
       
       // Mark that we've completed the initial auth check
@@ -117,10 +118,22 @@ export const AuthProvider = ({ children }) => {
   // Only show children after auth has been checked AND loading is complete
   const shouldRender = authChecked && profileChecked && !loading;
 
+  // Debug logging to see what's happening
+  useEffect(() => {
+    console.log('🔍 Render Debug:', {
+      authChecked,
+      profileChecked,
+      loading,
+      shouldRender,
+      currentUser: currentUser ? 'exists' : 'null',
+      userProfile: userProfile ? 'exists' : 'null'
+    });
+  }, [authChecked, profileChecked, loading, shouldRender, currentUser, userProfile]);
+
   const value = {
     currentUser,
     userProfile,
-    loading: !shouldRender, // Expose loading state to components
+    loading: loading,
     profileChecked,
     login,
     signup,

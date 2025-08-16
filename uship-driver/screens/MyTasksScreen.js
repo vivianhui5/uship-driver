@@ -510,54 +510,56 @@ export default function MyTasksScreen() {
 
     return (
       <View style={styles.orderGroupContainer}>
-        <View style={styles.bundleHeader}>
-          <View style={styles.bundleHeaderLeft}>
-            <Ionicons name="cube-outline" size={20} color="#434fa8" />
-            <Text style={styles.bundleHeaderText}>
-              Order {currentIndex + 1} of {orders.length}
-            </Text>
-          </View>
-          {showNavigation && (
-            <View style={styles.bundleHeaderRight}>
-              <TouchableOpacity 
-                style={[styles.navButton, currentIndex === 0 && styles.navButtonDisabled]}
-                onPress={() => {
-                  if (currentIndex > 0) {
-                    setCurrentOrderIndexes({
-                      ...currentOrderIndexes,
-                      [orderGroup.id]: currentIndex - 1
-                    });
-                  }
-                }}
-                disabled={currentIndex === 0}
-              >
-                <Ionicons 
-                  name="chevron-back" 
-                  size={24} 
-                  color={currentIndex === 0 ? "#ccc" : "#434fa8"} 
-                />
-              </TouchableOpacity>
-              <TouchableOpacity 
-                style={[styles.navButton, currentIndex === orders.length - 1 && styles.navButtonDisabled]}
-                onPress={() => {
-                  if (currentIndex < orders.length - 1) {
-                    setCurrentOrderIndexes({
-                      ...currentOrderIndexes,
-                      [orderGroup.id]: currentIndex + 1
-                    });
-                  }
-                }}
-                disabled={currentIndex === orders.length - 1}
-              >
-                <Ionicons 
-                  name="chevron-forward" 
-                  size={24} 
-                  color={currentIndex === orders.length - 1 ? "#ccc" : "#434fa8"} 
-                />
-              </TouchableOpacity>
+                {orders.length > 1 && (
+          <View style={styles.bundleHeader}>
+            <View style={styles.bundleHeaderLeft}>
+              <Ionicons name="cube-outline" size={20} color="#434fa8" />
+              <Text style={styles.bundleHeaderText}>
+                Order {currentIndex + 1} of {orders.length}
+              </Text>
             </View>
-          )}
-        </View>
+            {showNavigation && (
+              <View style={styles.bundleHeaderRight}>
+                <TouchableOpacity 
+                  style={[styles.navButton, currentIndex === 0 && styles.navButtonDisabled]}
+                  onPress={() => {
+                    if (currentIndex > 0) {
+                      setCurrentOrderIndexes({
+                        ...currentOrderIndexes,
+                        [orderGroup.id]: currentIndex - 1
+                      });
+                    }
+                  }}
+                  disabled={currentIndex === 0}
+                >
+                  <Ionicons 
+                    name="chevron-back" 
+                    size={24} 
+                    color={currentIndex === 0 ? "#ccc" : "#434fa8"} 
+                  />
+                </TouchableOpacity>
+                <TouchableOpacity 
+                  style={[styles.navButton, currentIndex === orders.length - 1 && styles.navButtonDisabled]}
+                  onPress={() => {
+                    if (currentIndex < orders.length - 1) {
+                      setCurrentOrderIndexes({
+                        ...currentOrderIndexes,
+                        [orderGroup.id]: currentIndex + 1
+                      });
+                    }
+                  }}
+                  disabled={currentIndex === orders.length - 1}
+                >
+                  <Ionicons 
+                    name="chevron-forward" 
+                    size={24} 
+                    color={currentIndex === orders.length - 1 ? "#ccc" : "#434fa8"} 
+                  />
+                </TouchableOpacity>
+              </View>
+            )}
+          </View>
+        )}
 
         <GestureHandlerRootView>
           <Swipeable
@@ -605,6 +607,7 @@ export default function MyTasksScreen() {
               style={styles.orderCard}
               hideHeader={true}
               processingPayment={processingPayments.has(currentOrder.id)}
+              onNavigateToProfile={() => navigation.navigate('Profile')}
               onRouteError={(error) => {
                 if (error?.message?.includes('ZERO_RESULTS')) {
                   console.warn('No route found for order:', currentOrder.id, error);
