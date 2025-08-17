@@ -7,7 +7,9 @@ import {
   updateDoc, 
   query, 
   where,
-  orderBy
+  orderBy,
+  onSnapshot,
+  limit
 } from 'firebase/firestore';
 
 /**
@@ -19,22 +21,18 @@ export const getUserConversations = async (userId) => {
   try {
     const conversationsRef = collection(db, 'conversations');
     
-    // Query for conversations where user is participant1
+    // CORRECT: Query for conversations where user is participant1
     const q1 = query(conversationsRef, where('participant1Id', '==', userId));
     const snapshot1 = await getDocs(q1);
     
-    // Query for conversations where user is participant2  
+    // CORRECT: Query for conversations where user is participant2  
     const q2 = query(conversationsRef, where('participant2Id', '==', userId));
     const snapshot2 = await getDocs(q2);
-    
-    // Query for conversations where user is in participants array
-    const q3 = query(conversationsRef, where('participants', 'array-contains', userId));
-    const snapshot3 = await getDocs(q3);
     
     // Combine results and remove duplicates
     const conversationMap = new Map();
     
-    [snapshot1, snapshot2, snapshot3].forEach(snapshot => {
+    [snapshot1, snapshot2].forEach(snapshot => {
       snapshot.forEach((doc) => {
         conversationMap.set(doc.id, {
           id: doc.id,
@@ -45,24 +43,19 @@ export const getUserConversations = async (userId) => {
     
     const userConversations = Array.from(conversationMap.values());
 
-    // Calculate unread counts for each conversation
-    const conversationsWithUnread = await Promise.all(
-      userConversations.map(async (conversation) => {
-        try {
-          const unreadCount = await getUnreadMessageCount(conversation.id, userId);
-          return {
-            ...conversation,
-            unreadCount
-          };
-        } catch (error) {
-          console.error('Error getting unread count for conversation:', conversation.id, error);
-          return {
-            ...conversation,
-            unreadCount: 0
-          };
-        }
-      })
-    );
+    // OPTIMIZATION: Get all unread counts in a single batch query instead of N+1 queries
+    if (userConversations.length === 0) {
+      return [];
+    }
+
+    const conversationIds = userConversations.map(conv => conv.id);
+    const unreadCounts = await getBatchUnreadCounts(conversationIds, userId);
+    
+    // Map unread counts to conversations
+    const conversationsWithUnread = userConversations.map((conversation, index) => ({
+      ...conversation,
+      unreadCount: unreadCounts[index] || 0
+    }));
 
     // Sort by last message time
     conversationsWithUnread.sort((a, b) => {
@@ -116,11 +109,11 @@ export const getConversationMessages = async (conversationId) => {
       });
     });
 
-    // Sort by creation date
+    // Sort by creation date (newest first for inverted FlatList)
     messages.sort((a, b) => {
       const dateA = a.createdAt?.toDate ? a.createdAt.toDate() : new Date(a.createdAt || 0);
       const dateB = b.createdAt?.toDate ? b.createdAt.toDate() : new Date(b.createdAt || 0);
-      return dateA - dateB;
+      return dateB - dateA; // Reverse order: newest first
     });
 
     return messages;
@@ -138,12 +131,13 @@ export const getConversationMessages = async (conversationId) => {
 export const sendMessage = async (messageData) => {
   try {
     const messagesRef = collection(db, 'messages');
-    const docRef = await addDoc(messagesRef, {
+    const messageToSave = {
       ...messageData,
       createdAt: new Date(),
       readBy: { [messageData.senderId]: true } // Initialize with sender as having read it
-    });
-
+    };
+    
+    const docRef = await addDoc(messagesRef, messageToSave);
     return docRef.id;
   } catch (error) {
     console.error('Error sending message:', error);
@@ -262,8 +256,11 @@ export const updateMessageStatus = async (messageId, status) => {
  */
 export const sendCompleteMessage = async (messageData, conversationId) => {
   try {
+    console.log('📤 sendCompleteMessage called with:', { messageData, conversationId });
+    
     // Send the message
     const messageId = await sendMessage(messageData);
+    console.log('📤 Message sent successfully with ID:', messageId);
     
     // Update conversation
     await updateConversationLastMessage(
@@ -271,6 +268,7 @@ export const sendCompleteMessage = async (messageData, conversationId) => {
       messageData.message, 
       messageData.senderId
     );
+    console.log('📤 Conversation updated successfully');
     
     return messageId;
   } catch (error) {
@@ -511,5 +509,247 @@ export const markConversationAsRead = async (conversationId, userId) => {
   } catch (error) {
     console.error('Error marking conversation as read:', error);
     throw error;
+  }
+}; 
+
+/**
+ * Set up real-time listener for user conversations
+ * @param {string} userId - User ID
+ * @param {Function} onUpdate - Callback when conversations update
+ * @returns {Function} Unsubscribe function
+ */
+export const listenToUserConversations = (userId, onUpdate) => {
+  try {
+    const conversationsRef = collection(db, 'conversations');
+    
+    // CORRECT: Query for conversations where user is participant1
+    const q1 = query(
+      conversationsRef,
+      where('participant1Id', '==', userId)
+    );
+    
+    // CORRECT: Query for conversations where user is participant2
+    const q2 = query(
+      conversationsRef,
+      where('participant2Id', '==', userId)
+    );
+
+    // Set up listener for participant1 conversations
+    const unsubscribe1 = onSnapshot(q1, (snapshot1) => {
+      const conversations = [];
+      
+      // Process participant1 conversations
+      snapshot1.forEach((doc) => {
+        conversations.push({
+          id: doc.id,
+          ...doc.data(),
+        });
+      });
+
+      // Set up listener for participant2 conversations
+      const unsubscribe2 = onSnapshot(q2, async (snapshot2) => {
+        const allConversations = [...conversations];
+        
+        // Process participant2 conversations
+        snapshot2.forEach((doc) => {
+          allConversations.push({
+            id: doc.id,
+            ...doc.data(),
+          });
+        });
+
+              // OPTIMIZATION: Get all unread counts in a single batch query instead of N+1 queries
+        if (allConversations.length > 0) {
+          const conversationIds = allConversations.map(conv => conv.id);
+          const unreadCounts = await getBatchUnreadCounts(conversationIds, userId);
+          
+          // Map unread counts to conversations
+          const conversationsWithUnread = allConversations.map((conversation, index) => ({
+            ...conversation,
+            unreadCount: unreadCounts[index] || 0
+          }));
+
+          // Sort by last message time
+          conversationsWithUnread.sort((a, b) => {
+            const dateA = a.lastMessageAt?.toDate ? a.lastMessageAt.toDate() : new Date(a.lastMessageAt || 0);
+            const dateB = b.lastMessageAt?.toDate ? b.lastMessageAt.toDate() : new Date(b.lastMessageAt || 0);
+            return dateB - dateA;
+          });
+
+          // Keep only one conversation per unique user (most recent one)
+          const uniqueConversations = [];
+          const seenUsers = new Set();
+          
+          conversationsWithUnread.forEach((conversation) => {
+            const otherUserId = conversation.participant1Id === userId 
+              ? conversation.participant2Id 
+              : conversation.participant1Id;
+            
+            if (!seenUsers.has(otherUserId)) {
+              seenUsers.add(otherUserId);
+              uniqueConversations.push(conversation);
+            }
+          });
+
+          onUpdate(uniqueConversations);
+        } else {
+          onUpdate([]);
+        }
+      }, (error) => {
+        console.error('Error in participant2 listener:', error);
+      });
+
+      // Store unsubscribe2 for cleanup
+      unsubscribe1.unsubscribe2 = unsubscribe2;
+    }, (error) => {
+      console.error('Error in participant1 listener:', error);
+    });
+
+    // Return combined unsubscribe function
+    return () => {
+      if (unsubscribe1.unsubscribe2) {
+        unsubscribe1.unsubscribe2();
+      }
+      unsubscribe1();
+    };
+  } catch (error) {
+    console.error('Error setting up conversation listener:', error);
+    throw error;
+  }
+};
+
+
+
+/**
+ * Set up real-time listener for conversation messages
+ * @param {string} conversationId - Conversation ID
+ * @param {Function} onUpdate - Callback when messages update
+ * @returns {Function} Unsubscribe function
+ */
+export const listenToConversationMessages = (conversationId, onUpdate) => {
+  try {
+    const messagesRef = collection(db, 'messages');
+    const q = query(
+      messagesRef,
+      where('conversationId', '==', conversationId)
+      // Removed orderBy to avoid index requirement - will sort on client side
+    );
+
+    return onSnapshot(q, (snapshot) => {
+      const messages = [];
+      snapshot.forEach((doc) => {
+        messages.push({
+          id: doc.id,
+          ...doc.data(),
+        });
+      });
+      
+      // Sort messages by creation time (newest first for inverted FlatList)
+      const sortedMessages = messages.sort((a, b) => {
+        const dateA = a.createdAt?.toDate ? a.createdAt.toDate() : new Date(a.createdAt || 0);
+        const dateB = b.createdAt?.toDate ? b.createdAt.toDate() : new Date(b.createdAt || 0);
+        return dateB - dateA; // Reverse order: newest first
+      });
+      
+      onUpdate(sortedMessages);
+    }, (error) => {
+      console.error('Error listening to messages:', error);
+    });
+  } catch (error) {
+    console.error('Error setting up message listener:', error);
+    throw error;
+  }
+};
+
+/**
+ * Get unread counts for multiple conversations in a single batch query
+ * @param {Array<string>} conversationIds - Array of conversation IDs
+ * @param {string} currentUserId - User ID
+ * @returns {Promise<Array<number>>} Array of unread counts corresponding to conversationIds
+ */
+export const getBatchUnreadCounts = async (conversationIds, currentUserId) => {
+  try {
+    if (conversationIds.length === 0) {
+      return [];
+    }
+
+    const messagesRef = collection(db, 'messages');
+    
+    // Use 'in' operator to query multiple conversations at once
+    const q = query(
+      messagesRef,
+      where('conversationId', 'in', conversationIds)
+    );
+    
+    const snapshot = await getDocs(q);
+    
+    // Initialize unread count map
+    const unreadCountMap = {};
+    conversationIds.forEach(id => {
+      unreadCountMap[id] = 0;
+    });
+    
+    // Count unread messages for each conversation
+    snapshot.forEach((doc) => {
+      const message = doc.data();
+      const conversationId = message.conversationId;
+      
+      // Skip if this conversation wasn't requested
+      if (!unreadCountMap.hasOwnProperty(conversationId)) {
+        return;
+      }
+      
+      const isReadByCurrentUser = message.readBy && message.readBy[currentUserId] === true;
+      const isSentByCurrentUser = message.senderId === currentUserId;
+      
+      // Count messages that are not read by current user and not sent by current user
+      if (!isSentByCurrentUser && !isReadByCurrentUser) {
+        unreadCountMap[conversationId]++;
+      }
+    });
+    
+    // Return unread counts in the same order as input conversationIds
+    return conversationIds.map(id => unreadCountMap[id]);
+    
+  } catch (error) {
+    console.error('Error getting batch unread counts:', error);
+    // Return array of zeros as fallback
+    return new Array(conversationIds.length).fill(0);
+  }
+};
+
+/**
+ * Efficient unread count using single query with limit
+ * @param {string} conversationId - Conversation ID
+ * @param {string} currentUserId - User ID
+ * @returns {Promise<number>} Number of unread messages
+ */
+export const getUnreadMessageCountEfficient = async (conversationId, currentUserId) => {
+  try {
+    const messagesRef = collection(db, 'messages');
+    const q = query(
+      messagesRef,
+      where('conversationId', '==', conversationId),
+      limit(100) // Limit to prevent excessive reads
+    );
+    
+    const snapshot = await getDocs(q);
+    let unreadCount = 0;
+    
+    snapshot.forEach((doc) => {
+      const message = doc.data();
+      const isReadByCurrentUser = message.readBy && message.readBy[currentUserId] === true;
+      const isSentByCurrentUser = message.senderId === currentUserId;
+      
+      // Count messages that are not read by current user and not sent by current user
+      if (!isSentByCurrentUser && !isReadByCurrentUser) {
+        unreadCount++;
+      }
+    });
+    
+    return unreadCount;
+  } catch (error) {
+    console.error('Error counting unread messages efficiently:', error);
+    return 0;
   }
 }; 

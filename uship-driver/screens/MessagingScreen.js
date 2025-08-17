@@ -21,11 +21,12 @@ import { Ionicons } from '@expo/vector-icons';
 import { formatTime, formatDate, isFutureDate } from '../utils/dateUtils';
 import MessageItem from '../components/MessageItem';
 import { 
-  getUserConversations, 
-  getConversationMessages,
   sendCompleteMessage,
   updateMessageStatus,
-  markConversationAsRead
+  markConversationAsRead,
+  listenToUserConversations,
+  listenToConversationMessages,
+  getConversationMessages
 } from '../services/messagingService';
 import { 
   getOrdersBetweenUsers, 
@@ -47,12 +48,54 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
   const [selectedNegotiation, setSelectedNegotiation] = useState(null);
   const [responseType, setResponseType] = useState('accept');
   const { currentUser, userProfile } = useAuth();
+  
+  // Refs for cleanup
+  const conversationsUnsubscribe = useRef(null);
+  const messagesUnsubscribe = useRef(null);
+  const messagesListRef = useRef(null);
 
+  // Set up real-time listeners instead of useEffect polling
   useEffect(() => {
     if (userProfile) {
-      loadConversations();
+      console.log('🔍 Setting up conversation listener for user:', userProfile.id);
+      
+      // Set up real-time conversation listener
+      conversationsUnsubscribe.current = listenToUserConversations(
+        userProfile.id,
+        (updatedConversations) => {
+          console.log('📱 Conversations updated via listener:', updatedConversations.length);
+          console.log('📱 Conversations data:', updatedConversations);
+          
+          setConversations(updatedConversations);
+          
+          // Calculate total unread count
+          const unreadCount = updatedConversations.reduce((total, conv) => {
+            return total + (conv.unreadCount || 0);
+          }, 0);
+          setTotalUnreadCount(unreadCount);
+          
+          // Notify parent component about unread count change
+          if (onUnreadCountChange) {
+            onUnreadCountChange(unreadCount);
+          }
+          
+          setLoading(false);
+        }
+      );
+    } else {
+      console.log('❌ No userProfile available for conversation listener');
     }
-  }, [userProfile]);
+
+    // Cleanup function
+    return () => {
+      if (conversationsUnsubscribe.current) {
+        conversationsUnsubscribe.current();
+      }
+      if (messagesUnsubscribe.current) {
+        messagesUnsubscribe.current();
+      }
+    };
+  }, [userProfile, onUnreadCountChange]);
 
   // Handle navigation to specific conversation
   useEffect(() => {
@@ -68,11 +111,17 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
     }
   }, [route?.params?.conversationId, conversations, showChatModal]);
 
+
+
   // With inverted FlatList, no need to manually scroll - newest messages appear at bottom naturally
 
   const loadConversations = async () => {
+    // Fallback to old method for debugging
     try {
+      console.log('🔄 Fallback: Loading conversations manually...');
+      const { getUserConversations } = await import('../services/messagingService');
       const conversations = await getUserConversations(userProfile.id);
+      console.log('🔄 Fallback: Loaded conversations:', conversations.length);
       setConversations(conversations);
       
       // Calculate total unread count
@@ -86,10 +135,10 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
         onUnreadCountChange(unreadCount);
       }
       
+      setLoading(false);
     } catch (error) {
-      console.error('Error loading conversations:', error);
+      console.error('❌ Fallback: Error loading conversations:', error);
     }
-    setLoading(false);
     setRefreshing(false);
   };
 
@@ -98,52 +147,60 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
     setShowChatModal(true);
     setMessagesLoading(true);
     
-    // Mark conversation as read if there are unread messages
-    if (conversation.unreadCount > 0) {
-      try {
-        // Update the conversation's unread count to 0
-        await markConversationAsRead(conversation.id, userProfile.id);
-        
-        // Update local state to reflect read status
-        setConversations(prev => 
-          prev.map(conv => 
-            conv.id === conversation.id 
-              ? { ...conv, unreadCount: 0 }
-              : conv
-          )
-        );
-        
-        // Update total unread count
-        setTotalUnreadCount(prev => Math.max(0, prev - conversation.unreadCount));
-        
-        // Notify parent component about unread count change
-        if (onUnreadCountChange) {
-          onUnreadCountChange(Math.max(0, totalUnreadCount - conversation.unreadCount));
-        }
-        
-      } catch (error) {
-        console.error('Error marking messages as read:', error);
-      }
+    // First, load existing messages for this conversation
+    try {
+      const existingMessages = await getConversationMessages(conversation.id);
+      setMessages(existingMessages);
+    } catch (error) {
+      console.error('Error loading existing messages:', error);
+      setMessages([]);
     }
     
-    await loadMessages(conversation.id);
+    // Set up real-time message listener for this conversation
+    if (messagesUnsubscribe.current) {
+      messagesUnsubscribe.current();
+      messagesUnsubscribe.current = null;
+    }
+    
+    messagesUnsubscribe.current = listenToConversationMessages(
+      conversation.id,
+      (updatedMessages) => {
+        setMessages(updatedMessages);
+        setMessagesLoading(false);
+      }
+    );
+    
+    // Mark conversation as read
+    try {
+      await markConversationAsRead(conversation.id, userProfile.id);
+    } catch (error) {
+      console.error('Error marking conversation as read:', error);
+    }
+    
+    setMessagesLoading(false);
+  };
+
+  const closeChat = () => {
+    setShowChatModal(false);
+    setSelectedConversation(null);
+    setMessages([]);
+    setNewMessage('');
+    
+    // Clean up message listener
+    if (messagesUnsubscribe.current) {
+      messagesUnsubscribe.current();
+      messagesUnsubscribe.current = null;
+    }
   };
 
   // Scroll function no longer needed with inverted FlatList approach
 
-  const loadMessages = async (conversationId) => {
-    try {
-      const messages = await getConversationMessages(conversationId);
-      // Reverse messages for inverted FlatList (newest at top when inverted = bottom when displayed)
-      setMessages(messages.reverse());
-    } catch (error) {
-      console.error('Error loading messages:', error);
-    }
-    setMessagesLoading(false);
-  };
+
 
   const sendMessage = async () => {
     if (!newMessage.trim() || !selectedConversation) return;
+
+
 
     try {
       const messageData = {
@@ -153,12 +210,12 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
         message: newMessage.trim(),
       };
 
-      await sendCompleteMessage(messageData, selectedConversation.id);
+      console.log('📤 Message data:', messageData);
+      const messageId = await sendCompleteMessage(messageData, selectedConversation.id);
+      console.log('📤 Message sent successfully with ID:', messageId);
 
       setNewMessage('');
-      // Reload messages and conversations
-      await loadMessages(selectedConversation.id);
-      loadConversations();
+      // Messages and conversations are now updated in real-time via listeners
 
     } catch (error) {
       console.error('Error sending message:', error);
@@ -231,9 +288,7 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
       
       setSelectedNegotiation(null);
       
-      // Reload messages and conversations
-      await loadMessages(selectedConversation.id);
-      loadConversations();
+      // Messages and conversations are now updated in real-time via listeners
 
     } catch (error) {
       console.error('Error submitting negotiation response:', error);
@@ -264,6 +319,15 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
     const otherParticipant = getOtherParticipant(conversation);
     const isLastMessageMine = conversation.lastMessageBy === userProfile.id;
     const hasUnread = conversation.unreadCount > 0;
+    
+    // Debug logging
+    console.log('🔍 Rendering conversation:', {
+      id: conversation.id,
+      unreadCount: conversation.unreadCount,
+      hasUnread,
+      participant1Id: conversation.participant1Id,
+      participant2Id: conversation.participant2Id
+    });
     
     return (
       <TouchableOpacity
@@ -308,13 +372,6 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
               'No messages yet'
             }
           </Text>
-          
-          {conversation.orderId && (
-            <View style={styles.orderInfoContainer}>
-              <Ionicons name="cube-outline" size={14} color="#666" />
-              <Text style={styles.orderInfo}>Order #{conversation.orderId.slice(-6)}</Text>
-            </View>
-          )}
         </View>
         
         <View style={styles.chevronContainer}>
@@ -369,6 +426,9 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
           <Text style={styles.emptySubtext}>
             Conversations will appear here when you interact with customers or drivers
           </Text>
+          <TouchableOpacity style={styles.debugButton} onPress={loadConversations}>
+            <Text style={styles.debugButtonText}>Debug: Load Conversations</Text>
+          </TouchableOpacity>
         </View>
       ) : (
         <FlatList
@@ -387,7 +447,7 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
       <Modal
         visible={showChatModal}
         animationType="slide"
-        onRequestClose={() => setShowChatModal(false)}
+        onRequestClose={closeChat}
       >
         <KeyboardAvoidingView 
           style={styles.chatContainer}
@@ -397,7 +457,7 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
           <View style={styles.chatHeader}>
             <TouchableOpacity
               style={styles.backButton}
-              onPress={() => setShowChatModal(false)}
+              onPress={closeChat}
             >
               <Ionicons name="arrow-back" size={24} color="#434fa8" />
             </TouchableOpacity>
@@ -407,15 +467,27 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
           </View>
 
           {/* Messages List */}
-          <FlatList
-            data={messages}
-            keyExtractor={(item) => item.id}
-            renderItem={renderMessageItem}
-            style={styles.messagesList}
-            contentContainerStyle={styles.messagesContent}
-            showsVerticalScrollIndicator={false}
-            inverted={true}
-          />
+          {messagesLoading ? (
+            <View style={styles.messagesLoadingContainer}>
+              <Text style={styles.messagesLoadingText}>Loading messages...</Text>
+            </View>
+          ) : messages.length === 0 ? (
+            <View style={styles.messagesEmptyContainer}>
+              <Text style={styles.messagesEmptyText}>No messages yet</Text>
+              <Text style={styles.messagesEmptySubtext}>Start the conversation!</Text>
+            </View>
+          ) : (
+            <FlatList
+                ref={messagesListRef}
+                data={messages}
+                keyExtractor={(item) => item.id}
+                renderItem={renderMessageItem}
+                style={styles.messagesList}
+                contentContainerStyle={styles.messagesContent}
+                showsVerticalScrollIndicator={false}
+                inverted={true}
+              />
+          )}
 
           {/* Message Input */}
           <View style={styles.inputContainer}>
@@ -497,6 +569,18 @@ const styles = StyleSheet.create({
     color: '#6b7280',
     textAlign: 'center',
     lineHeight: 22,
+  },
+  debugButton: {
+    backgroundColor: '#ef4444',
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    borderRadius: 8,
+    marginTop: 20,
+  },
+  debugButtonText: {
+    color: 'white',
+    fontSize: 14,
+    fontWeight: '600',
   },
   listContainer: {
     paddingHorizontal: 20,
@@ -1081,4 +1165,34 @@ const styles = StyleSheet.create({
   emptyIconContainer: {
     marginBottom: 10,
   },
+  messagesLoadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  messagesLoadingText: {
+    fontSize: 16,
+    color: '#666',
+    textAlign: 'center',
+  },
+  messagesEmptyContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  messagesEmptyText: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: '#333',
+    textAlign: 'center',
+    marginBottom: 8,
+  },
+  messagesEmptySubtext: {
+    fontSize: 14,
+    color: '#666',
+    textAlign: 'center',
+  },
+
 }); 

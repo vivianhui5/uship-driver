@@ -28,6 +28,6 @@ const storage = getStorage(app);
 const auth = initializeAuth(app, {
   persistence: getReactNativePersistence(AsyncStorage)
 });
-const functions = getFunctions(app);
+const functions = getFunctions(app, 'us-central1');
 
 export { db, storage, auth, app, functions };

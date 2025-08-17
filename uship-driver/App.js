@@ -11,7 +11,7 @@ import MyTasksScreen from './screens/MyTasksScreen';
 import MessagingScreen from './screens/MessagingScreen';
 import ProfileScreen from './screens/ProfileScreen';
 import LoginScreen from './screens/LoginScreen';
-import ProfileCreationScreen from './screens/ProfileCreationScreen';
+
 
 // Import messaging service to get unread count
 import { getUserConversations } from './services/messagingService';
@@ -139,18 +139,8 @@ function MainApp() {
     );
   }
 
-  // Show profile creation if user is authenticated but profile is not complete
-  // Only show this after we've actually checked for the profile to prevent flash
-  if (currentUser && profileChecked && !userProfile) {
-    return (
-      <GestureHandlerRootView style={{ flex: 1 }}>
-        <StatusBar barStyle="dark-content" backgroundColor="#fff" />
-        <NavigationContainer>
-          <ProfileCreationScreen />
-        </NavigationContainer>
-      </GestureHandlerRootView>
-    );
-  }
+  // Profile creation is handled directly in LoginScreen
+  // No need for separate ProfileCreationScreen
 
   const styles = {
     iconContainer: {

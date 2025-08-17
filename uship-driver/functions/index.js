@@ -646,3 +646,49 @@ exports.onOrderCompleted = functions.firestore
       }
     }
   });
+
+exports.createStripeCustomerAsDriver = functions.https.onCall(async (data, context) => {
+  // Verify authentication
+  if (!context.auth) {
+    throw new functions.https.HttpsError('unauthenticated', 'User must be authenticated');
+  }
+
+  const { customerData } = data;
+
+  // Input validation
+  if (!customerData || typeof customerData !== "object") {
+    throw new functions.https.HttpsError('invalid-argument', 'Valid customer data is required');
+  }
+
+  if (!customerData.email || typeof customerData.email !== "string" ||
+      !customerData.email.includes("@")) {
+    throw new functions.https.HttpsError('invalid-argument', 'Valid email is required');
+  }
+
+  if (!customerData.username || typeof customerData.username !== "string" ||
+      customerData.username.length < 2) {
+    throw new functions.https.HttpsError('invalid-argument', 'Valid username is required');
+  }
+
+  try {
+    const customer = await stripe.customers.create({
+      email: customerData.email,
+      name: customerData.username, // Use username as the name for Stripe
+      metadata: {
+        firebaseUid: context.auth.uid,
+        userType: 'driver',
+        ...customerData.metadata,
+      },
+    });
+
+    // Save customer ID to customer document (uses 'customers' collection)
+    await db.collection("customers").doc(context.auth.uid).update({
+      stripeCustomerId: customer.id,
+    });
+
+    return { customer };
+  } catch (error) {
+    console.error('Error creating Stripe customer for driver:', error);
+    throw new functions.https.HttpsError('internal', error.message);
+  }
+});

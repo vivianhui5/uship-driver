@@ -17,8 +17,40 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
+import { auth } from '../config/firebase';
+import { doc, onSnapshot } from 'firebase/firestore';
+import { db } from '../config/firebase';
 
 const { height: screenHeight, width: screenWidth } = Dimensions.get('window');
+
+// Helper function to wait for profile to be accessible using Firestore listener
+const waitForProfileAccessible = (driverId) => {
+  return new Promise((resolve) => {
+    console.log('🔐 Setting up Firestore listener for profile:', driverId);
+    
+    const unsubscribe = onSnapshot(
+      doc(db, 'drivers', driverId),
+      (doc) => {
+        if (doc.exists()) {
+          console.log('🔐 Profile detected via Firestore listener:', doc.id);
+          unsubscribe(); // Clean up listener
+          resolve(); // Profile is accessible
+        }
+      },
+      (error) => {
+        console.log('🔐 Firestore listener error:', error.message);
+        // Don't resolve on error - keep waiting
+      }
+    );
+    
+    // Fallback timeout (in case listener never fires)
+    setTimeout(() => {
+      console.log('🔐 Firestore listener timeout, checking manually...');
+      unsubscribe();
+      resolve(); // Proceed anyway
+    }, 10000); // 10 second timeout
+  });
+};
 
 export default function LoginScreen() {
   const [email, setEmail] = useState('');
@@ -31,7 +63,7 @@ export default function LoginScreen() {
   const [currentStep, setCurrentStep] = useState(1);
   const [showEmailExistsModal, setShowEmailExistsModal] = useState(false);
   
-  const { login, signup, logout, currentUser, userProfile, loading: authLoading } = useAuth();
+  const { login, signup, logout, currentUser, userProfile, loading: authLoading, refreshProfile, forceRefreshProfile } = useAuth();
   
   // Check if user is already authenticated and has a profile
   React.useEffect(() => {
@@ -175,21 +207,44 @@ export default function LoginScreen() {
 
   const handleSignUp = async () => {
     try {
+      setLoading(true); // Show loading state during account creation
+      
       const userData = {
         username,
         fullName,
         phoneNumber
       };
 
+      console.log('🔐 Creating driver account...');
       const { createDriverAccount } = await import('../services/authService');
-      await createDriverAccount(email, password, userData);
+      const result = await createDriverAccount(email, password, userData);
+      console.log('🔐 Driver account created successfully');
+
+      // Get the driver ID from the result or current user
+      const driverId = result?.id || auth.currentUser?.uid;
+      if (!driverId) {
+        throw new Error('Could not determine driver ID after account creation');
+      }
+      console.log('🔐 Using driver ID for profile check:', driverId);
+
+      // Wait for profile to be accessible using Firestore listener
+      console.log('🔐 Waiting for profile to be accessible...');
+      await waitForProfileAccessible(driverId);
+      console.log('🔐 Profile accessibility confirmed! Proceeding with login...');
 
       // Auto-login after account creation
+      console.log('🔐 Logging in with new account...');
       await login(email, password);
+      console.log('🔐 Login successful');
       
-      Alert.alert('Success', 'Account created and logged in successfully!');
+      // Don't show success alert - let the auth context handle the redirect
+      console.log('🔐 Account creation complete - auth context will handle redirect');
+      
     } catch (error) {
+      console.error('🔐 Error in account creation:', error);
       throw error;
+    } finally {
+      setLoading(false); // Hide loading state
     }
   };
 
@@ -302,7 +357,7 @@ export default function LoginScreen() {
           <View style={styles.inputGroup}>
             <Text style={styles.label}>Password</Text>
             <TextInput
-              style={styles.input}
+              style={styles.passwordInput}
               placeholder="Enter your password"
               placeholderTextColor="#999"
               value={password}
@@ -310,7 +365,6 @@ export default function LoginScreen() {
               secureTextEntry
               returnKeyType="done"
               onSubmitEditing={handleSubmit}
-              autoComplete="password"
             />
           </View>
         )}
@@ -491,7 +545,7 @@ export default function LoginScreen() {
         <View style={styles.inputGroup}>
           <Text style={styles.label}>Password</Text>
           <TextInput
-            style={styles.input}
+            style={styles.passwordInput}
             placeholder="Create a password"
             placeholderTextColor="#999"
             value={password}
@@ -499,17 +553,24 @@ export default function LoginScreen() {
             secureTextEntry
             returnKeyType="done"
             onSubmitEditing={handleSubmit}
-            autoComplete="new-password"
           />
           <Text style={styles.passwordHint}>
             Must be at least 6 characters long
           </Text>
         </View>
 
+        {loading && (
+          <View style={styles.loadingMessage}>
+            <Text style={styles.loadingText}>Creating your driver account...</Text>
+            <Text style={styles.loadingSubtext}>This may take a few moments</Text>
+          </View>
+        )}
+
         <View style={styles.buttonRow}>
           <TouchableOpacity
-            style={styles.backButton}
+            style={[styles.backButton, loading && styles.buttonDisabled]}
             onPress={prevStep}
+            disabled={loading}
           >
             <Ionicons name="arrow-back" size={20} color="#434fa8" />
             <Text style={styles.backButtonText}>Back</Text>
@@ -522,7 +583,10 @@ export default function LoginScreen() {
             activeOpacity={0.8}
           >
             {loading ? (
-              <ActivityIndicator color="white" size="small" />
+              <View style={styles.loadingButtonContent}>
+                <ActivityIndicator color="white" size="small" />
+                <Text style={styles.submitButtonText}>Creating Account...</Text>
+              </View>
             ) : (
               <Text style={styles.submitButtonText}>Create Account</Text>
             )}
@@ -793,6 +857,21 @@ const styles = StyleSheet.create({
     minHeight: 50,
     textAlignVertical: 'center',
   },
+  // Special styling for password inputs to prevent iOS weirdness
+  passwordInput: {
+    backgroundColor: '#f8f9fa',
+    paddingHorizontal: 18,
+    paddingVertical: 16,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#e0e0e0',
+    fontSize: 16,
+    color: '#1a1a1a',
+    minHeight: 50,
+    textAlignVertical: 'center',
+    // iOS-specific fixes
+    textContentType: 'none', // Prevents iOS from trying to autofill
+  },
   passwordHint: {
     fontSize: 14,
     color: '#666',
@@ -828,7 +907,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     borderRadius: 16,
     alignItems: 'center',
-    minWidth: 120,
+    minWidth: 140, // Consistent width for both states
     shadowColor: '#434fa8',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.2,
@@ -886,6 +965,15 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
   },
+  buttonDisabled: {
+    opacity: 0.5,
+  },
+  loadingButtonContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    minWidth: 140, // Ensure consistent button width
+  },
 
   // Step Container
   stepContainer: {
@@ -906,6 +994,17 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: '#6b7280',
     marginTop: 16,
+    textAlign: 'center',
+  },
+  loadingMessage: {
+    alignItems: 'center',
+    marginBottom: 20,
+    paddingHorizontal: 20,
+  },
+  loadingSubtext: {
+    fontSize: 14,
+    color: '#9ca3af',
+    marginTop: 4,
     textAlign: 'center',
   },
   
