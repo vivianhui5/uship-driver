@@ -123,44 +123,32 @@ export const getStripeConfig = () => {
  */
 export const getConnectAccountStatus = async (driverId) => {
   try {
+    // Safety check for driverId
+    if (!driverId) {
+      throw new Error('Driver ID is required');
+    }
+
+    console.log('🔍 getConnectAccountStatus called with driverId:', driverId);
 
     const driverRef = doc(db, 'drivers', driverId);
     const driverDoc = await getDoc(driverRef);
     
     if (!driverDoc.exists()) {
-
       throw new Error('Driver not found');
     }
     
     const driverData = driverDoc.data();
-
+    const hasStripeAccount = !!driverData.stripeConnectAccountId && driverData.stripeConnectAccountId.trim() !== '';
     
-    if (!driverData.stripeConnectAccountId) {
-
-      return {
-        isConnected: false,
-        status: 'not_connected'
-      };
-    }
+    console.log('🔍 Driver data:', driverData);
+    console.log('🔍 stripeConnectAccountId:', driverData.stripeConnectAccountId);
+    console.log('🔍 hasStripeAccount:', hasStripeAccount);
     
-    // Get account details from Stripe
-
-    const account = await stripeAPICall(`accounts/${driverData.stripeConnectAccountId}`, 'GET', {
-      stripe_account: driverData.stripeConnectAccountId
-    });
-
-      
-      const status = {
-      isConnected: true,
-      status: account.charges_enabled ? 'enabled' : 'pending',
-      accountId: account.id,
-      payoutsEnabled: account.payouts_enabled,
-      detailsSubmitted: account.details_submitted,
-      chargesEnabled: account.charges_enabled
+    return {
+      isConnected: hasStripeAccount,
+      status: hasStripeAccount ? 'connected' : 'not_connected',
+      accountId: hasStripeAccount ? driverData.stripeConnectAccountId : null
     };
-    
-
-      return status;
   } catch (error) {
     console.error('Error getting Connect account status:', {
       error: error.message,

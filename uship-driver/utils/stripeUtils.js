@@ -1,3 +1,5 @@
+
+
 import { getConnectAccountStatus } from '../services/paymentService';
 
 /**
@@ -15,36 +17,16 @@ export const checkDriverStripeStatus = async (driverId) => {
       };
     }
 
+    // Use the existing service but simplify the logic
     const stripeStatus = await getConnectAccountStatus(driverId);
     
-    if (!stripeStatus.isConnected) {
-      return {
-        isConnected: false,
-        status: 'not_connected',
-        message: 'No Stripe account found'
-      };
-    }
-
-    if (stripeStatus.status === 'enabled' && stripeStatus.chargesEnabled && stripeStatus.payoutsEnabled) {
-      return {
-        isConnected: true,
-        status: 'fully_enabled',
-        message: 'Stripe account fully enabled'
-      };
-    }
-
-    if (stripeStatus.status === 'pending' || !stripeStatus.chargesEnabled || !stripeStatus.payoutsEnabled) {
-      return {
-        isConnected: false,
-        status: 'incomplete',
-        message: 'Stripe account setup incomplete'
-      };
-    }
-
+    // Simply check if stripeConnectAccountId exists
+    const hasStripeAccount = !!stripeStatus.isConnected;
+    
     return {
-      isConnected: false,
-      status: 'unknown',
-      message: 'Unable to determine Stripe account status'
+      isConnected: hasStripeAccount,
+      status: hasStripeAccount ? 'connected' : 'not_connected',
+      message: hasStripeAccount ? 'Stripe account connected' : 'No Stripe account found'
     };
   } catch (error) {
     console.error('Error checking Stripe status:', error);
@@ -65,8 +47,8 @@ export const getStripeStatusMessage = (stripeStatus) => {
   switch (stripeStatus.status) {
     case 'not_connected':
       return 'You need to set up a payment account to receive payments for deliveries.';
-    case 'incomplete':
-      return 'Your payment account setup is incomplete. Please complete the setup in your profile.';
+    case 'driver_not_found':
+      return 'Driver account not found. Please contact support.';
     case 'error':
       return 'Unable to verify your payment account. Please check your profile settings.';
     default:

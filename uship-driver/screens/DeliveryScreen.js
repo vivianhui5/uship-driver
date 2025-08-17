@@ -613,25 +613,50 @@ export default function DeliveryScreen() {
     // Check Stripe payment status before allowing order acceptance
     try {
       console.log('🔍 Checking Stripe status before order acceptance...');
-      const getConnectAccountStatus = httpsCallable(functions, 'getConnectAccountStatus');
-      const result = await getConnectAccountStatus({ driverId: currentUser?.id });
+      console.log('🔍 currentUser:', currentUser);
+      console.log('🔍 userProfile:', userProfile);
+      console.log('🔍 currentUser?.uid:', currentUser?.uid);
+      console.log('🔍 userProfile?.id:', userProfile?.id);
       
-      console.log('🔍 Stripe status check result:', result.data);
-      
-      // Check if user has a fully enabled Stripe account
-      const hasValidPaymentAccount = result.data?.isConnected && 
-                                   result.data?.status === 'enabled' && 
-                                   result.data?.chargesEnabled && 
-                                   result.data?.payoutsEnabled;
-      
-      if (!hasValidPaymentAccount) {
-        // Show payment setup required modal
+      // Check if auth context is fully loaded
+      if (!currentUser && !userProfile) {
+        console.log('❌ Auth context not fully loaded yet');
         setPendingOrder(order);
         setShowPaymentSetupModal(true);
         return;
       }
       
-      // If Stripe is properly set up, proceed with order acceptance
+      // Check if we have a valid user ID - try multiple sources
+      const driverId = currentUser?.uid || currentUser?.id || userProfile?.id;
+      if (!driverId) {
+        console.log('❌ No valid driver ID found');
+        console.log('❌ currentUser?.uid:', currentUser?.uid);
+        console.log('❌ currentUser?.id:', currentUser?.id);
+        console.log('❌ userProfile?.id:', userProfile?.id);
+        setPendingOrder(order);
+        setShowPaymentSetupModal(true);
+        return;
+      }
+      
+      console.log('🔍 Using driver ID:', driverId);
+      
+      // Simply check if stripeConnectAccountId exists in the driver's database record
+      const { getConnectAccountStatus } = await import('../services/paymentService');
+      const stripeStatus = await getConnectAccountStatus(driverId);
+      
+      const hasStripeAccount = !!stripeStatus.isConnected;
+      
+      console.log('🔍 Stripe account check result:', { hasStripeAccount, accountId: stripeStatus.accountId });
+      
+      if (!hasStripeAccount) {
+        // Show payment setup required modal
+        console.log('❌ No Stripe account found - showing payment setup modal');
+        setPendingOrder(order);
+        setShowPaymentSetupModal(true);
+        return;
+      }
+      
+      // If Stripe account exists, proceed with order acceptance
       console.log('✅ Stripe account verified, proceeding with order acceptance');
       
       // If this is a bundle, pass the entire bundle info
@@ -655,11 +680,9 @@ export default function DeliveryScreen() {
       setShowOrderAcceptModal(true);
       
     } catch (error) {
-      // Don't log this as an error since it's expected when no Stripe account exists
-      console.log('ℹ️ No Stripe account found or verification failed - showing payment setup modal');
+      console.error('❌ Error checking Stripe status:', error);
       
-      // If we can't verify Stripe status, just show the payment setup modal
-      // This is the expected behavior when no payment account exists
+      // If we can't verify Stripe status, show the payment setup modal
       setPendingOrder(order);
       setShowPaymentSetupModal(true);
     }

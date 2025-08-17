@@ -311,3 +311,27 @@ export const preFilterOrdersByRoute = (orders, userStart, userEnd, maxDeviationM
   
   return filteredOrders;
 };
+
+/**
+ * Format distance in a user-friendly way
+ * @param {number} distanceMiles - Distance in miles
+ * @returns {string} Formatted distance string
+ */
+export const formatDistance = (distanceMiles) => {
+  if (distanceMiles < 0.01) {
+    // Less than 0.01 miles = less than 53 feet
+    const feet = Math.round(distanceMiles * 5280);
+    return `${feet} feet`;
+  } else if (distanceMiles < 0.1) {
+    // Less than 0.1 miles = less than 528 feet
+    const feet = Math.round(distanceMiles * 5280);
+    return `${feet} feet`;
+  } else if (distanceMiles < 1) {
+    // Less than 1 mile
+    const feet = Math.round(distanceMiles * 5280);
+    return `${feet} feet`;
+  } else {
+    // 1 mile or more
+    return `${distanceMiles.toFixed(1)} miles`;
+  }
+};

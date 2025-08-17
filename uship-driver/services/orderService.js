@@ -72,7 +72,7 @@ export const getOrdersBetweenUsers = async (userId1, userId2) => {
     const ordersRef = collection(db, 'orders');
     const q = query(
       ordersRef,
-      where('status', 'in', ['pending', 'accepted', 'picked-up', 'on-the-way', 'delivered'])
+      where('status', 'in', ['pending', 'accepted', 'on-the-way', 'delivered'])
     );
     const querySnapshot = await getDocs(q);
     
@@ -549,7 +549,7 @@ export const updateOrderStatus = async (orderId, status, driverId) => {
     };
 
     // Add timestamps for specific status changes
-    if (status === 'picked-up') {
+    if (status === 'on-the-way') {
       updates.actualPickupTime = serverTimestamp();
     } else if (status === 'delivered') {
       updates.actualDeliveryTime = serverTimestamp();
@@ -629,7 +629,7 @@ export const getDriverActiveOrders = async (driverId) => {
     querySnapshot.forEach((doc) => {
       const orderData = doc.data();
       // Filter active orders in memory instead of in query
-      if (['accepted', 'picked-up', 'on-the-way'].includes(orderData.status)) {
+      if (['accepted', 'on-the-way'].includes(orderData.status)) {
         orders.push({
           id: doc.id,
           ...orderData
@@ -637,10 +637,10 @@ export const getDriverActiveOrders = async (driverId) => {
       }
     });
 
-    // Sort by status and creation date
-    orders.sort((a, b) => {
-      // First sort by status
-      const statusOrder = { 'accepted': 0, 'picked-up': 1, 'on-the-way': 2 };
+          // Sort by status and creation date
+      orders.sort((a, b) => {
+        // First sort by status
+        const statusOrder = { 'accepted': 0, 'on-the-way': 1 };
       const statusDiff = statusOrder[a.status] - statusOrder[b.status];
       if (statusDiff !== 0) return statusDiff;
 

@@ -131,13 +131,6 @@ const OrderCard = ({
 
     switch (order.status) {
       case 'accepted':
-        title = 'Update Order Status';
-        message = 'Have you successfully picked up the package from the customer?';
-        newStatus = 'picked-up';
-        notificationMessage = '🚚 Package has been picked up! Your delivery is now in progress.';
-        break;
-
-      case 'picked-up':
         title = 'Start Delivery Route';
         message = 'Are you ready to start the delivery route?\n\nThis will begin sharing your live location with the customer so they can track your progress.';
         newStatus = 'on-the-way';
@@ -161,7 +154,7 @@ const OrderCard = ({
         text: 'Confirm',
         onPress: async () => {
           try {
-            if (order.status === 'picked-up') {
+            if (order.status === 'accepted' && newStatus === 'on-the-way') {
               startingLocationShare(true);
               try {
                 await startLiveLocationSharing(order.id, currentUser.id);
@@ -253,8 +246,6 @@ const OrderCard = ({
     switch (order.status) {
       case 'accepted':
         return 'Package Picked Up';
-      case 'picked-up':
-        return 'Start Route & Share Location';
       case 'on-the-way':
         return 'Complete Delivery';
       default:

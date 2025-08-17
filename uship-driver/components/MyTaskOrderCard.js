@@ -3,11 +3,12 @@ import { View, Text, StyleSheet, TouchableOpacity, Alert, ActivityIndicator, Mod
 import { Ionicons } from '@expo/vector-icons';
 import OrderCard from './OrderCard';
 import { updateOrderStatus } from '../services/orderService';
-import { startLiveLocationSharing, stopLiveLocationSharing, pauseLiveLocationSharing, resumeLiveLocationSharing, getCurrentLocation, getAccurateDistance } from '../services/locationService';
-import { sendCompleteMessage, createOrFindConversation, sendDeliveryCompletionMessage, getConversationByOrderId } from '../services/messagingService';
+import { startLiveLocationSharing, stopLiveLocationSharing, pauseLiveLocationSharing, resumeLiveLocationSharing, getCurrentLocation } from '../services/locationService';
+import { sendCompleteMessage, createOrFindConversation, sendDeliveryCompletionMessage } from '../services/messagingService';
 import { uploadDeliveryPhoto } from '../services/photoService';
 import { formatDate } from '../utils/dateUtils';
 import DeliveryPhotoCamera from './DeliveryPhotoCamera';
+import OrderIDVerificationModal from './OrderIDVerificationModal';
 
 const MyTaskOrderCard = ({ 
   order, 
@@ -26,32 +27,12 @@ const MyTaskOrderCard = ({
   const [startingLocationShare, setStartingLocationShare] = useState(false);
   const [conversationId, setConversationId] = useState(null);
   const [completingDelivery, setCompletingDelivery] = useState(false);
-  const [verifyingLocation, setVerifyingLocation] = useState(false);
+
   const [showCamera, setShowCamera] = useState(false);
   const [deliveryPhoto, setDeliveryPhoto] = useState(null);
+  const [showOrderIDModal, setShowOrderIDModal] = useState(false);
 
-  // Get conversation ID when component loads
-  useEffect(() => {
-    const getConversationId = async () => {
-      if (order?.id && !conversationId) {
-        try {
-          console.log('🔍 Looking for conversation for order:', order.id);
-          const convId = await getConversationByOrderId(order.id);
-          console.log('🔍 Conversation ID result:', convId);
-          if (convId) {
-            setConversationId(convId);
-            console.log('✅ Conversation ID set:', convId);
-          } else {
-            console.warn('⚠️ No conversation found for order:', order.id);
-          }
-        } catch (error) {
-          console.error('❌ Error getting conversation ID:', error);
-        }
-      }
-    };
 
-    getConversationId();
-  }, [order?.id, conversationId]);
 
   // Ensure we have valid order data
   if (!order) {
@@ -70,8 +51,6 @@ const MyTaskOrderCard = ({
         return 'time-outline';
       case 'accepted':
         return 'checkmark-circle-outline';
-      case 'picked-up':
-        return 'cube-outline';
       case 'on-the-way':
         return 'car-outline';
       case 'delivered':
@@ -87,8 +66,6 @@ const MyTaskOrderCard = ({
         return '#FF9500';
           case 'accepted':
       return '#434fa8';
-      case 'picked-up':
-        return '#5856D6';
       case 'on-the-way':
         return '#28a745';
       case 'delivered':
@@ -231,9 +208,6 @@ const MyTaskOrderCard = ({
     let newStatus;
     switch (order.status) {
       case 'accepted':
-        newStatus = 'picked-up';
-        break;
-      case 'picked-up':
         newStatus = 'on-the-way';
         break;
       case 'on-the-way':
@@ -243,15 +217,19 @@ const MyTaskOrderCard = ({
         return;
     }
 
+    // If this is package pickup, show order ID verification first
+    if (order.status === 'accepted' && newStatus === 'on-the-way') {
+      setShowOrderIDModal(true);
+        return;
+    }
+
     const statusMessages = {
-      'accepted': 'Are you sure you want to mark this package as picked up?',
-      'picked-up': 'Ready to start your route and share your location with the customer?',
+      'accepted': 'Are you sure you want to start delivery route?',
       'on-the-way': 'Are you sure you want to mark this delivery as completed?'
     };
 
     const notificationMessages = {
-      'accepted': `${currentUser.username} has picked up your package and is preparing for delivery.`,
-      'picked-up': `${currentUser.username} is now on the way to deliver your package. You can track their live location.`,
+      'accepted': `${currentUser.username} is now on the way to deliver your package. You can track their live location.`,
       'on-the-way': `${currentUser.username} has successfully delivered your package.`
     };
 
@@ -259,150 +237,11 @@ const MyTaskOrderCard = ({
     const message = statusMessages[order.status] || 'Are you sure you want to update this order status?';
     const notificationMessage = notificationMessages[order.status] || 'Order status updated';
 
-    // If completing delivery, verify driver location
+    // If completing delivery, show camera directly
     if (order.status === 'on-the-way' && newStatus === 'delivered') {
-      console.log('🔍 DELIVERY COMPLETION DETECTED - Starting location verification...');
-      console.log('🔍 Order status:', order.status, '→', newStatus);
-      console.log('🔍 Order data for verification:', {
-        orderId: order.id,
-        destinationAddress: order.destinationAddress,
-        destinationCoords: order.destinationCoords,
-        hasDestinationCoords: !!(order.destinationCoords && order.destinationCoords.lat && order.destinationCoords.lon)
-      });
-      
-      try {
-        setVerifyingLocation(true); // Show loading state
-        
-        console.log('📍 Attempting to get driver current location...');
-        console.log('📍 Location request started at:', new Date().toISOString());
-        
-        // Get driver's current location with timeout
-        const driverLocation = await Promise.race([
-          getCurrentLocation(),
-          new Promise((_, reject) => 
-            setTimeout(() => reject(new Error('Location request timeout after 15 seconds')), 15000)
-          )
-        ]);
-        
-        console.log('📍 Driver current location received successfully:', {
-          latitude: driverLocation.latitude,
-          longitude: driverLocation.longitude,
-          accuracy: driverLocation.accuracy,
-          timestamp: new Date().toISOString()
-        });
-
-        // Get delivery destination coordinates using helper
-        const destinationCoords = getDestinationCoordinates(order);
-        console.log('🎯 Extracted destination coordinates:', destinationCoords);
-
-        if (destinationCoords && destinationCoords.lat && destinationCoords.lon && 
-            typeof destinationCoords.lat === 'number' && typeof destinationCoords.lon === 'number') {
-          console.log('✅ Destination coordinates found and valid - calculating distance...');
-          
-          try {
-            // Test the distance calculation function first
-            console.log('🧪 Getting accurate driving distance using Google Maps...');
-            
-            // Get accurate driving distance from Google Maps
-            const distanceResult = await getAccurateDistance(
-              driverLocation.latitude,
-              driverLocation.longitude,
-              destinationCoords.lat,
-              destinationCoords.lon,
-              'imperial' // Use miles
-            );
-            
-            // Validate the distance result
-            if (typeof distanceResult.distance !== 'number' || isNaN(distanceResult.distance) || distanceResult.distance < 0) {
-              throw new Error(`Invalid distance result: ${distanceResult.distance}`);
-            }
-            
-            const distanceMiles = distanceResult.distance;
-            console.log(`📏 Distance calculation complete:`);
-            console.log(`📏 Driver location: ${driverLocation.latitude}, ${driverLocation.longitude}`);
-            console.log(`📏 Destination location: ${destinationCoords.lat}, ${destinationCoords.lon}`);
-            console.log(`📏 Distance: ${distanceResult.distanceText} (${distanceResult.source})`);
-            console.log(`📏 Threshold: 0.1 miles`);
-            console.log(`📏 Is far away: ${distanceMiles > 0.1} (distance > 0.1 miles)`);
-
-            // Check if driver is within 0.1 miles of destination
-            if (distanceMiles > 0.1) {
-              console.warn(`⚠️ LOCATION VERIFICATION TRIGGERED!`);
-              console.warn(`⚠️ Driver is ${distanceMiles.toFixed(2)} miles away from delivery location`);
-              console.warn(`⚠️ Distance source: ${distanceResult.source}`);
-              console.warn(`⚠️ Showing verification popup now...`);
-              
-              // Show location verification popup with distance source info
-              const distanceInfo = distanceResult.source === 'google_maps_api' 
-                ? `driving distance (${distanceResult.distanceText})`
-                : `straight-line distance (${distanceResult.distanceText})`;
-              
-              Alert.alert(
-                'Location Verification',
-                `You appear to be ${distanceMiles.toFixed(2)} miles away from the delivery location (${distanceInfo}).\n\nDestination: ${order.destinationAddress}\n\nAre you sure you have completed the delivery at the correct address?`,
-                [
-                  { text: 'Cancel', style: 'cancel' },
-                  {
-                    text: 'Yes, I\'m Sure',
-                    style: 'destructive',
-                    onPress: () => {
-                      console.log('✅ User confirmed delivery despite distance');
-                      proceedWithDeliveryCompletion(newStatus, notificationMessage);
-                    }
-                  }
-                ]
-              );
-              console.log('📱 Location verification popup displayed');
-              return; // Don't proceed with normal flow
-            } else {
-              console.log('✅ Driver is within acceptable range of delivery location');
-              console.log('✅ Proceeding with normal delivery completion flow');
-            }
-          } catch (distanceError) {
-            console.error('❌ Error calculating distance:', {
-              error: distanceError.message,
-              driverLat: driverLocation.latitude,
-              driverLon: driverLocation.longitude,
-              destLat: destinationCoords.lat,
-              destLon: destinationCoords.lon
-            });
-            console.log('📦 Proceeding with delivery completion despite distance calculation error');
-          }
-        } else {
-          console.warn('⚠️ LOCATION VERIFICATION SKIPPED - Invalid or missing destination coordinates');
-          console.warn('⚠️ Destination coords details:', {
-            exists: !!destinationCoords,
-            hasLat: !!(destinationCoords && destinationCoords.lat),
-            hasLon: !!(destinationCoords && destinationCoords.lon),
-            latValue: destinationCoords?.lat,
-            lonValue: destinationCoords?.lon,
-            destinationAddress: order.destinationAddress
-          });
-          console.warn('⚠️ Delivery will proceed without location verification');
-        }
-        
-        setVerifyingLocation(false); // Reset loading state after verification
-      } catch (locationError) {
-        console.error('❌ LOCATION VERIFICATION FAILED:', {
-          error: locationError.message,
-          errorType: locationError.name,
-          stack: locationError.stack,
-          timestamp: new Date().toISOString()
-        });
-        
-        // Show user that location check failed but delivery can still proceed
-        console.log('📦 Location verification failed, but delivery completion will proceed');
-        console.log('📦 Possible reasons: GPS disabled, no permission, timeout, or poor signal');
-      } finally {
-        setVerifyingLocation(false); // Reset loading state
-      }
-    } else {
-      console.log('🔍 Location verification skipped:', {
-        currentStatus: order.status,
-        newStatus: newStatus,
-        isDeliveryCompletion: order.status === 'on-the-way' && newStatus === 'delivered',
-        reason: order.status !== 'on-the-way' ? 'Not in transit' : 'Not marking as delivered'
-      });
+      console.log('🔍 DELIVERY COMPLETION DETECTED - Showing camera...');
+      setShowCamera(true);
+      return; // Don't proceed with normal flow, wait for photo
     }
 
     // Normal confirmation flow
@@ -428,7 +267,7 @@ const MyTaskOrderCard = ({
         setCompletingDelivery(true);
       }
       
-      if (order.status === 'picked-up') {
+      if (order.status === 'accepted' && newStatus === 'on-the-way') {
         // Update UI immediately
         setStartingLocationShare(true);
         setLocationSharingActive(true);
@@ -490,7 +329,7 @@ const MyTaskOrderCard = ({
       console.error('❌ Error updating order status:', error);
       Alert.alert('Error', 'Failed to update order status. Please try again.');
       // Revert UI state on error
-      if (order.status === 'picked-up') {
+      if (order.status === 'accepted' && newStatus === 'on-the-way') {
         setLocationSharingActive(false);
       }
     } finally {
@@ -530,7 +369,9 @@ const MyTaskOrderCard = ({
         hasUri: !!photoData.uri,
         hasBase64: !!photoData.base64,
         width: photoData.width,
-        height: photoData.height
+        height: photoData.height,
+        hasLocation: !!photoData.location,
+        location: photoData.location
       });
 
       setDeliveryPhoto(photoData);
@@ -545,6 +386,12 @@ const MyTaskOrderCard = ({
         } catch (error) {
           console.error('Error stopping location sharing:', error);
         }
+      }
+
+      // Log photo location if available
+      if (photoData.location) {
+        console.log('📍 Photo location detected:', photoData.location);
+        console.log('🎯 Delivery destination:', order.destinationAddress);
       }
 
       // Upload photo to Firebase Storage first
@@ -645,6 +492,16 @@ const MyTaskOrderCard = ({
     setCompletingDelivery(false);
   };
 
+  const handleOrderIDVerificationSuccess = () => {
+    setShowOrderIDModal(false);
+    // Go directly to on-the-way status, skipping picked-up
+    const newStatus = 'on-the-way';
+    const notificationMessage = `${currentUser.username} is now on the way to deliver your package. You can track their live location.`;
+    
+    // Proceed directly to on-the-way since verification already confirmed pickup
+    proceedWithDeliveryCompletion(newStatus, notificationMessage);
+  };
+
   const handleStopLocationSharing = async () => {
     Alert.alert(
       'Stop Location Sharing',
@@ -674,14 +531,11 @@ const MyTaskOrderCard = ({
   const getButtonText = () => {
     if (order.status === 'delivered') return null;
     if (startingLocationShare) return 'Starting Route...';
-    if (verifyingLocation) return 'Verifying Location...';
     if (completingDelivery || (processingPayment && order.status === 'on-the-way')) return 'Processing Delivery/Payment...';
     
     switch (order.status) {
       case 'accepted':
         return 'Package Picked Up';
-      case 'picked-up':
-        return 'Start Route & Share Location';
       case 'on-the-way':
         return 'Complete Delivery';
       default:
@@ -717,14 +571,14 @@ const MyTaskOrderCard = ({
       <OrderCard
         order={order}
         showDistance={showDistance}
-        onPress={order.status === 'delivered' || processingPayment || completingDelivery || verifyingLocation ? undefined : handleStatusUpdate}
+                      onPress={order.status === 'delivered' || processingPayment || completingDelivery ? undefined : handleStatusUpdate}
         buttonText={order.status === 'delivered' ? undefined : getButtonText()}
         currentUser={currentUser}
         onChatPress={handleChatPress}
         locationSharingActive={locationSharingActive}
         locationSharingPaused={locationSharingPaused}
         startingLocationShare={startingLocationShare}
-        processingPayment={processingPayment || completingDelivery || verifyingLocation}
+                  processingPayment={processingPayment || completingDelivery}
         onPauseLocationSharing={handlePauseLocationSharing}
         onResumeLocationSharing={handleResumeLocationSharing}
         onStopLocationSharing={handleStopLocationSharing}
@@ -753,6 +607,15 @@ const MyTaskOrderCard = ({
         onPhotoTaken={handlePhotoTaken}
         onCancel={handleCameraCancel}
         orderInfo={order}
+      />
+
+      {/* Order ID Verification Modal */}
+      <OrderIDVerificationModal
+        visible={showOrderIDModal}
+        onClose={() => setShowOrderIDModal(false)}
+        onVerificationSuccess={handleOrderIDVerificationSuccess}
+        orderId={order.id}
+        orderNumber={order.orderNumber || order.id}
       />
     </View>
   );

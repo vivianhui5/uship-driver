@@ -148,8 +148,7 @@ export default function MyTasksScreen() {
       const sortedCurrent = current.sort((a, b) => {
         const statusPriority = {
           'on-the-way': 0,
-          'picked-up': 1,
-          'accepted': 2
+          'accepted': 1
         };
         return statusPriority[a.status] - statusPriority[b.status];
       });

@@ -192,7 +192,7 @@ const NegotiationModal = ({
               <>
                 <View style={styles.singleOrderHeader}>
                   <Ionicons name="document-text-outline" size={24} color="#434fa8" />
-                  <Text style={styles.orderTitle}>Order #{order?.id.slice(-6)}</Text>
+                  <Text style={styles.orderTitle}>Order Details</Text>
                 </View>
                 <View style={styles.orderDetailsGrid}>
                   <View style={styles.detailRow}>
