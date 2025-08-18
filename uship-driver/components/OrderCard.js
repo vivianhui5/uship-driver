@@ -8,6 +8,7 @@ import { sendCompleteMessage, createOrFindConversation } from '../services/messa
 import { checkDriverStripeStatus } from '../utils/stripeUtils';
 import LiveLocationTracker from './LiveLocationTracker';
 import StripeSetupModal from './StripeSetupModal';
+import RedirectMap from './RedirectMap';
 
 const OrderCard = ({ 
   order, 
@@ -34,6 +35,7 @@ const OrderCard = ({
   const [showStripeModal, setShowStripeModal] = useState(false);
   const [stripeStatus, setStripeStatus] = useState(null);
   const [checkingStripe, setCheckingStripe] = useState(false);
+  const [showPackageDetails, setShowPackageDetails] = useState(false);
 
   if (!order) {
     console.log('⚠️ OrderCard received null order');
@@ -308,7 +310,7 @@ const OrderCard = ({
         </View>
       )}
 
-      <View style={styles.orderHeader}>
+            <View style={styles.orderHeader}>
         <View style={styles.statusContainer}>
           <Ionicons 
             name={getStatusIcon(order.status)} 
@@ -321,11 +323,20 @@ const OrderCard = ({
         </View>
         <View style={styles.headerRight}>
           <Text style={styles.priceText}>${price.toFixed(2)}</Text>
-          <Text style={styles.dateText}>
-            {formatDate(createdAt)}
-          </Text>
+          {deadline && (
+            <View style={styles.deadlineHeader}>
+              <Text style={[styles.deadlineDateText, { color: deadlineInfo?.color || '#666' }]}>
+                {deadlineDate ? deadlineDate.toLocaleDateString() : 'No deadline'}
+              </Text>
+              <Text style={[styles.deadlineTimeText, { color: deadlineInfo?.color || '#666' }]}>
+                {deadlineDate ? deadlineDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
+              </Text>
+            </View>
+          )}
         </View>
       </View>
+
+
       
       <View style={styles.routeContainer}>
         <View style={styles.routePoint}>
@@ -343,67 +354,47 @@ const OrderCard = ({
         </View>
       </View>
 
-      {/* Compact info row combining customer, deadline, and extra time */}
-      <View style={styles.compactInfoRow}>
-        <View style={styles.customerInfo}>
-          <Ionicons name="person-outline" size={14} color="#666" />
-          <Text style={styles.customerText}>{order.userName || 'Customer'}</Text>
-        </View>
-        
-        {deadline && (
-          <View style={styles.deadlineInfo}>
-            <Ionicons name="time-outline" size={14} color="#666" />
-            <Text style={[styles.deadlineText, { color: deadlineInfo?.color || '#666' }]}>
-              {formatDeadline(deadlineDate)}
-            </Text>
-          </View>
-        )}
-        
-        {(extraTime !== 0 || extraTime === -1) && extraTime < 999999 && (
-          <View style={styles.timeInfo}>
-            <Ionicons name="car-outline" size={14} color="#666" />
-            <Text style={[styles.timeText, { 
-              color: extraTime === -1 
-                ? '#6b7280' 
-                : extraTime <= 15 
-                  ? '#28a745' 
-                  : extraTime <= 30 
-                    ? '#FFA500' 
-                    : '#dc3545' 
-            }]}>
-              {extraTime === -1 
-                ? 'N/A' 
-                : extraTime > 0 
-                  ? `+${Math.round(extraTime)}m`
-                  : 'No detour'
-              }
-            </Text>
-          </View>
-        )}
-      </View>
+      {/* Maps Navigation Button */}
+      <RedirectMap order={order} />
 
-      {/* Compact package info */}
-      <View style={styles.packageSection}>
-        <View style={styles.packageRow}>
-          <View style={styles.packageItem}>
-            <Ionicons name="cube-outline" size={16} color="#666" />
-            <Text style={styles.packageValue}>
-              {length}" × {width}" × {height}"
-            </Text>
-          </View>
-          <View style={styles.packageItem}>
-            <Ionicons name="scale-outline" size={16} color="#666" />
-            <Text style={styles.packageValue}>{weight} lbs</Text>
-          </View>
-        </View>
-      </View>
+      {/* Collapsible Package & Customer Details */}
+      <TouchableOpacity 
+        style={styles.packageHeader} 
+        onPress={() => setShowPackageDetails(!showPackageDetails)}
+      >
+        <Ionicons name="cube-outline" size={12} color="#666" />
+        <Text style={styles.packageHeaderText}>Details</Text>
+        <Ionicons 
+          name={showPackageDetails ? "chevron-up" : "chevron-down"} 
+          size={12} 
+          color="#666" 
+        />
+      </TouchableOpacity>
 
-      {order.notes && (
-        <View style={styles.notesSection}>
-          <View style={styles.notesContainer}>
-            <Ionicons name="document-text-outline" size={16} color="#666" />
-            <Text style={styles.notesText} numberOfLines={2}>{order.notes}</Text>
+      {showPackageDetails && (
+        <View style={styles.packageDetails}>
+          <View style={styles.customerRow}>
+            <Ionicons name="person-outline" size={12} color="#666" />
+            <Text style={styles.customerText}>{order.userName || 'Customer'}</Text>
           </View>
+          <View style={styles.packageRow}>
+            <View style={styles.packageItem}>
+              <Ionicons name="cube-outline" size={12} color="#666" />
+              <Text style={styles.packageValue}>
+                {length}" × {width}" × {height}"
+              </Text>
+            </View>
+            <View style={styles.packageItem}>
+              <Ionicons name="scale-outline" size={12} color="#666" />
+              <Text style={styles.packageValue}>{weight} lbs</Text>
+            </View>
+          </View>
+          {order.notes && (
+            <View style={styles.notesRow}>
+              <Ionicons name="document-text-outline" size={12} color="#666" />
+              <Text style={styles.notesText} numberOfLines={2}>{order.notes}</Text>
+            </View>
+          )}
         </View>
       )}
 
@@ -539,6 +530,18 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#666',
   },
+  deadlineHeader: {
+    alignItems: 'flex-end',
+  },
+  deadlineDateText: {
+    fontSize: 11,
+    color: '#666',
+    fontWeight: '500',
+  },
+  deadlineTimeText: {
+    fontSize: 10,
+    color: '#666',
+  },
   routeContainer: {
     marginBottom: 12,
   },
@@ -553,6 +556,68 @@ const styles = StyleSheet.create({
     backgroundColor: '#434fa8',
     marginLeft: 7,
   },
+  packageHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 6,
+    marginBottom: 4,
+    gap: 6,
+  },
+  packageHeaderText: {
+    fontSize: 11,
+    color: '#666',
+    fontWeight: '500',
+    flex: 1,
+  },
+  packageDetails: {
+    marginBottom: 16,
+    paddingLeft: 18,
+  },
+  customerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  customerText: {
+    fontSize: 11,
+    color: '#333',
+    marginLeft: 6,
+    fontWeight: '500',
+  },
+  packageRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 6,
+    gap: 12,
+  },
+  packageItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+  },
+  packageValue: {
+    fontSize: 10,
+    fontWeight: '500',
+    color: '#333',
+    marginLeft: 6,
+  },
+  notesRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    marginTop: 8,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#e1e8ed',
+  },
+  notesText: {
+    flex: 1,
+    fontSize: 11,
+    color: '#333',
+    marginLeft: 6,
+    lineHeight: 16,
+  },
+
   addressText: {
     fontSize: 13,
     color: '#1e293b',
@@ -560,96 +625,9 @@ const styles = StyleSheet.create({
     flex: 1,
     fontWeight: '500',
   },
-  compactInfoRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 10,
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  customerInfo: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#f8f9fa',
-    padding: 4,
-    borderRadius: 4,
-    flex: 1,
-    minWidth: 70,
-  },
-  customerText: {
-    fontSize: 11,
-    color: '#333',
-    marginLeft: 4,
-  },
-  deadlineInfo: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#f8f9fa',
-    padding: 4,
-    borderRadius: 4,
-    flex: 1,
-    minWidth: 70,
-  },
-  deadlineText: {
-    fontSize: 11,
-    color: '#333',
-    marginLeft: 4,
-  },
-  timeInfo: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#f8f9fa',
-    padding: 4,
-    borderRadius: 4,
-    flex: 1,
-    minWidth: 70,
-  },
-  timeText: {
-    fontSize: 11,
-    fontWeight: '500',
-    marginLeft: 4,
-  },
-  packageSection: {
-    marginBottom: 10,
-  },
-  packageRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    backgroundColor: '#f8f9fa',
-    padding: 6,
-    borderRadius: 6,
-  },
-  packageItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flex: 1,
-    justifyContent: 'center',
-  },
-  packageValue: {
-    fontSize: 11,
-    fontWeight: '500',
-    color: '#333',
-    marginLeft: 4,
-  },
-  notesSection: {
-    marginBottom: 12,
-  },
-  notesContainer: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    backgroundColor: '#f8f9fa',
-    padding: 10,
-    borderRadius: 8,
-  },
-  notesText: {
-    flex: 1,
-    fontSize: 13,
-    color: '#333',
-    marginLeft: 8,
-    lineHeight: 18,
-  },
+
+
+
   locationControls: {
     marginTop: 10,
     padding: 10,
