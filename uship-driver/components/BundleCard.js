@@ -452,7 +452,7 @@ export default function BundleCard({ bundle, onPress, onNavigateToProfile, drive
             <View style={styles.detourTextContainer}>
               <Text style={styles.detourLabel}>Detour</Text>
               <Text style={styles.detourValue}>
-                {safeExtraMin === -1 ? 'Unknown' : safeExtraMin === 0 ? 'No detour' : `${formattedExtraMin}m`}
+                {safeExtraMin === -1 ? 'N/A' : safeExtraMin === 0 ? 'No detour' : `${formattedExtraMin}m`}
               </Text>
             </View>
           </View>

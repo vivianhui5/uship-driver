@@ -30,6 +30,7 @@ import NegotiationModal from '../components/NegotiationModal';
 import PaymentSetupRequiredModal from '../components/PaymentSetupRequiredModal';
 import { calculateOrderDistances } from '../utils/distanceUtils';
 import { optimizeDeliveryBundles } from '../utils/deliveryOptimizer';
+import { RecentAddressesService } from '../services/recentAddressesService';
 
 export default function DeliveryScreen() {
   const navigation = useNavigation();
@@ -69,6 +70,12 @@ export default function DeliveryScreen() {
   const [startSuggestions, setStartSuggestions] = useState([]);
   const [destSuggestions, setDestSuggestions] = useState([]);
   
+  // Recent addresses state
+  const [recentStartAddresses, setRecentStartAddresses] = useState([]);
+  const [recentDestAddresses, setRecentDestAddresses] = useState([]);
+  const [showRecentStart, setShowRecentStart] = useState(false);
+  const [showRecentDest, setShowRecentDest] = useState(false);
+  
   // Refs for input fields
   const startInputRef = useRef(null);
   const destinationInputRef = useRef(null);
@@ -82,8 +89,48 @@ export default function DeliveryScreen() {
   useEffect(() => {
     if (userProfile) {
       loadAvailableOrders();
+      loadRecentAddresses();
     }
   }, [userProfile]);
+
+  const loadRecentAddresses = async () => {
+    try {
+      const addresses = await RecentAddressesService.getRecentAddresses();
+      setRecentStartAddresses(addresses);
+      setRecentDestAddresses(addresses);
+    } catch (error) {
+      console.error('Error loading recent addresses:', error);
+    }
+  };
+
+  const handleSelectRecentStartAddress = async (recentAddress) => {
+    setTempStart(recentAddress.formatted_address);
+    setTempStartLocation({
+      coords: { lat: recentAddress.lat, lng: recentAddress.lon },
+      address: recentAddress.formatted_address
+    });
+    setShowRecentStart(false);
+    setStartSuggestions([]);
+  };
+
+  const handleSelectRecentDestAddress = async (recentAddress) => {
+    setTempDestination(recentAddress.formatted_address);
+    setTempDestLocation({
+      coords: { lat: recentAddress.lat, lng: recentAddress.lon },
+      address: recentAddress.formatted_address
+    });
+    setShowRecentDest(false);
+    setDestSuggestions([]);
+  };
+
+  const saveAddressToRecent = async (addressData) => {
+    try {
+      await RecentAddressesService.addRecentAddress(addressData);
+      await loadRecentAddresses(); // Refresh the list
+    } catch (error) {
+      console.error('Error saving address to recent:', error);
+    }
+  };
 
   // Calculate distances and rank orders when start/destination changes
   useEffect(() => {
@@ -395,6 +442,10 @@ export default function DeliveryScreen() {
       setCurrentStep(1);
     }
     
+    // Hide recent addresses when opening modal
+    setShowRecentStart(false);
+    setShowRecentDest(false);
+    
     setShowRouteModal(true);
   };
 
@@ -407,6 +458,8 @@ export default function DeliveryScreen() {
     setTempDestLocation(null);
     setStartSuggestions([]);
     setDestSuggestions([]);
+    setShowRecentStart(false);
+    setShowRecentDest(false);
   };
 
   const nextStep = () => {
@@ -427,8 +480,13 @@ export default function DeliveryScreen() {
   const searchStartAddress = async (text) => {
     if (!text.trim()) {
       setStartSuggestions([]);
+      // Show recent addresses when input is empty
+      setShowRecentStart(recentStartAddresses.length > 0);
       return;
     }
+    
+    // Hide recent addresses when typing
+    setShowRecentStart(false);
     
     try {
       const getPlaceSuggestions = httpsCallable(functions, 'getPlaceSuggestions');
@@ -446,8 +504,13 @@ export default function DeliveryScreen() {
   const searchDestinationAddress = async (text) => {
     if (!text.trim()) {
       setDestSuggestions([]);
+      // Show recent addresses when input is empty
+      setShowRecentDest(recentDestAddresses.length > 0);
       return;
     }
+    
+    // Hide recent addresses when typing
+    setShowRecentDest(false);
     
     try {
       const getPlaceSuggestions = httpsCallable(functions, 'getPlaceSuggestions');
@@ -480,6 +543,16 @@ export default function DeliveryScreen() {
           coords: coords
         });
         setStartSuggestions([]);
+        setShowRecentStart(false);
+        
+        // Save to recent addresses
+        const addressData = {
+          formatted_address: address,
+          display_name: address,
+          lat: coords.lat,
+          lon: coords.lng
+        };
+        await saveAddressToRecent(addressData);
         
         // Automatically advance to next step after selecting start address
         setTimeout(() => {
@@ -509,6 +582,16 @@ export default function DeliveryScreen() {
           coords: coords
         });
         setDestSuggestions([]);
+        setShowRecentDest(false);
+        
+        // Save to recent addresses
+        const addressData = {
+          formatted_address: address,
+          display_name: address,
+          lat: coords.lat,
+          lon: coords.lng
+        };
+        await saveAddressToRecent(addressData);
         
         // Automatically advance to next step after selecting destination address
         setTimeout(() => {
@@ -1227,6 +1310,11 @@ export default function DeliveryScreen() {
                         setTempStart(text);
                         searchStartAddress(text);
                       }}
+                      onFocus={() => {
+                        if (!tempStart.trim() && recentStartAddresses.length > 0) {
+                          setShowRecentStart(true);
+                        }
+                      }}
                       placeholderTextColor="#9ca3af"
                     />
                     {tempStart && (
@@ -1236,12 +1324,49 @@ export default function DeliveryScreen() {
                           setTempStart('');
                           setTempStartLocation(null);
                           setStartSuggestions([]);
+                          // Show recent addresses when clearing input
+                          if (recentStartAddresses.length > 0) {
+                            setShowRecentStart(true);
+                          }
                         }}
                       >
                         <Ionicons name="close-circle" size={20} color="#9ca3af" />
                       </TouchableOpacity>
                     )}
                   </View>
+                  
+                  {/* Recent Start Addresses */}
+                  {showRecentStart && recentStartAddresses.length > 0 && (
+                    <View style={styles.recentAddressesContainer}>
+                      <View style={styles.recentHeader}>
+                        <Text style={styles.recentHeaderText}>Recent Searches</Text>
+                        <TouchableOpacity onPress={() => setShowRecentStart(false)}>
+                          <Ionicons name="close" size={16} color="#666" />
+                        </TouchableOpacity>
+                      </View>
+                      <ScrollView 
+                        style={styles.recentAddressesScrollView}
+                        keyboardShouldPersistTaps="handled"
+                        showsVerticalScrollIndicator={false}
+                        nestedScrollEnabled={true}
+                      >
+                        {recentStartAddresses.map((recentAddress, index) => (
+                          <TouchableOpacity
+                            key={`${recentAddress.formatted_address}-${index}`}
+                            style={styles.recentAddressItem}
+                            onPress={() => handleSelectRecentStartAddress(recentAddress)}
+                          >
+                            <View style={styles.recentAddressContent}>
+                              <Ionicons name="time-outline" size={16} color="#666" />
+                              <Text style={styles.recentAddressText} numberOfLines={2}>
+                                {recentAddress.formatted_address}
+                              </Text>
+                            </View>
+                          </TouchableOpacity>
+                        ))}
+                      </ScrollView>
+                    </View>
+                  )}
                   
                   {/* Start Address Suggestions */}
                   {startSuggestions.length > 0 && (
@@ -1285,6 +1410,11 @@ export default function DeliveryScreen() {
                         setTempDestination(text);
                         searchDestinationAddress(text);
                       }}
+                      onFocus={() => {
+                        if (!tempDestination.trim() && recentDestAddresses.length > 0) {
+                          setShowRecentDest(true);
+                        }
+                      }}
                       placeholderTextColor="#9ca3af"
                     />
                     {tempDestination && (
@@ -1294,12 +1424,49 @@ export default function DeliveryScreen() {
                           setTempDestination('');
                           setTempDestLocation(null);
                           setDestSuggestions([]);
+                          // Show recent addresses when clearing input
+                          if (recentDestAddresses.length > 0) {
+                            setShowRecentDest(true);
+                          }
                         }}
                       >
                         <Ionicons name="close-circle" size={20} color="#9ca3af" />
                       </TouchableOpacity>
                     )}
                   </View>
+                  
+                  {/* Recent Destination Addresses */}
+                  {showRecentDest && recentDestAddresses.length > 0 && (
+                    <View style={styles.recentAddressesContainer}>
+                      <View style={styles.recentHeader}>
+                        <Text style={styles.recentHeaderText}>Recent Searches</Text>
+                        <TouchableOpacity onPress={() => setShowRecentDest(false)}>
+                          <Ionicons name="close" size={16} color="#666" />
+                        </TouchableOpacity>
+                      </View>
+                      <ScrollView 
+                        style={styles.recentAddressesScrollView}
+                        keyboardShouldPersistTaps="handled"
+                        showsVerticalScrollIndicator={false}
+                        nestedScrollEnabled={true}
+                      >
+                        {recentDestAddresses.map((recentAddress, index) => (
+                          <TouchableOpacity
+                            key={`${recentAddress.formatted_address}-${index}`}
+                            style={styles.recentAddressItem}
+                            onPress={() => handleSelectRecentDestAddress(recentAddress)}
+                          >
+                            <View style={styles.recentAddressContent}>
+                              <Ionicons name="time-outline" size={16} color="#666" />
+                              <Text style={styles.recentAddressText} numberOfLines={2}>
+                                {recentAddress.formatted_address}
+                              </Text>
+                            </View>
+                          </TouchableOpacity>
+                        ))}
+                      </ScrollView>
+                    </View>
+                  )}
                   
                   {/* Destination Address Suggestions */}
                   {destSuggestions.length > 0 && (
@@ -2012,5 +2179,58 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     marginTop: 16,
+  },
+  // Recent addresses styles
+  recentAddressesContainer: {
+    backgroundColor: '#fff',
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#e1e5e9',
+    marginTop: 4,
+    maxHeight: 200,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 5,
+    overflow: 'hidden',
+    width: '100%',
+    marginBottom: 8,
+  },
+  recentHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#f0f0f0',
+    backgroundColor: '#f8f9fa',
+  },
+  recentHeaderText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#666',
+  },
+  recentAddressesScrollView: {
+    maxHeight: 150,
+  },
+  recentAddressItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#f0f0f0',
+  },
+  recentAddressContent: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  recentAddressText: {
+    flex: 1,
+    fontSize: 14,
+    color: '#333',
+    marginLeft: 8,
   },
 }); 
