@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Alert, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Alert, ActivityIndicator, Modal } from 'react-native';
 import { formatDate, formatDeadline, getDeadlineUrgency } from '../utils/dateUtils';
 import { Ionicons } from '@expo/vector-icons';
 import { updateOrderStatus } from '../services/orderService';
 import { startLiveLocationSharing, stopLiveLocationSharing, pauseLiveLocationSharing, resumeLiveLocationSharing } from '../services/locationService';
 import { sendCompleteMessage, createOrFindConversation } from '../services/messagingService';
+import { processCustomerPayment, transferFundsToDriver } from '../services/paymentService';
 import { checkDriverStripeStatus } from '../utils/stripeUtils';
 import LiveLocationTracker from './LiveLocationTracker';
 import StripeSetupModal from './StripeSetupModal';
@@ -36,6 +37,8 @@ const OrderCard = ({
   const [stripeStatus, setStripeStatus] = useState(null);
   const [checkingStripe, setCheckingStripe] = useState(false);
   const [showPackageDetails, setShowPackageDetails] = useState(false);
+  const [showCancellationFeeModal, setShowCancellationFeeModal] = useState(false);
+  const [processingCancellationFee, setProcessingCancellationFee] = useState(false);
 
   if (!order) {
     console.log('⚠️ OrderCard received null order');
@@ -65,8 +68,23 @@ const OrderCard = ({
         const status = await checkDriverStripeStatus(currentUser.id);
         setStripeStatus(status);
         
+        console.log('🔍 Stripe account status:', status);
+        
         if (!status.isConnected) {
           // Show Stripe setup modal
+          setShowStripeModal(true);
+          return;
+        }
+        
+        // Also check if the account is ready for payments
+        if (!status.isReadyForPayments) {
+          console.log('⚠️ Stripe account connected but not ready for payments:', {
+            chargesEnabled: status.chargesEnabled,
+            payoutsEnabled: status.payoutsEnabled,
+            detailsSubmitted: status.detailsSubmitted
+          });
+          
+          // Show Stripe setup modal to complete account setup
           setShowStripeModal(true);
           return;
         }
@@ -79,7 +97,7 @@ const OrderCard = ({
       }
     }
     
-    // If Stripe is connected or this is not a pending order, proceed with normal action
+    // If Stripe is connected and ready for payments, or this is not a pending order, proceed with normal action
     if (onPress) {
       onPress();
     }
@@ -95,6 +113,54 @@ const OrderCard = ({
         'Please go to your Profile screen to set up your payment account. You can find it in the bottom navigation.',
         [{ text: 'OK' }]
       );
+    }
+  };
+
+  const handleCancellationFeeRedemption = async () => {
+    try {
+      // Calculate cancellation fee (10% of order price)
+      const cancellationFee = price * 0.1;
+      
+      // Show the processing modal
+      setShowCancellationFeeModal(true);
+      setProcessingCancellationFee(true);
+      
+      try {
+        // Call the payment service to process cancellation fee
+        if (onStatusUpdate) {
+          onStatusUpdate('processing_cancellation_fee', null, true);
+        }
+        
+        // Process the cancellation fee payment using existing payment service
+        const customerPayment = await processCustomerPayment(
+          order.id,
+          order.userId,
+          cancellationFee
+        );
+        
+        // Transfer the cancellation fee to the driver
+        const driverTransfer = await transferFundsToDriver(
+          currentUser?.id,
+          cancellationFee,
+          order.id
+        );
+        
+        // Update order status to mark cancellation fee as processed
+        await updateOrderStatus(order.id, 'cancelled', currentUser?.id, null, true);
+        
+        // Close modal and reset state
+        setShowCancellationFeeModal(false);
+        setProcessingCancellationFee(false);
+        
+      } catch (error) {
+        console.error('Error processing cancellation fee:', error);
+        setProcessingCancellationFee(false);
+        // Keep modal open to show error, user can close manually
+      }
+    } catch (error) {
+      console.error('Error handling cancellation fee redemption:', error);
+      setShowCancellationFeeModal(false);
+      setProcessingCancellationFee(false);
     }
   };
 
@@ -447,8 +513,8 @@ const OrderCard = ({
         </View>
       )}
 
-      {/* Only show the action button if showOfferButton is true */}
-      {showOfferButton && onPress && (
+      {/* Only show the action button if showOfferButton is true AND order is not cancelled */}
+      {showOfferButton && onPress && order.status !== 'cancelled' && (
         <TouchableOpacity
           style={[
             styles.actionButton,
@@ -477,6 +543,40 @@ const OrderCard = ({
         </TouchableOpacity>
       )}
 
+      {/* Message Customer Button */}
+      {onChatPress && order.status !== 'cancelled' && (
+        <TouchableOpacity
+          style={styles.messageButton}
+          onPress={() => onChatPress({
+            orderId: order.id,
+            conversationId: null,
+            otherUserName: order.userName || 'Customer'
+          })}
+          disabled={processingPayment}
+        >
+          <Ionicons name="chatbubble-outline" size={16} color="#fff" style={{ marginRight: 6 }} />
+          <Text style={styles.actionButtonText}>Message Customer</Text>
+        </TouchableOpacity>
+      )}
+
+      {/* Cancellation Fee Redemption Button */}
+      {order.status === 'cancelled' && (
+        <TouchableOpacity
+          style={[styles.actionButton, styles.cancellationFeeButton]}
+          onPress={handleCancellationFeeRedemption}
+          disabled={processingPayment}
+        >
+          {processingPayment ? (
+            <View style={styles.loadingContainer}>
+              <ActivityIndicator size="small" color="#fff" />
+              <Text style={[styles.actionButtonText, styles.loadingText]}>Processing...</Text>
+            </View>
+          ) : (
+            <Text style={styles.actionButtonText}>Redeem Cancellation Fee</Text>
+          )}
+        </TouchableOpacity>
+      )}
+
       {showStripeModal && stripeStatus && (
         <StripeSetupModal
           visible={showStripeModal}
@@ -485,6 +585,71 @@ const OrderCard = ({
           onSetupPayment={handleSetupPayment}
         />
       )}
+
+      {/* Cancellation Fee Processing Modal */}
+      <Modal
+        visible={showCancellationFeeModal}
+        animationType="fade"
+        transparent={true}
+        onRequestClose={() => {
+          if (!processingCancellationFee) {
+            setShowCancellationFeeModal(false);
+          }
+        }}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContainer}>
+            <View style={styles.modalHeader}>
+              <View style={styles.modalTitleContainer}>
+                <Ionicons name="card-outline" size={24} color="#434fa8" />
+                <Text style={styles.modalTitle}>Cancellation Fee</Text>
+              </View>
+            </View>
+            
+            {/* Fee Information */}
+            <View style={styles.feeInfoContainer}>
+              <View style={styles.feeRow}>
+                <Ionicons name="information-circle-outline" size={20} color="#434fa8" />
+                <Text style={styles.feeInfoText}>
+                  Cancellation fee is 10% of order value
+                </Text>
+              </View>
+              <View style={styles.feeAmountContainer}>
+                <Text style={styles.feeAmountLabel}>Fee Amount:</Text>
+                <Text style={styles.feeAmountValue}>
+                  ${(price * 0.1).toFixed(2)}
+                </Text>
+              </View>
+            </View>
+            
+            <View style={styles.modalContent}>
+              {processingCancellationFee ? (
+                <View style={styles.modalLoadingContainer}>
+                  <ActivityIndicator size="large" color="#434fa8" />
+                  <Text style={styles.modalLoadingText}>Processing payment...</Text>
+                  <Text style={styles.modalLoadingSubtext}>
+                    Please wait while we process your cancellation fee
+                  </Text>
+                </View>
+              ) : (
+                <View style={styles.errorContainer}>
+                  <Ionicons name="alert-circle-outline" size={48} color="#ef4444" />
+                  <Text style={styles.errorTitle}>Payment Failed</Text>
+                  <Text style={styles.errorText}>
+                    There was an error processing your cancellation fee. Please try again.
+                  </Text>
+                  <TouchableOpacity
+                    style={styles.errorButton}
+                    onPress={() => setShowCancellationFeeModal(false)}
+                  >
+                    <Text style={styles.errorButtonText}>Close</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 };
@@ -690,6 +855,9 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: 'bold',
   },
+  cancellationFeeButton: {
+    backgroundColor: '#f59e0b', // Orange color for cancellation fee
+  },
   buttonDisabled: {
     opacity: 0.5,
   },
@@ -765,6 +933,138 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+  },
+  // Modal Styles
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  modalContainer: {
+    backgroundColor: '#fff',
+    borderRadius: 20,
+    width: '90%',
+    maxWidth: 400,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.2,
+    shadowRadius: 10,
+    elevation: 5,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingTop: 20,
+    paddingBottom: 10,
+  },
+  modalTitleContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  modalTitle: {
+    fontSize: 20,
+    fontWeight: 'bold',
+    color: '#333',
+    marginLeft: 8,
+  },
+  feeInfoContainer: {
+    paddingHorizontal: 20,
+    paddingBottom: 20,
+    borderBottomWidth: 1,
+    borderBottomColor: '#e5e7eb',
+  },
+  feeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  feeInfoText: {
+    fontSize: 14,
+    color: '#666',
+    marginLeft: 8,
+    lineHeight: 20,
+  },
+  feeAmountContainer: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    backgroundColor: '#f8f9fa',
+    padding: 12,
+    borderRadius: 8,
+  },
+  feeAmountLabel: {
+    fontSize: 14,
+    color: '#666',
+    fontWeight: '500',
+  },
+  feeAmountValue: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    color: '#434fa8',
+  },
+  modalContent: {
+    paddingHorizontal: 20,
+    paddingBottom: 20,
+    alignItems: 'center',
+  },
+  modalLoadingContainer: {
+    alignItems: 'center',
+    paddingVertical: 20,
+  },
+  modalLoadingText: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: '#333',
+    marginTop: 16,
+    marginBottom: 8,
+  },
+  modalLoadingSubtext: {
+    fontSize: 14,
+    color: '#666',
+    textAlign: 'center',
+    lineHeight: 20,
+  },
+  errorContainer: {
+    alignItems: 'center',
+    paddingVertical: 20,
+  },
+  errorTitle: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: '#ef4444',
+    marginTop: 16,
+    marginBottom: 8,
+  },
+  errorText: {
+    fontSize: 14,
+    color: '#666',
+    textAlign: 'center',
+    lineHeight: 20,
+    marginBottom: 20,
+  },
+  errorButton: {
+    backgroundColor: '#ef4444',
+    paddingVertical: 12,
+    paddingHorizontal: 24,
+    borderRadius: 8,
+  },
+  errorButtonText: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  messageButton: {
+    backgroundColor: '#434fa8', // Company blue color for messaging#434fa8
+    marginTop: 8, // Add space between action button and message button
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    alignItems: 'center',
+    flexDirection: 'row',
+    justifyContent: 'center',
   },
 });
 

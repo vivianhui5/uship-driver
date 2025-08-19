@@ -6,7 +6,7 @@ import { getAuth } from 'firebase/auth';
 import { getFirestore, doc, getDoc } from 'firebase/firestore';
 import { app } from '../config/firebase';
 
-const StripeConnectSetup = ({ visible, onClose, currentUser }) => {
+const StripeConnectSetup = ({ visible, onClose, currentUser, stripeStatus: propStripeStatus, checkingStripe: propCheckingStripe, onEditBankAccount }) => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [accountStatus, setAccountStatus] = useState(null);
@@ -16,9 +16,15 @@ const StripeConnectSetup = ({ visible, onClose, currentUser }) => {
 
   useEffect(() => {
     if (visible && currentUser?.id) {
-      checkAccountStatus();
+      if (propStripeStatus) {
+        // Use the status passed from parent component
+        setAccountStatus(propStripeStatus);
+      } else {
+        // Fallback to checking status ourselves
+        checkAccountStatus();
+      }
     }
-  }, [visible, currentUser]);
+  }, [visible, currentUser, propStripeStatus]);
 
   const checkAccountStatus = async () => {
     try {
@@ -59,11 +65,15 @@ const StripeConnectSetup = ({ visible, onClose, currentUser }) => {
     try {
       // Create Connect account
       const createConnectAccount = httpsCallable(functions, 'createConnectAccount');
-      await createConnectAccount({ driverId: currentUser.id, driverInfo: currentUser });
+      const accountResult = await createConnectAccount({ driverId: currentUser.id, driverInfo: currentUser });
+      
+      console.log('🔗 Stripe account result:', accountResult.data);
       
       // Create onboarding link
       const createConnectOnboardingLink = httpsCallable(functions, 'createConnectOnboardingLink');
       const result = await createConnectOnboardingLink({ driverId: currentUser.id });
+      
+      console.log('🔗 Stripe onboarding URL:', result.data.url);
       
       // Open the onboarding URL
       const supported = await Linking.canOpenURL(result.data.url);
@@ -73,19 +83,19 @@ const StripeConnectSetup = ({ visible, onClose, currentUser }) => {
         // Show instructions to user
         Alert.alert(
           'Setup Started',
-          'The Stripe verification page is now open in your browser. Follow these steps:\n\n' +
-          '1. Enter your personal information\n' +
-          '2. Add your bank account details\n' +
-          '3. Complete identity verification\n\n' +
-          'After completing the setup, return to the app.',
-          [{ text: 'Got it!' }]
+          'The Stripe verification page is now open in your browser. Complete the setup and return to the app to see your updated status.',
+          [{ 
+            text: 'Got it!',
+            onPress: () => {
+              // Close the modal
+              onClose();
+            }
+          }]
         );
+        
       } else {
         throw new Error('Unable to open setup link');
       }
-      
-      // Close the modal
-      onClose();
       
     } catch (error) {
       console.error('Error setting up Connect account:', error);
@@ -121,14 +131,9 @@ const StripeConnectSetup = ({ visible, onClose, currentUser }) => {
     }
   };
 
-  // Determine if user has an existing account
-  const hasExistingAccount = accountStatus?.isConnected && accountStatus?.accountId;
-  const isFullyEnabled = accountStatus?.status === 'enabled' && accountStatus?.chargesEnabled && accountStatus?.payoutsEnabled;
-
-  // Better logic to determine if user needs setup
-  const needsSetup = !accountStatus || !accountStatus.isConnected || !accountStatus.accountId;
-  const isPending = accountStatus?.isConnected && accountStatus?.status === 'pending';
-  const isComplete = accountStatus?.isConnected && accountStatus?.status === 'enabled' && accountStatus?.chargesEnabled && accountStatus?.payoutsEnabled;
+  // Simplified logic - if charges and payouts are enabled, setup is complete
+  const isComplete = accountStatus?.chargesEnabled && accountStatus?.payoutsEnabled;
+  const needsSetup = !accountStatus || !accountStatus.isConnected || !isComplete;
 
   return (
     <Modal
@@ -153,124 +158,94 @@ const StripeConnectSetup = ({ visible, onClose, currentUser }) => {
           </View>
 
           <ScrollView style={styles.modalContent} showsVerticalScrollIndicator={false}>
-            {accountStatus && (
-              <View style={[styles.statusContainer, { borderColor: getStatusColor(accountStatus.status) }]}>
-                <View style={[styles.statusDot, { backgroundColor: getStatusColor(accountStatus.status) }]} />
-                <Text style={[styles.statusText, { color: getStatusColor(accountStatus.status) }]}>
-                  {getStatusText(accountStatus.status)}
-                </Text>
+            {propCheckingStripe ? (
+              <View style={styles.loadingContainer}>
+                <ActivityIndicator size="large" color="#434fa8" />
+                <Text style={styles.loadingText}>Checking payment account status...</Text>
               </View>
-            )}
-
-            {isComplete ? (
-              <View style={styles.successContainer}>
-                <Ionicons name="checkmark-circle" size={48} color="#10b981" />
-                <Text style={styles.successText}>Your payment account is fully set up and ready to receive payments!</Text>
-                
-                <View style={styles.accountDetailsContainer}>
-                  <Text style={styles.accountDetailsTitle}>Account Details:</Text>
-                  <View style={styles.accountDetailRow}>
-                    <Text style={styles.accountDetailLabel}>Account ID:</Text>
-                    <Text style={styles.accountDetailValue}>{accountStatus?.accountId}</Text>
-                  </View>
-                  <View style={styles.accountDetailRow}>
-                    <Text style={styles.accountDetailLabel}>Charges Enabled:</Text>
-                    <Text style={[styles.accountDetailValue, { color: accountStatus?.chargesEnabled ? '#10b981' : '#ef4444' }]}>
-                      {accountStatus?.chargesEnabled ? 'Yes' : 'No'}
-                    </Text>
-                  </View>
-                  <View style={styles.accountDetailRow}>
-                    <Text style={styles.accountDetailLabel}>Payouts Enabled:</Text>
-                    <Text style={[styles.accountDetailValue, { color: accountStatus?.payoutsEnabled ? '#10b981' : '#ef4444' }]}>
-                      {accountStatus?.payoutsEnabled ? 'Yes' : 'No'}
-                    </Text>
-                  </View>
-                </View>
-              </View>
-            ) : (
+            ) : accountStatus ? (
               <>
-                <View style={styles.iconContainer}>
-                  <Ionicons name="wallet-outline" size={48} color="#434fa8" />
-                </View>
-                
-                <Text style={styles.heading}>
-                  {needsSetup ? 'Set Up Your Payment Account' : 'Complete Your Payment Setup'}
-                </Text>
-                
-                <Text style={styles.description}>
-                  {needsSetup 
-                    ? 'To receive payments for your deliveries, you\'ll need to set up a Stripe account. This process includes:'
-                    : 'Your payment account setup is incomplete. You need to finish the verification process to receive payments.'
-                  }
-                </Text>
-                
-                {needsSetup && (
-                  <View style={styles.stepsContainer}>
-                    <View style={styles.step}>
-                      <Ionicons name="person-outline" size={24} color="#434fa8" />
-                      <Text style={styles.stepText}>Verify your identity</Text>
-                    </View>
+
+
+                {isComplete ? (
+                  <View style={styles.successContainer}>
+                    <Ionicons name="checkmark-circle" size={48} color="#10b981" />
+                    <Text style={styles.successText}>Payment Setup Complete</Text>
+                    <Text style={styles.successSubtext}>Your account is ready to receive payments</Text>
                     
-                    <View style={styles.step}>
-                      <Ionicons name="card-outline" size={24} color="#434fa8" />
-                      <Text style={styles.stepText}>Add your bank account</Text>
-                    </View>
-                    
-                    <View style={styles.step}>
-                      <Ionicons name="shield-checkmark-outline" size={24} color="#434fa8" />
-                      <Text style={styles.stepText}>Complete verification</Text>
+                    <View style={styles.actionButtonsContainer}>
+                      <TouchableOpacity 
+                        style={styles.editAccountButton}
+                        onPress={() => {
+                          onClose();
+                          if (onEditBankAccount) {
+                            onEditBankAccount();
+                          }
+                        }}
+                      >
+                        <Ionicons name="pencil" size={20} color="#434fa8" />
+                        <Text style={styles.editAccountButtonText}>Edit Account</Text>
+                      </TouchableOpacity>
                     </View>
                   </View>
-                )}
-
-                {isPending && (
-                  <View style={styles.pendingContainer}>
-                    <Ionicons name="time-outline" size={24} color="#f59e0b" />
-                    <Text style={styles.pendingText}>
-                      Your account is pending verification. Please complete the remaining steps in your browser.
-                    </Text>
-                  </View>
-                )}
-
-                {error && (
-                  <View style={styles.errorContainer}>
-                    <Ionicons name="alert-circle-outline" size={24} color="#ef4444" />
-                    <Text style={styles.errorText}>{error}</Text>
+                ) : (
+                  <View style={styles.setupContainer}>
+                    <Ionicons name="wallet-outline" size={48} color="#434fa8" />
+                    <Text style={styles.setupText}>Payment Setup Required</Text>
+                    <Text style={styles.setupSubtext}>Complete your Stripe account setup to receive payments</Text>
+                    
+                    <View style={styles.actionButtonsContainer}>
+                      <TouchableOpacity 
+                        style={styles.setupButton}
+                        onPress={() => {
+                          console.log('🔴 Setup button pressed');
+                          handleSetupAccount();
+                        }}
+                        disabled={loading}
+                      >
+                        {loading ? (
+                          <ActivityIndicator size="small" color="#fff" />
+                        ) : (
+                          <>
+                            <Ionicons name="arrow-forward" size={20} color="#fff" />
+                            <Text style={styles.setupButtonText}>Complete Setup</Text>
+                          </>
+                        )}
+                      </TouchableOpacity>
+                    </View>
                   </View>
                 )}
               </>
+            ) : (
+              <View style={styles.setupContainer}>
+                <Ionicons name="wallet-outline" size={48} color="#434fa8" />
+                <Text style={styles.setupText}>Set Up Payment Account</Text>
+                <Text style={styles.setupSubtext}>Create your Stripe account to receive payments for deliveries</Text>
+                
+                <View style={styles.actionButtonsContainer}>
+                  <TouchableOpacity 
+                    style={styles.setupButton}
+                    onPress={() => {
+                      console.log('🔴 Start Setup button pressed');
+                      handleSetupAccount();
+                    }}
+                    disabled={loading}
+                  >
+                    {loading ? (
+                      <ActivityIndicator size="small" color="#fff" />
+                    ) : (
+                      <>
+                        <Ionicons name="arrow-forward" size={20} color="#fff" />
+                        <Text style={styles.setupButtonText}>Start Setup</Text>
+                      </>
+                    )}
+                  </TouchableOpacity>
+                </View>
+              </View>
             )}
           </ScrollView>
 
-          <View style={styles.modalFooter}>
-            {!isComplete && (
-              <TouchableOpacity
-                style={[styles.setupButton, loading && styles.setupButtonDisabled]}
-                onPress={handleSetupAccount}
-                disabled={loading}
-              >
-                {loading ? (
-                  <ActivityIndicator color="#fff" />
-                ) : (
-                  <>
-                    <Ionicons name="arrow-forward" size={20} color="#fff" />
-                    <Text style={styles.setupButtonText}>
-                      {needsSetup ? 'Start Setup' : 'Complete Setup'}
-                    </Text>
-                  </>
-                )}
-              </TouchableOpacity>
-            )}
-            
-            {isComplete && (
-              <TouchableOpacity
-                style={styles.closeButton}
-                onPress={onClose}
-              >
-                <Text style={styles.closeButtonText}>Close</Text>
-              </TouchableOpacity>
-            )}
-          </View>
+
         </View>
       </View>
     </Modal>
@@ -294,8 +269,8 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.25,
     shadowRadius: 4,
     elevation: 5,
-    maxHeight: '95%', // Increased to 95% to show almost all content
-    minHeight: '80%', // Added minimum height to ensure consistent sizing
+    maxHeight: '80%',
+    minHeight: '50%',
   },
   modalHeader: {
     flexDirection: 'row',
@@ -323,7 +298,7 @@ const styles = StyleSheet.create({
     width: 34,
   },
   modalContent: {
-    padding: 24,
+    padding: 20,
     flex: 1,
   },
   modalFooter: {
@@ -468,10 +443,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: '#434fa8',
-    paddingHorizontal: 24,
+    paddingHorizontal: 28,
     paddingVertical: 16,
     borderRadius: 12,
-    minHeight: 56,
+    flex: 1,
+    marginRight: 10,
+    shadowColor: '#000',
+    shadowOffset: {
+      width: 0,
+      height: 2,
+    },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 3,
   },
   setupButtonDisabled: {
     backgroundColor: '#ccc',
@@ -483,18 +467,81 @@ const styles = StyleSheet.create({
     marginLeft: 8,
   },
   closeButton: {
-    alignItems: 'center',
-    justifyContent: 'center',
     backgroundColor: '#f3f4f6',
-    paddingHorizontal: 24,
-    paddingVertical: 16,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
     borderRadius: 12,
-    minHeight: 56,
+    borderWidth: 1,
+    borderColor: '#d1d5db',
   },
   closeButtonText: {
-    fontSize: 18,
+    fontSize: 16,
     fontWeight: '600',
     color: '#6b7280',
+  },
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  loadingText: {
+    marginTop: 10,
+    fontSize: 16,
+    color: '#6b7280',
+  },
+  actionButtonsContainer: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    marginTop: 24,
+    width: '100%',
+    gap: 12,
+  },
+  successSubtext: {
+    fontSize: 16,
+    color: '#6b7280',
+    textAlign: 'center',
+    marginTop: 6,
+    marginBottom: 16,
+  },
+  setupSubtext: {
+    fontSize: 18,
+    color: '#6b7280',
+    textAlign: 'center',
+    marginTop: 8,
+    marginBottom: 20,
+  },
+  editAccountButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#e0e7ff',
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#c7d2fe',
+  },
+  editAccountButtonText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#434fa8',
+    marginLeft: 8,
+  },
+  setupContainer: {
+    padding: 20,
+    backgroundColor: '#f8f9fa',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#e5e7eb',
+    marginBottom: 16,
+  },
+  setupText: {
+    fontSize: 20,
+    color: '#333',
+    textAlign: 'center',
+    marginBottom: 20,
+    lineHeight: 26,
+    fontWeight: '600',
   },
 });
 

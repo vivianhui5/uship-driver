@@ -303,15 +303,8 @@ export const createConversationForOrder = async (orderId, customer, driver) => {
       orderId
     );
 
-    // Add initial message from the driver who accepted
-    const messageData = {
-      conversationId: existingConversationId,
-      senderId: driver.driverId,
-      senderName: driver.driverName,
-      message: `Hi! I've accepted your delivery order and will handle the pickup from ${customer.pickupAddress} to ${customer.destinationAddress}. Let me know when you're ready!`,
-    };
-
-    await sendCompleteMessage(messageData, existingConversationId);
+    // No initial message here - the detailed pickup time message will be sent from DeliveryScreen
+    // This prevents duplicate messages during order acceptance
 
     return existingConversationId;
   } catch (error) {
@@ -330,14 +323,21 @@ export const createConversationForOrder = async (orderId, customer, driver) => {
  * @param {Object} photoData - Photo data from camera (should include downloadURL from Firebase Storage)
  * @returns {Promise<string>} Message ID
  */
-export const sendDeliveryCompletionMessage = async (orderId, conversationId, driverId, driverName, customerId, photoData) => {
+export const sendDeliveryCompletionMessage = async (orderId, conversationId, driverId, driverName, customerId, photoData, flagReason = null) => {
   try {
     // Ensure all values are strings or numbers, no undefined/null
+    // Create message based on whether delivery was flagged
+    let messageText = '📦 Your order has been delivered! Here is proof of delivery. Please leave a review for your driver in My Packages screen.';
+    if (flagReason) {
+      const reasonText = flagReason === 'photo and driver' ? 'both the driver and photo location' : `the ${flagReason}`;
+      messageText = `📦 Your order has been delivered but flagged because ${reasonText} was too far from the delivery location.\n\nWe will look into this, and in the meantime please let us know if you did not receive your package.`;
+    }
+
     const deliveryMessage = {
       conversationId: String(conversationId),
       senderId: String(driverId),
       senderName: String(driverName || ''),
-      message: '📦 Your delivery has arrived! Here is proof of delivery.',
+      message: messageText,
       messageType: 'delivery_completion',
       orderId: String(orderId),
       driverId: String(driverId),
@@ -350,7 +350,9 @@ export const sendDeliveryCompletionMessage = async (orderId, conversationId, dri
       photoHeight: parseInt(photoData.height) || 0,
       photoSize: parseInt(photoData.size) || 0,
       createdAt: new Date().toISOString(),
-      readBy: { [String(driverId)]: true }
+      readBy: { [String(driverId)]: true },
+      flagged: !!flagReason,
+      flagReason: flagReason || null
     };
 
     const messageId = await sendMessage(deliveryMessage);

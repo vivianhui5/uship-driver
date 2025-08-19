@@ -491,6 +491,8 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     marginTop: 6,
     fontStyle: 'italic',
+    flex: 1,
+    flexWrap: 'wrap',
   },
   cameraIconContainer: {
     alignItems: 'center',

@@ -130,32 +130,55 @@ export const getConnectAccountStatus = async (driverId) => {
 
     console.log('🔍 getConnectAccountStatus called with driverId:', driverId);
 
-    const driverRef = doc(db, 'drivers', driverId);
-    const driverDoc = await getDoc(driverRef);
+    // Call the Firebase function to get full Stripe account status
+    const getConnectAccountStatusFunction = httpsCallable(functions, 'getConnectAccountStatus');
+    const result = await getConnectAccountStatusFunction({ driverId });
     
-    if (!driverDoc.exists()) {
-      throw new Error('Driver not found');
-    }
+    console.log('🔍 Firebase function result:', result.data);
     
-    const driverData = driverDoc.data();
-    const hasStripeAccount = !!driverData.stripeConnectAccountId && driverData.stripeConnectAccountId.trim() !== '';
-    
-    console.log('🔍 Driver data:', driverData);
-    console.log('🔍 stripeConnectAccountId:', driverData.stripeConnectAccountId);
-    console.log('🔍 hasStripeAccount:', hasStripeAccount);
-    
-    return {
-      isConnected: hasStripeAccount,
-      status: hasStripeAccount ? 'connected' : 'not_connected',
-      accountId: hasStripeAccount ? driverData.stripeConnectAccountId : null
-    };
+    return result.data;
   } catch (error) {
     console.error('Error getting Connect account status:', {
       error: error.message,
       stack: error.stack,
       driverId
     });
-    throw error;
+    
+    // Fallback to local check if Firebase function fails
+    try {
+      const driverRef = doc(db, 'drivers', driverId);
+      const driverDoc = await getDoc(driverRef);
+      
+      if (!driverDoc.exists()) {
+        throw new Error('Driver not found');
+      }
+      
+      const driverData = driverDoc.data();
+      const hasStripeAccount = !!driverData.stripeConnectAccountId && driverData.stripeConnectAccountId.trim() !== '';
+      
+      console.log('🔍 Fallback to local check - hasStripeAccount:', hasStripeAccount);
+      
+      return {
+        isConnected: hasStripeAccount,
+        status: hasStripeAccount ? 'connected' : 'not_connected',
+        accountId: hasStripeAccount ? driverData.stripeConnectAccountId : null,
+        isReadyForPayments: false, // Default to false for fallback
+        chargesEnabled: false,
+        payoutsEnabled: false,
+        detailsSubmitted: false
+      };
+    } catch (fallbackError) {
+      console.error('Fallback check also failed:', fallbackError);
+      return {
+        isConnected: false,
+        status: 'error',
+        accountId: null,
+        isReadyForPayments: false,
+        chargesEnabled: false,
+        payoutsEnabled: false,
+        detailsSubmitted: false
+      };
+    }
   }
 };
 
@@ -432,6 +455,8 @@ export const processCustomerPayment = async (orderId, customerId, amount) => {
     throw error;
   }
 };
+
+
 
 /**
  * Get transaction history for a connected account

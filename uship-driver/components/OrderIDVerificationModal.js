@@ -7,7 +7,10 @@ import {
   TextInput, 
   TouchableOpacity, 
   Alert,
-  ActivityIndicator
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -23,8 +26,9 @@ const OrderIDVerificationModal = ({
   const [attempts, setAttempts] = useState(0);
   const maxAttempts = 3;
 
-  // Get last 6 digits of order ID
-  const lastSixDigits = orderId ? orderId.slice(-6) : '';
+  // Get last 3 digits of order ID for verification
+  const lastThreeDigits = orderId ? orderId.slice(-3) : '';
+  const firstThreeDigits = orderId ? orderId.slice(0, 3) : '';
 
   const handleVerification = async () => {
     if (!inputOrderId.trim()) {
@@ -37,7 +41,7 @@ const OrderIDVerificationModal = ({
     // Simulate a small delay for better UX
     await new Promise(resolve => setTimeout(resolve, 500));
 
-    if (inputOrderId.trim() === lastSixDigits) {
+    if (inputOrderId.trim().toLowerCase() === lastThreeDigits.toLowerCase()) {
       // Success - reset state and call success callback
       setInputOrderId('');
       setAttempts(0);
@@ -83,15 +87,24 @@ const OrderIDVerificationModal = ({
       animationType="slide"
       onRequestClose={handleClose}
     >
-      <View style={styles.overlay}>
+      <KeyboardAvoidingView 
+        style={styles.overlay}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 20}
+      >
         <View style={styles.modalContainer}>
-          {/* Header */}
-          <View style={styles.header}>
-            <Text style={styles.title}>Verify Package Pickup</Text>
-            <TouchableOpacity onPress={handleClose} style={styles.closeButton}>
-              <Ionicons name="close" size={24} color="#666" />
-            </TouchableOpacity>
-          </View>
+          <ScrollView 
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={styles.scrollContent}
+            keyboardShouldPersistTaps="handled"
+          >
+            {/* Header */}
+            <View style={styles.header}>
+              <Text style={styles.title}>Verify Package Pickup</Text>
+              <TouchableOpacity onPress={handleClose} style={styles.closeButton}>
+                <Ionicons name="close" size={24} color="#666" />
+              </TouchableOpacity>
+            </View>
 
           {/* Instructions */}
           <View style={styles.instructionsContainer}>
@@ -100,31 +113,38 @@ const OrderIDVerificationModal = ({
               <Text style={styles.instructionsTitle}>Package Verification Required</Text>
             </View>
             <Text style={styles.instructionsText}>
-              To ensure you have the correct package, please enter the order ID that is handwritten or labeled/printed on the package.
+              Look for the package starting with these 3 characters: {firstThreeDigits}. Then enter the verification code: {lastThreeDigits}.
             </Text>
           </View>
 
           {/* Order Info */}
           <View style={styles.orderInfoContainer}>
             <View style={styles.orderInfoRow}>
-              <Text style={styles.orderInfoLabel}>Order Verification:</Text>
-              <Text style={styles.orderInfoValue}>{lastSixDigits || 'N/A'}</Text>
+              <Text style={styles.orderInfoLabel}>Order ID:</Text>
+              <Text style={styles.orderInfoValue}>{orderId || 'N/A'}</Text>
             </View>
-            <Text style={styles.testingNote}>Note: This display is for testing purposes</Text>
+            <View style={styles.orderInfoRow}>
+              <Text style={styles.orderInfoLabel}>First 3 characters:</Text>
+              <Text style={styles.orderInfoValue}>{firstThreeDigits || 'N/A'}</Text>
+            </View>
+            <View style={styles.orderInfoRow}>
+              <Text style={styles.orderInfoLabel}>Verification code:</Text>
+              <Text style={styles.orderInfoValue}>{lastThreeDigits || 'N/A'}</Text>
+            </View>
           </View>
 
                       {/* Input Field */}
-            <View style={styles.inputContainer}>
-              <Text style={styles.inputLabel}>Enter Order Verification</Text>
-              <TextInput
+          <View style={styles.inputContainer}>
+            <Text style={styles.inputLabel}>Enter Verification Code</Text>
+            <TextInput
               style={styles.textInput}
               value={inputOrderId}
               onChangeText={setInputOrderId}
-              placeholder="Enter 6-digit code"
+              placeholder="Enter verification code"
               placeholderTextColor="#999"
-              keyboardType="numeric"
               maxLength={6}
               autoFocus={true}
+              autoCapitalize="characters"
             />
           </View>
 
@@ -170,8 +190,9 @@ const OrderIDVerificationModal = ({
               Having trouble? Call BoxRides support for assistance.
             </Text>
           </View>
+          </ScrollView>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 };
@@ -191,6 +212,9 @@ const styles = StyleSheet.create({
     width: '90%',
     maxWidth: 400,
     maxHeight: '80%',
+  },
+  scrollContent: {
+    flexGrow: 1,
   },
   header: {
     flexDirection: 'row',
@@ -251,13 +275,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: '#333',
   },
-  testingNote: {
-    fontSize: 12,
-    color: '#999',
-    fontStyle: 'italic',
-    marginTop: 4,
-    textAlign: 'center',
-  },
+
   verificationNote: {
     fontSize: 13,
     color: '#666',

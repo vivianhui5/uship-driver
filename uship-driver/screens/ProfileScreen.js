@@ -20,7 +20,7 @@ import { useAuth } from '../context/AuthContext';
 import StripeConnectSetup from '../components/StripeConnectSetup';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { app } from '../config/firebase';
-import { testBackgroundLocationStatus, checkBackgroundLocationHealth, testStartBackgroundLocation, checkBackgroundLocationActivity } from '../services/locationService';
+
 
 export default function ProfileScreen({ currentUser, onLogout, navigation }) {
   const { refreshProfile } = useAuth();
@@ -39,6 +39,8 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
 
   // Stripe Connect modal state
   const [showStripeConnectModal, setShowStripeConnectModal] = useState(false);
+  const [stripeStatus, setStripeStatus] = useState(null);
+  const [checkingStripe, setCheckingStripe] = useState(false);
 
   const [balance, setBalance] = useState(null);
   const [loadingBalance, setLoadingBalance] = useState(true); // Start as true so loading shows immediately
@@ -80,23 +82,25 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
 
   const checkStripeAccountStatus = async () => {
     try {
+      setCheckingStripe(true);
       console.log('🔍 Checking Stripe account status for driver:', currentUser.id);
       
-      // Call Firebase Function to get real-time Stripe account status
-      const getDriverBalance = httpsCallable(functions, 'getDriverBalance');
-      const result = await getDriverBalance({ driverId: currentUser.id });
+      // Call Firebase Function to get real-time Stripe account verification status
+      const getDriverStripeStatus = httpsCallable(functions, 'getDriverStripeStatus');
+      const result = await getDriverStripeStatus({ driverId: currentUser.id });
       
-      console.log('🔍 Stripe account check result:', result.data);
+      console.log('🔍 Stripe account status check result:', result.data);
       
-      // Check if the user has a valid Stripe Connect account
-      // If getDriverBalance succeeds, it means they have a Stripe account
-      // If it fails with "No Stripe Connect account found", they don't have one
-      if (result.data && (result.data.available > 0 || result.data.pending > 0 || result.data.available === 0)) {
-        console.log('✅ Stripe Connect account found and active');
+      // Store the full Stripe status
+      setStripeStatus(result.data);
+      
+      // Check if the user has a fully verified Stripe Connect account
+      if (result.data.isConnected && result.data.isReadyForPayments) {
+        console.log('✅ Stripe Connect account fully verified and ready');
         setHasStripeAccount(true);
         console.log('✅ hasStripeAccount set to true');
       } else {
-        console.log('❌ No valid Stripe Connect account found');
+        console.log('❌ Stripe Connect account not fully verified:', result.data.message);
         setHasStripeAccount(false);
         console.log('❌ hasStripeAccount set to false');
       }
@@ -104,15 +108,12 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
     } catch (error) {
       console.log('❌ Error checking Stripe account status:', error.message);
       
-      // If the error specifically mentions no Stripe account, definitely set to false
-      if (error.message && error.message.includes('No Stripe Connect account found')) {
-        console.log('🔒 Confirmed: No Stripe Connect account');
-        setHasStripeAccount(false);
-      } else {
-        // For other errors, we can't determine, so assume no account
-        setHasStripeAccount(false);
-      }
+      // For any errors, assume account is not ready
+      setHasStripeAccount(false);
+      setStripeStatus(null);
       console.log('❌ hasStripeAccount set to false due to error');
+    } finally {
+      setCheckingStripe(false);
     }
   };
 
@@ -307,7 +308,9 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
       const updateDriverBankAccount = httpsCallable(functions, 'updateDriverBankAccount');
       const result = await updateDriverBankAccount({ driverId: currentUser.id });
       
-      // Open the Stripe Connect onboarding URL in the device's browser
+      console.log('🔗 Stripe account update URL:', result.data.url);
+      
+      // Open the Stripe Connect account update URL in the device's browser
       await Linking.openURL(result.data.url);
       
       console.log('✅ Bank account update URL opened');
@@ -355,6 +358,15 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
       day: 'numeric',
       year: 'numeric'
     });
+  };
+
+  const handleStripeModalClose = () => {
+    setShowStripeConnectModal(false);
+  };
+
+  const handleEditPaymentAccount = () => {
+    // Always open the modal first, regardless of status
+    setShowStripeConnectModal(true);
   };
 
   return (
@@ -445,22 +457,18 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
               
               <TouchableOpacity
             style={styles.actionButton} 
-            onPress={() => {
-              if (hasStripeAccount) {
-                handleUpdateBankAccount();
-              } else {
-                setShowStripeConnectModal(true);
-              }
-            }}
-            disabled={updatingBankAccount}
+            onPress={handleEditPaymentAccount}
+            disabled={updatingBankAccount || checkingStripe}
           >
             <Ionicons name="card-outline" size={20} color="#434fa8" />
             <Text style={styles.actionButtonText}>
               {updatingBankAccount 
                 ? 'Updating...' 
-                : hasStripeAccount 
-                  ? 'Edit Payment' 
-                  : 'Set Up Payment'
+                : checkingStripe
+                  ? 'Checking...'
+                  : stripeStatus?.isReadyForPayments 
+                    ? 'Edit Payment' 
+                    : 'Set Up Payment'
               }
             </Text>
               </TouchableOpacity>
@@ -506,69 +514,6 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
 
         {/* Logout Section */}
         <View style={styles.logoutSection}>
-          <TouchableOpacity
-            style={styles.testButton}
-            onPress={async () => {
-              try {
-                const result = await checkBackgroundLocationHealth();
-                Alert.alert(
-                  'Background Location Health Check',
-                  `Task Registered: ${result.taskRegistered}\nForeground Permission: ${result.permissions.foreground}\nBackground Permission: ${result.permissions.background}\nTask Running: ${result.taskRunning}\nActive Subscriptions: ${result.activeSubscriptions}\nLast Update: ${result.lastUpdate || 'Never'}`,
-                  [{ text: 'OK' }]
-                );
-              } catch (error) {
-                Alert.alert('Test Error', error.message);
-              }
-            }}
-          >
-            <Ionicons name="bug-outline" size={20} color="#ffffff" />
-            <Text style={styles.testButtonText}>Check Background Location</Text>
-          </TouchableOpacity>
-          
-          <TouchableOpacity
-            style={[styles.testButton, { backgroundColor: '#10b981', marginTop: 8 }]}
-            onPress={async () => {
-              try {
-                const result = await testStartBackgroundLocation();
-                Alert.alert(
-                  'Background Location Test',
-                  `Success: ${result.success}\nMessage: ${result.message}${result.orderId ? `\nTest Order: ${result.orderId}` : ''}`,
-                  [{ text: 'OK' }]
-                );
-              } catch (error) {
-                Alert.alert('Test Error', error.message);
-              }
-            }}
-          >
-            <Ionicons name="play-outline" size={20} color="#ffffff" />
-            <Text style={styles.testButtonText}>Start Test Background Location</Text>
-          </TouchableOpacity>
-          
-          <TouchableOpacity
-            style={[styles.testButton, { backgroundColor: '#8b5cf6', marginTop: 8 }]}
-            onPress={async () => {
-              try {
-                const result = await checkBackgroundLocationActivity();
-                const details = Object.entries(result.subscriptionDetails)
-                  .map(([orderId, details]) => 
-                    `Order ${orderId}:\n  Paused: ${details.paused}\n  Last Update: ${details.lastUpdate}\n  Source: ${details.locationSource || 'None'}`
-                  )
-                  .join('\n\n');
-                
-                Alert.alert(
-                  'Background Location Activity',
-                  `Task Registered: ${result.taskRegistered}\nTask Running: ${result.taskRunning}\nActive Subscriptions: ${result.activeSubscriptions}\n\nSubscription Details:\n${details || 'No active subscriptions'}`,
-                  [{ text: 'OK' }]
-                );
-              } catch (error) {
-                Alert.alert('Test Error', error.message);
-              }
-            }}
-          >
-            <Ionicons name="analytics-outline" size={20} color="#ffffff" />
-            <Text style={styles.testButtonText}>Check Background Activity</Text>
-          </TouchableOpacity>
-          
           <TouchableOpacity
             style={[styles.logoutButton, { backgroundColor: '#dc3545', borderWidth: 0 }]}
             onPress={onLogout}
@@ -671,8 +616,11 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
       {/* Stripe Connect Setup Modal */}
       <StripeConnectSetup
         visible={showStripeConnectModal}
-        onClose={() => setShowStripeConnectModal(false)}
+        onClose={handleStripeModalClose}
         currentUser={currentUser}
+        stripeStatus={stripeStatus}
+        checkingStripe={checkingStripe}
+        onEditBankAccount={handleUpdateBankAccount}
       />
     </SafeAreaView>
   );
@@ -921,28 +869,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     marginLeft: 8,
   },
-  testButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#434fa8',
-    padding: 16,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#e5e7eb',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 2,
-    elevation: 1,
-    marginBottom: 12, // Add some space below the test button
-  },
-  testButtonText: {
-    color: '#fff',
-    fontSize: 14,
-    fontWeight: '600',
-    marginLeft: 8,
-  },
+
 
   // Modal Styles
   modalOverlay: {
@@ -1010,6 +937,7 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: '#1f2937',
     backgroundColor: '#ffffff',
+    fontFamily: Platform.OS === 'ios' ? 'System' : 'Roboto',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.05,

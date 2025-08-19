@@ -62,6 +62,8 @@ export default function LoginScreen() {
   const [loading, setLoading] = useState(false);
   const [currentStep, setCurrentStep] = useState(1);
   const [showEmailExistsModal, setShowEmailExistsModal] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [showSignupPassword, setShowSignupPassword] = useState(false);
   
   const { login, signup, logout, currentUser, userProfile, loading: authLoading, refreshProfile, forceRefreshProfile } = useAuth();
   
@@ -356,16 +358,29 @@ export default function LoginScreen() {
         {!isSignUp && (
           <View style={styles.inputGroup}>
             <Text style={styles.label}>Password</Text>
-            <TextInput
-              style={styles.passwordInput}
-              placeholder="Enter your password"
-              placeholderTextColor="#999"
-              value={password}
-              onChangeText={setPassword}
-              secureTextEntry
-              returnKeyType="done"
-              onSubmitEditing={handleSubmit}
-            />
+            <View style={styles.passwordInputContainer}>
+              <TextInput
+                style={styles.passwordInput}
+                placeholder="Enter your password"
+                placeholderTextColor="#999"
+                value={password}
+                onChangeText={setPassword}
+                secureTextEntry={!showPassword}
+                returnKeyType="done"
+                onSubmitEditing={handleSubmit}
+              />
+              <TouchableOpacity
+                style={styles.eyeButton}
+                onPress={() => setShowPassword(!showPassword)}
+                activeOpacity={0.7}
+              >
+                <Ionicons 
+                  name={showPassword ? "eye-off" : "eye"} 
+                  size={20} 
+                  color="#666" 
+                />
+              </TouchableOpacity>
+            </View>
           </View>
         )}
 
@@ -544,16 +559,29 @@ export default function LoginScreen() {
 
         <View style={styles.inputGroup}>
           <Text style={styles.label}>Password</Text>
-          <TextInput
-            style={styles.passwordInput}
-            placeholder="Create a password"
-            placeholderTextColor="#999"
-            value={password}
-            onChangeText={setPassword}
-            secureTextEntry
-            returnKeyType="done"
-            onSubmitEditing={handleSubmit}
-          />
+          <View style={styles.passwordInputContainer}>
+            <TextInput
+              style={styles.passwordInput}
+              placeholder="Create a password"
+              placeholderTextColor="#999"
+              value={password}
+              onChangeText={setPassword}
+              secureTextEntry={!showSignupPassword}
+              returnKeyType="done"
+              onSubmitEditing={handleSubmit}
+            />
+            <TouchableOpacity
+              style={styles.eyeButton}
+              onPress={() => setShowSignupPassword(!showSignupPassword)}
+              activeOpacity={0.7}
+            >
+              <Ionicons 
+                name={showSignupPassword ? "eye-off" : "eye"} 
+                size={20} 
+                color="#666" 
+              />
+            </TouchableOpacity>
+          </View>
           <Text style={styles.passwordHint}>
             Must be at least 6 characters long
           </Text>
@@ -585,7 +613,7 @@ export default function LoginScreen() {
             {loading ? (
               <View style={styles.loadingButtonContent}>
                 <ActivityIndicator color="white" size="small" />
-                <Text style={styles.submitButtonText}>Creating Account...</Text>
+                <Text style={styles.submitButtonText}>Creating...</Text>
               </View>
             ) : (
               <Text style={styles.submitButtonText}>Create Account</Text>
@@ -856,21 +884,38 @@ const styles = StyleSheet.create({
     color: '#1a1a1a',
     minHeight: 50,
     textAlignVertical: 'center',
+    fontFamily: Platform.OS === 'ios' ? 'System' : 'Roboto',
   },
   // Special styling for password inputs to prevent iOS weirdness
   passwordInput: {
-    backgroundColor: '#f8f9fa',
+    backgroundColor: 'transparent',
     paddingHorizontal: 18,
     paddingVertical: 16,
     borderRadius: 14,
-    borderWidth: 1,
-    borderColor: '#e0e0e0',
+    borderWidth: 0,
     fontSize: 16,
     color: '#1a1a1a',
     minHeight: 50,
     textAlignVertical: 'center',
+    fontFamily: Platform.OS === 'ios' ? 'System' : 'Roboto',
     // iOS-specific fixes
     textContentType: 'none', // Prevents iOS from trying to autofill
+    flex: 1,
+  },
+  passwordInputContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#f8f9fa',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#e0e0e0',
+    minHeight: 50,
+  },
+  eyeButton: {
+    paddingHorizontal: 16,
+    paddingVertical: 16,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   passwordHint: {
     fontSize: 14,
@@ -907,7 +952,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     borderRadius: 16,
     alignItems: 'center',
-    minWidth: 140, // Consistent width for both states
+    minWidth: 160, // Increased for loading state
+    maxWidth: 160, // Fixed width to prevent expansion
     shadowColor: '#434fa8',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.2,
@@ -923,6 +969,12 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontSize: 16,
     fontWeight: '600',
+  },
+  loadingButtonContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
   },
 
   // Button Row for step 2 and 3

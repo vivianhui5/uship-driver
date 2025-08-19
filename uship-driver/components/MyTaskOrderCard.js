@@ -7,6 +7,7 @@ import { startLiveLocationSharing, stopLiveLocationSharing, pauseLiveLocationSha
 import { sendCompleteMessage, createOrFindConversation, sendDeliveryCompletionMessage } from '../services/messagingService';
 import { uploadDeliveryPhoto } from '../services/photoService';
 import { formatDate } from '../utils/dateUtils';
+import { calculateHaversineDistance } from '../utils/distanceUtils';
 import DeliveryPhotoCamera from './DeliveryPhotoCamera';
 import OrderIDVerificationModal from './OrderIDVerificationModal';
 
@@ -31,6 +32,7 @@ const MyTaskOrderCard = ({
   const [showCamera, setShowCamera] = useState(false);
   const [deliveryPhoto, setDeliveryPhoto] = useState(null);
   const [showOrderIDModal, setShowOrderIDModal] = useState(false);
+  const [currentLocation, setCurrentLocation] = useState(null);
 
 
 
@@ -55,6 +57,8 @@ const MyTaskOrderCard = ({
         return 'car-outline';
       case 'delivered':
         return 'checkmark-done-circle-outline';
+      case 'cancelled':
+        return 'close-circle-outline';
       default:
         return 'help-circle-outline';
     }
@@ -64,12 +68,14 @@ const MyTaskOrderCard = ({
     switch (status) {
       case 'pending':
         return '#FF9500';
-          case 'accepted':
-      return '#434fa8';
+      case 'accepted':
+        return '#434fa8';
       case 'on-the-way':
         return '#28a745';
       case 'delivered':
         return '#34C759';
+      case 'cancelled':
+        return '#dc3545';
       default:
         return '#666';
     }
@@ -258,6 +264,18 @@ const MyTaskOrderCard = ({
     try {
       // If this is delivery completion, show camera first
       if (newStatus === 'delivered' && order.status === 'on-the-way') {
+        try {
+          // Get current location for distance checking
+          const location = await getCurrentLocation();
+          if (location) {
+            setCurrentLocation({
+              latitude: location.latitude,
+              longitude: location.longitude,
+            });
+          }
+        } catch (error) {
+          console.error('Error getting current location:', error);
+        }
         setShowCamera(true);
         return; // Don't proceed with status update yet
       }
@@ -407,8 +425,37 @@ const MyTaskOrderCard = ({
         return;
       }
 
-      // Update order status to delivered
-      await updateOrderStatus(order.id, 'delivered', currentUser.id);
+      // Check if delivery should be flagged based on distance
+      let flagReason = null;
+      if (photoData.location && order.destinationCoords) {
+        const photoDistance = calculateHaversineDistance(
+          photoData.location.latitude,
+          photoData.location.longitude,
+          order.destinationCoords.lat,
+          order.destinationCoords.lon
+        );
+        
+        const driverDistance = calculateHaversineDistance(
+          currentLocation?.latitude || 0,
+          currentLocation?.longitude || 0,
+          order.destinationCoords.lat,
+          order.destinationCoords.lon
+        );
+        
+        const photoTooFar = photoDistance > 0.1; // 0.1 miles
+        const driverTooFar = driverDistance > 0.1; // 0.1 miles
+        
+        if (photoTooFar && driverTooFar) {
+          flagReason = 'photo and driver';
+        } else if (photoTooFar) {
+          flagReason = 'photo';
+        } else if (driverTooFar) {
+          flagReason = 'driver';
+        }
+      }
+      
+      // Update order status to delivered and add flag if needed
+      await updateOrderStatus(order.id, 'delivered', currentUser.id, flagReason);
 
       // Send delivery completion message with uploaded photo data
       if (conversationId) {
@@ -420,7 +467,8 @@ const MyTaskOrderCard = ({
             currentUser.id,
             currentUser.username,
             order.userId,
-            uploadedPhotoData
+            uploadedPhotoData,
+            flagReason
           );
           console.log('✅ Delivery completion message sent successfully:', messageId);
         } catch (messageError) {
@@ -456,7 +504,8 @@ const MyTaskOrderCard = ({
               currentUser.id,
               currentUser.username,
               order.userId,
-              uploadedPhotoData
+              uploadedPhotoData,
+              flagReason
             );
             console.log('✅ Delivery completion message sent successfully:', messageId);
           } else {

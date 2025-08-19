@@ -102,6 +102,75 @@ exports.transferToDriver = functions.https.onCall(async (data, context) => {
   }
 });
 
+// Get driver's Stripe Connect account status and verification
+exports.getDriverStripeStatus = functions.https.onCall(async (data, context) => {
+  if (!context.auth) {
+    throw new functions.https.HttpsError('unauthenticated', 'User must be authenticated');
+  }
+
+  const { driverId } = data;
+
+  try {
+    // Get driver data
+    const driverDoc = await db.collection('drivers').doc(driverId).get();
+    if (!driverDoc.exists) {
+      throw new functions.https.HttpsError('not-found', 'Driver not found');
+    }
+    const driverData = driverDoc.data();
+
+    if (!driverData.stripeConnectAccountId) {
+      return { 
+        isConnected: false, 
+        accountId: null, 
+        status: 'not_connected',
+        message: 'No Stripe Connect account found'
+      };
+    }
+
+    // Get the actual Stripe account details to check verification status
+    const account = await stripe.accounts.retrieve(driverData.stripeConnectAccountId);
+    
+    console.log('Stripe account status check:', {
+      accountId: account.id,
+      status: account.status,
+      chargesEnabled: account.charges_enabled,
+      payoutsEnabled: account.payouts_enabled,
+      detailsSubmitted: account.details_submitted
+    });
+
+    // Check if account is ready to receive payments and get payouts
+    // An account is ready for payments as long as charges and payouts are enabled
+    // The account status can be various values but doesn't affect payment readiness
+    const isReadyForPayments = account.charges_enabled && account.payouts_enabled;
+
+    return {
+      isConnected: true,
+      accountId: account.id,
+      status: account.status,
+      chargesEnabled: account.charges_enabled,
+      payoutsEnabled: account.payouts_enabled,
+      detailsSubmitted: account.details_submitted,
+      isReadyForPayments: isReadyForPayments,
+      message: isReadyForPayments ? 'Account ready for payments and payouts' : 'Account needs charges and payouts enabled'
+    };
+
+  } catch (error) {
+    console.error('Error checking Stripe account status:', error);
+    
+    // If the error is about account not found, return not connected
+    if (error.message && error.message.includes('No such account')) {
+      return { 
+        isConnected: false, 
+        accountId: null, 
+        status: 'not_found',
+        message: 'Stripe account not found'
+      };
+    }
+    
+    throw new functions.https.HttpsError('internal', error.message);
+  }
+});
+
 // Get driver's Stripe Connect account balance
 exports.getDriverBalance = functions.https.onCall(async (data, context) => {
   if (!context.auth) {
@@ -116,6 +185,7 @@ exports.getDriverBalance = functions.https.onCall(async (data, context) => {
     if (!driverDoc.exists) {
       throw new functions.https.HttpsError('not-found', 'Driver not found');
     }
+
     const driverData = driverDoc.data();
 
     if (!driverData.stripeConnectAccountId) {
@@ -315,7 +385,30 @@ exports.createConnectAccount = functions.https.onCall(async (data, context) => {
     }
     const driverData = driverDoc.data();
 
-    // Create Stripe Connect account
+    // Check if driver already has a Stripe account
+    if (driverData.stripeConnectAccountId) {
+      console.log('Driver already has Stripe account:', driverData.stripeConnectAccountId);
+      
+      // Verify the existing account still exists in Stripe
+      try {
+        const existingAccount = await stripe.accounts.retrieve(driverData.stripeConnectAccountId);
+        console.log('Existing Stripe account found:', existingAccount.id);
+        
+        // Update the status in our database
+        await db.collection('drivers').doc(driverId).update({
+          stripeAccountStatus: existingAccount.charges_enabled && existingAccount.payouts_enabled ? 'enabled' : 'pending',
+          updatedAt: admin.firestore.FieldValue.serverTimestamp()
+        });
+        
+        return { accountId: existingAccount.id, existing: true };
+      } catch (stripeError) {
+        console.log('Existing account not found in Stripe, creating new one');
+        // Account doesn't exist in Stripe, so we'll create a new one
+      }
+    }
+
+    // Create new Stripe Connect account
+    console.log('Creating new Stripe Connect account for driver:', driverId);
     const account = await stripe.accounts.create({
       country: 'US',
       email: driverData.email,
@@ -332,6 +425,8 @@ exports.createConnectAccount = functions.https.onCall(async (data, context) => {
       }
     });
 
+    console.log('New Stripe account created:', account.id);
+
     // Update driver document with Connect account ID
     await db.collection('drivers').doc(driverId).update({
       stripeConnectAccountId: account.id,
@@ -339,7 +434,7 @@ exports.createConnectAccount = functions.https.onCall(async (data, context) => {
       updatedAt: admin.firestore.FieldValue.serverTimestamp()
     });
 
-    return { accountId: account.id };
+    return { accountId: account.id, existing: false };
 
   } catch (error) {
     console.error('Error creating Connect account:', error);
@@ -407,13 +502,12 @@ exports.updateDriverBankAccount = functions.https.onCall(async (data, context) =
       throw new functions.https.HttpsError('failed-precondition', 'No Stripe Connect account found');
     }
 
-    // Create account link for updating external account
+    // Create account link for updating existing account
     const accountLink = await stripe.accountLinks.create({
       account: driverData.stripeConnectAccountId,
       refresh_url: 'https://uship.com/reauth',
       return_url: 'https://uship.com/return',
-      type: 'account_onboarding',
-      collect: 'currently_due'
+      type: 'account_update'
     });
 
     return {
@@ -423,6 +517,48 @@ exports.updateDriverBankAccount = functions.https.onCall(async (data, context) =
 
   } catch (error) {
     console.error('Error updating external account:', error);
+    throw new functions.https.HttpsError('internal', error.message);
+  }
+});
+
+// Refresh Stripe account status for a driver
+exports.refreshStripeAccountStatus = functions.https.onCall(async (data, context) => {
+  if (!context.auth) {
+    throw new functions.https.HttpsError('unauthenticated', 'User must be authenticated');
+  }
+
+  const { driverId } = data;
+
+  try {
+    // Get driver data
+    const driverDoc = await db.collection('drivers').doc(driverId).get();
+    if (!driverDoc.exists) {
+      throw new functions.https.HttpsError('not-found', 'Driver not found');
+    }
+    const driverData = driverDoc.data();
+
+    if (!driverData.stripeConnectAccountId) {
+      throw new functions.https.HttpsError('failed-precondition', 'No Stripe Connect account found');
+    }
+
+    // Retrieve the latest account status from Stripe
+    const account = await stripe.accounts.retrieve(driverData.stripeConnectAccountId);
+    
+    // Update the driver document with the latest status
+    await db.collection('drivers').doc(driverId).update({
+      stripeAccountStatus: account.charges_enabled && account.payouts_enabled ? 'enabled' : 'pending',
+      updatedAt: admin.firestore.FieldValue.serverTimestamp()
+    });
+
+    return {
+      accountId: account.id,
+      chargesEnabled: account.charges_enabled,
+      payoutsEnabled: account.payouts_enabled,
+      status: account.charges_enabled && account.payouts_enabled ? 'enabled' : 'pending'
+    };
+
+  } catch (error) {
+    console.error('Error refreshing Stripe account status:', error);
     throw new functions.https.HttpsError('internal', error.message);
   }
 });

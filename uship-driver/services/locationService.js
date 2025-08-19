@@ -302,12 +302,17 @@ export const startLiveLocationSharing = async (orderId, driverId) => {
     );
 
     // Store subscription for this order
-    activeSubscriptions[orderId] = {
-      subscription,
-      driverId,
-      paused: false,
-      startedAt: new Date().toISOString()
-    };
+    if (subscription) {
+      activeSubscriptions[orderId] = {
+        subscription,
+        driverId,
+        paused: false,
+        startedAt: new Date().toISOString()
+      };
+    } else {
+      console.warn('⚠️ No subscription created for order:', orderId);
+      throw new Error('Failed to create location subscription');
+    }
 
     // Also start background location updates for persistent tracking
     console.log('🌙 Starting background location updates for persistent tracking...');
@@ -343,20 +348,33 @@ export const startLiveLocationSharing = async (orderId, driverId) => {
  */
 export const stopLiveLocationSharing = async (orderId) => {
   try {
+    console.log('🛑 Stopping location sharing for order:', orderId);
+    
     // Remove location from order
     await updateDoc(doc(db, 'orders', orderId), {
       driverLocation: null
     });
     
     // Stop location subscription
-    if (activeSubscriptions[orderId]) {
-      await activeSubscriptions[orderId].subscription.remove();
+    if (activeSubscriptions[orderId] && activeSubscriptions[orderId].subscription) {
+      try {
+        await activeSubscriptions[orderId].subscription.remove();
+        console.log('✅ Subscription removed successfully for order:', orderId);
+      } catch (removeError) {
+        console.warn('⚠️ Error removing subscription (may already be removed):', removeError);
+      }
       delete activeSubscriptions[orderId];
+    } else if (activeSubscriptions[orderId]) {
+      // Subscription object exists but subscription is undefined/null
+      console.warn('⚠️ Subscription object found but subscription is null/undefined for order:', orderId);
+      delete activeSubscriptions[orderId];
+    } else {
+      console.log('ℹ️ No subscription found for order:', orderId);
     }
 
     return true;
   } catch (error) {
-    console.error('Error stopping location sharing:', error);
+    console.error('❌ Error stopping location sharing:', error);
     throw error;
   }
 };
@@ -369,7 +387,7 @@ export const pauseLiveLocationSharing = async (orderId) => {
   try {
     console.log('⏸️ Pausing location sharing for order:', orderId);
     
-    if (activeSubscriptions[orderId]) {
+    if (activeSubscriptions[orderId] && activeSubscriptions[orderId].subscription) {
       activeSubscriptions[orderId].paused = true;
       console.log('✅ Location sharing paused for order:', orderId);
       
@@ -378,6 +396,8 @@ export const pauseLiveLocationSharing = async (orderId) => {
         locationSharingPaused: true,
         lastLocationUpdate: new Date().toISOString()
       });
+    } else {
+      console.warn('⚠️ No valid subscription found for order:', orderId);
     }
   } catch (error) {
     console.error('❌ Error pausing location sharing:', error);
@@ -394,7 +414,7 @@ export const resumeLiveLocationSharing = async (orderId, driverId) => {
   try {
     console.log('▶️ Resuming location sharing for order:', orderId);
     
-    if (activeSubscriptions[orderId]) {
+    if (activeSubscriptions[orderId] && activeSubscriptions[orderId].subscription) {
       activeSubscriptions[orderId].paused = false;
       console.log('✅ Location sharing resumed for order:', orderId);
       
@@ -403,6 +423,8 @@ export const resumeLiveLocationSharing = async (orderId, driverId) => {
         locationSharingPaused: false,
         lastLocationUpdate: new Date().toISOString()
       });
+    } else {
+      console.warn('⚠️ No valid subscription found for order:', orderId);
     }
   } catch (error) {
     console.error('❌ Error resuming location sharing:', error);

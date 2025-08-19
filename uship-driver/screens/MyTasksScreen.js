@@ -133,7 +133,11 @@ export default function MyTasksScreen() {
       console.log('📦 ALL DRIVER ORDERS:', JSON.stringify(allDriverOrders, null, 2));
       
       // Separate current and delivered orders
-      const current = allDriverOrders.filter(order => order.status !== 'delivered');
+      // Include cancelled orders in current (active) tab, but exclude them if cancellation fee was processed
+      const current = allDriverOrders.filter(order => 
+        order.status !== 'delivered' && 
+        !(order.status === 'cancelled' && order.cancellationFeeProcessed)
+      );
       const delivered = allDriverOrders.filter(order => order.status === 'delivered');
 
       console.log('📊 Order filtering results:', {
@@ -148,7 +152,8 @@ export default function MyTasksScreen() {
       const sortedCurrent = current.sort((a, b) => {
         const statusPriority = {
           'on-the-way': 0,
-          'accepted': 1
+          'accepted': 1,
+          'cancelled': 2
         };
         return statusPriority[a.status] - statusPriority[b.status];
       });
@@ -277,7 +282,7 @@ export default function MyTasksScreen() {
     }
   };
 
-  const handleOrderStatusUpdate = async (orderId, newStatus) => {
+  const handleOrderStatusUpdate = async (orderId, newStatus, flagReason = null, cancellationFeeProcessed = false) => {
     try {
       console.log('🔄 Starting order status update:', {
         orderId,
@@ -436,6 +441,18 @@ export default function MyTasksScreen() {
             return newSet;
           });
         }
+      }
+
+      // Handle cancellation fee processing
+      if (cancellationFeeProcessed) {
+        console.log('💰 Cancellation fee processed, updating order:', {
+          orderId,
+          timestamp: new Date().toISOString()
+        });
+        
+        // Update order to mark cancellation fee as processed
+        await updateOrderStatus(orderId, 'cancelled', userProfile.id, null, true);
+        console.log('✅ Order marked with cancellation fee processed');
       }
       
       // Reload orders to reflect the new status

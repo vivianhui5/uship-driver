@@ -640,24 +640,45 @@ export default function DeliveryScreen() {
       
       console.log('🔍 Using driver ID:', driverId);
       
-      // Simply check if stripeConnectAccountId exists in the driver's database record
-      const { getConnectAccountStatus } = await import('../services/paymentService');
-      const stripeStatus = await getConnectAccountStatus(driverId);
-      
-      const hasStripeAccount = !!stripeStatus.isConnected;
-      
-      console.log('🔍 Stripe account check result:', { hasStripeAccount, accountId: stripeStatus.accountId });
-      
-      if (!hasStripeAccount) {
-        // Show payment setup required modal
-        console.log('❌ No Stripe account found - showing payment setup modal');
+      // Do a Stripe-verified check to ensure account is fully verified and ready
+      try {
+        const getDriverStripeStatus = httpsCallable(functions, 'getDriverStripeStatus');
+        const result = await getDriverStripeStatus({ driverId });
+        
+        console.log('🔍 Stripe account status check result:', result.data);
+        
+        // Check if account is ready to receive payments
+        const isReadyForPayments = result.data.isReadyForPayments;
+        
+        console.log('🔍 Stripe account payment readiness:', { 
+          isReadyForPayments, 
+          status: result.data.status,
+          chargesEnabled: result.data.chargesEnabled,
+          payoutsEnabled: result.data.payoutsEnabled,
+          detailsSubmitted: result.data.detailsSubmitted
+        });
+        
+        if (!isReadyForPayments) {
+          // Show payment setup required modal
+          console.log('❌ Stripe account not ready for payments - showing payment setup modal');
+          console.log('❌ Account status:', result.data.message);
+          setPendingOrder(order);
+          setShowPaymentSetupModal(true);
+          return;
+        }
+        
+        console.log('✅ Stripe account ready to receive payments');
+        
+      } catch (stripeError) {
+        console.log('❌ Stripe verification failed:', stripeError.message);
+        
+        // Show payment setup required modal for any Stripe errors
         setPendingOrder(order);
         setShowPaymentSetupModal(true);
         return;
       }
       
-      // If Stripe account exists, proceed with order acceptance
-      console.log('✅ Stripe account verified, proceeding with order acceptance');
+      // Stripe account is now verified, proceed with order acceptance
       
       // If this is a bundle, pass the entire bundle info
       if (order.bundleInfo?.type === 'bundle') {
@@ -708,12 +729,18 @@ export default function DeliveryScreen() {
               bundleInfo: {
                 ...selectedOrder.bundleInfo,
                 type: 'bundle'
-              }
+              },
+              pickupDate: negotiationData.pickupDate,
+              pickupTime: negotiationData.pickupTime
             });
           }
         } else {
           // Accept as-is - either whole bundle or individual order
-          await handleAcceptOrder(selectedOrder);
+          await handleAcceptOrder({
+            ...selectedOrder,
+            pickupDate: negotiationData.pickupDate,
+            pickupTime: negotiationData.pickupTime
+          });
         }
       }
       
@@ -764,6 +791,8 @@ export default function DeliveryScreen() {
             driverEmail: userProfile?.email,
             driverPhone: userProfile?.phoneNumber,
             acceptedAt: Timestamp.fromDate(new Date()),
+            pickupDate: order.pickupDate, // Include pickup date
+            pickupTime: order.pickupTime, // Include pickup time
             bundleInfo: {
               isBundled: true,
               bundleKey: bundleKey,
@@ -787,7 +816,12 @@ export default function DeliveryScreen() {
                 pickupAddress: bundledOrder.pickupAddress,
                 destinationAddress: bundledOrder.destinationAddress
               },
-              driverInfo
+              driverInfo,
+              {
+                ...bundledOrder,
+                pickupDate: order.pickupDate, // Use the pickup date/time from the main order
+                pickupTime: order.pickupTime
+              }
             );
           } catch (conversationError) {
             console.error(`❌ Error creating conversation for bundled order ${bundledOrder.id}:`, conversationError);
@@ -817,6 +851,8 @@ export default function DeliveryScreen() {
           driverEmail: userProfile?.email,
           driverPhone: userProfile?.phoneNumber,
           acceptedAt: Timestamp.fromDate(new Date()),
+          pickupDate: order.pickupDate, // Include pickup date
+          pickupTime: order.pickupTime, // Include pickup time
           orderType: 'individual', // Add type as an attribute
           // Preserve original order data
           bidPrice: order.bidPrice,
@@ -855,7 +891,8 @@ export default function DeliveryScreen() {
             pickupAddress: order.pickupAddress,
             destinationAddress: order.destinationAddress
           },
-          driverInfo
+          driverInfo,
+          order // Pass the full order object for pickup date/time
         );
 
         Alert.alert(
@@ -894,7 +931,7 @@ export default function DeliveryScreen() {
   };
 
   // Local function to handle conversation creation
-  const handleConversationCreation = async (orderId, customer, driver) => {
+  const handleConversationCreation = async (orderId, customer, driver, order) => {
     try {
       const conversationId = await createConversationForOrder(
         orderId,
@@ -903,11 +940,26 @@ export default function DeliveryScreen() {
       );
 
       // Add initial message from the driver who accepted
+      const pickupDate = order.pickupDate ? new Date(order.pickupDate) : null;
+      const pickupTimeText = order.pickupTime || 'a time we can discuss';
+      
+      let pickupMessage = '';
+      if (pickupDate && pickupTimeText) {
+        const dateStr = pickupDate.toLocaleDateString('en-US', { 
+          weekday: 'long', 
+          month: 'long', 
+          day: 'numeric' 
+        });
+        pickupMessage = `I will pick up on ${dateStr} during ${pickupTimeText}.`;
+      } else {
+        pickupMessage = `I will pick up at a time we can discuss.`;
+      }
+      
       const messageData = {
         conversationId: conversationId,
         senderId: driver.driverId,
         senderName: driver.driverName,
-        message: `Hi! I've accepted your delivery order and will handle the pickup from ${customer.pickupAddress} to ${customer.destinationAddress}. Let's discuss a pick up time!'`,
+        message: `Hi! I've accepted your delivery order and will handle the pickup from ${customer.pickupAddress} to ${customer.destinationAddress}. ${pickupMessage} Please leave your package at the door before the pickup time or be ready to handoff. Let me know if you have any specific instructions for pickup or where I can find the package.`,
       };
 
       await sendCompleteMessage(messageData, conversationId);
@@ -971,6 +1023,16 @@ export default function DeliveryScreen() {
         }}
         onPress={handleNegotiateOrder}
         onNavigateToProfile={() => navigation.navigate('Profile')}
+        driverRoute={{
+          start: selectedStart?.coords ? {
+            latitude: selectedStart.coords.lat,
+            longitude: selectedStart.coords.lng
+          } : null,
+          end: selectedDestination?.coords ? {
+            latitude: selectedDestination.coords.lat,
+            longitude: selectedDestination.coords.lng
+          } : null
+        }}
       />
     );
   };

@@ -510,12 +510,14 @@ export const getOrderPaymentStatus = async (orderId) => {
   }
 };
 
-export const updateOrderStatus = async (orderId, status, driverId) => {
+export const updateOrderStatus = async (orderId, status, driverId, flagReason = null, cancellationFeeProcessed = false) => {
   try {
     console.log('🔄 Starting order status update:', {
       orderId,
       status,
-      driverId
+      driverId,
+      flagReason,
+      cancellationFeeProcessed
     });
 
     const orderRef = doc(db, 'orders', orderId);
@@ -547,6 +549,19 @@ export const updateOrderStatus = async (orderId, status, driverId) => {
       status,
       updatedAt: serverTimestamp()
     };
+
+    // Add flag reason if provided
+    if (flagReason) {
+      updates.flagged = true;
+      updates.flagReason = flagReason;
+      updates.flaggedAt = serverTimestamp();
+    }
+
+    // Add cancellation fee processed flag if provided
+    if (cancellationFeeProcessed) {
+      updates.cancellationFeeProcessed = true;
+      updates.cancellationFeeProcessedAt = serverTimestamp();
+    }
 
     // Add timestamps for specific status changes
     if (status === 'on-the-way') {
@@ -582,7 +597,9 @@ export const updateOrderStatus = async (orderId, status, driverId) => {
       stack: error.stack,
       orderId,
       status,
-      driverId
+      driverId,
+      flagReason,
+      cancellationFeeProcessed
     });
     throw error;
   }

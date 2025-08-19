@@ -28,14 +28,18 @@ const NegotiationModal = ({
   
   // Simplified - only accept functionality, no negotiation
   const [selectedBundleOrder, setSelectedBundleOrder] = useState(null); // For bundle order selection only
+  const [selectedPickupDate, setSelectedPickupDate] = useState(null); // For pickup date selection - starts clear
+  const [selectedPickupTime, setSelectedPickupTime] = useState(null); // For pickup time selection - starts clear
   
   // No Firebase Functions needed - simplified to accept only
 
   useEffect(() => {
     if (order && visible) {
       console.log('🔍 Initializing NegotiationModal with order:', order);
-      // Reset selected bundle order when modal opens
+      // Reset all selections when modal opens
       setSelectedBundleOrder(null);
+      setSelectedPickupDate(null);
+      setSelectedPickupTime(null);
     }
   }, [order, visible]);
 
@@ -50,6 +54,7 @@ const NegotiationModal = ({
     console.log('👤 userProfile:', userProfile);
     console.log('📦 order:', order);
     console.log('🎯 selectedBundleOrder:', selectedBundleOrder);
+    console.log('⏰ selectedPickupTime:', selectedPickupTime);
     
     // Check if user is defined
     if (!user) {
@@ -57,10 +62,23 @@ const NegotiationModal = ({
       Alert.alert('Error', 'User information not available. Please try again.');
       return;
     }
+
+    // Check if pickup date and time are selected
+    if (!selectedPickupDate) {
+      Alert.alert('Pickup Date Required', 'Please select a pickup date before accepting the order.');
+      return;
+    }
+    
+    if (!selectedPickupTime) {
+      Alert.alert('Pickup Time Required', 'Please select a pickup time before accepting the order.');
+      return;
+    }
     
     // Simplified - only accept functionality
     const negotiationData = {
       type: 'accept', // Always accept
+      pickupDate: selectedPickupDate.toISOString(), // Include selected pickup date
+      pickupTime: selectedPickupTime, // Include selected pickup time
       driverInfo: {
         driverId: user.id,
         driverName: user.username,
@@ -203,9 +221,21 @@ const NegotiationModal = ({
                     <Ionicons name="location" size={18} color="#10b981" />
                     <Text style={styles.orderDetail}>To: {order?.destinationAddress}</Text>
                   </View>
+                  {order?.deadline && (
+                    <View style={styles.detailRow}>
+                      <Ionicons name="time-outline" size={18} color="#ef4444" />
+                      <Text style={styles.orderDetail}>Deadline: {new Date(order.deadline).toLocaleDateString('en-US', { 
+                        weekday: 'short', 
+                        month: 'short', 
+                        day: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit'
+                      })}</Text>
+                    </View>
+                  )}
                   <View style={styles.detailRow}>
                     <Ionicons name="cube-outline" size={18} color="#f59e0b" />
-                    <Text style={styles.orderDetail}>Package: {order?.packageDescription}</Text>
+                    <Text style={styles.orderDetail}>Package: {order?.length}" × {order?.width}" × {order?.height}" • {order?.weight} lbs</Text>
                   </View>
                   <View style={styles.detailRow}>
                     <Ionicons name="cash-outline" size={18} color="#10b981" />
@@ -288,6 +318,102 @@ const NegotiationModal = ({
               ))}
             </View>
           )}
+
+          {/* Pickup Date & Time Selection */}
+          <Text style={styles.pickupTimeTitle}>Select Pickup Date & Time</Text>
+          <Text style={styles.pickupTimeSubtitle}>
+            When will you pick up the package?
+          </Text>
+          <View style={styles.pickupTimeSection}>
+            
+            {/* Date Selection */}
+            <Text style={styles.dateSectionTitle}>Pickup Date *</Text>
+            <View style={styles.datePickerContainer}>
+              {(() => {
+                const today = new Date();
+                const deadline = order?.deadline ? new Date(order.deadline) : null;
+                const maxDate = deadline || new Date(today.getTime() + 7 * 24 * 60 * 60 * 1000); // 7 days from now if no deadline
+                
+                const dates = [];
+                let currentDate = new Date(today);
+                
+                // Generate dates from today up to deadline or 7 days from now
+                while (currentDate <= maxDate) {
+                  dates.push({
+                    date: new Date(currentDate),
+                    label: currentDate.toLocaleDateString('en-US', { 
+                      weekday: 'short', 
+                      month: 'short', 
+                      day: 'numeric' 
+                    }),
+                    isToday: currentDate.toDateString() === today.toDateString()
+                  });
+                  currentDate.setDate(currentDate.getDate() + 1);
+                }
+                
+                return dates.map((dateInfo) => (
+                  <TouchableOpacity
+                    key={dateInfo.date.toISOString()}
+                    style={[
+                      styles.dateButton,
+                      selectedPickupDate?.toDateString() === dateInfo.date.toDateString() && styles.selectedDateButton
+                    ]}
+                    onPress={() => setSelectedPickupDate(dateInfo.date)}
+                  >
+                    <Text style={[
+                      styles.dateButtonText,
+                      selectedPickupDate?.toDateString() === dateInfo.date.toDateString() && styles.selectedDateButtonText
+                    ]}>
+                      {dateInfo.label}
+                    </Text>
+                    {dateInfo.isToday && (
+                      <Text style={styles.todayLabel}>Today</Text>
+                    )}
+                  </TouchableOpacity>
+                ));
+              })()}
+            </View>
+            
+            {/* Time Selection */}
+            <Text style={styles.timeSectionTitle}>Pickup Time *</Text>
+            
+            <View style={styles.timeSlotsGrid}>
+              {[
+                { id: '12-6am', label: '12 AM - 6 AM', time: '12-6am' },
+                { id: '6-9am', label: '6 AM - 9 AM', time: '6-9am' },
+                { id: '9-12pm', label: '9 AM - 12 PM', time: '9-12pm' },
+                { id: '12-3pm', label: '12 PM - 3 PM', time: '12-3pm' },
+                { id: '3-6pm', label: '3 PM - 6 PM', time: '3-6pm' },
+                { id: '6-9pm', label: '6 PM - 9 PM', time: '6-9pm' },
+                { id: '9-12am', label: '9 PM - 12 AM', time: '9-12am' }
+              ].map((timeSlot) => (
+                <TouchableOpacity
+                  key={timeSlot.id}
+                  style={[
+                    styles.timeSlotButton,
+                    selectedPickupTime === timeSlot.time && styles.selectedTimeSlot
+                  ]}
+                  onPress={() => setSelectedPickupTime(timeSlot.time)}
+                >
+                  <Text style={[
+                    styles.timeSlotText,
+                    selectedPickupTime === timeSlot.time && styles.selectedTimeSlotText
+                  ]}>
+                    {timeSlot.label}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            {/* Required Selection Note */}
+            <View style={styles.requiredNote}>
+              <Ionicons name="information-circle-outline" size={16} color="#f59e0b" />
+              <Text style={styles.requiredNoteText}>
+                Note: Date and time selection is required. If you need to change the pickup time after accepting, please message the customer to coordinate.
+              </Text>
+            </View>
+
+          </View>
         </ScrollView>
 
         <View style={styles.footer}>
@@ -298,10 +424,17 @@ const NegotiationModal = ({
             <Text style={styles.cancelButtonText}>Cancel</Text>
           </TouchableOpacity>
           <TouchableOpacity
-            style={styles.submitButton}
+            style={[
+              styles.submitButton,
+              (!selectedPickupDate || !selectedPickupTime) && styles.submitButtonDisabled
+            ]}
             onPress={handleSubmit}
+            disabled={!selectedPickupDate || !selectedPickupTime}
           >
-            <Text style={styles.submitButtonText}>
+            <Text style={[
+              styles.submitButtonText,
+              (!selectedPickupDate || !selectedPickupTime) && styles.submitButtonTextDisabled
+            ]}>
               {order?.isBundle ? 'Accept Bundle' : 'Accept Order'}
             </Text>
           </TouchableOpacity>
@@ -320,9 +453,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 24,
-    paddingTop: 60,
-    paddingBottom: 24,
+    paddingHorizontal: 20,
+    paddingTop: 40,
+    paddingBottom: 16,
     backgroundColor: '#fff',
     borderBottomWidth: 1,
     borderBottomColor: '#e2e8f0',
@@ -347,14 +480,14 @@ const styles = StyleSheet.create({
   },
   content: {
     flex: 1,
-    paddingHorizontal: 24,
-    paddingTop: 24,
+    paddingHorizontal: 20,
+    paddingTop: 16,
   },
   orderInfo: {
     backgroundColor: '#fff',
-    padding: 20,
+    padding: 16,
     borderRadius: 16,
-    marginBottom: 24,
+    marginBottom: 16,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.04,
@@ -376,13 +509,13 @@ const styles = StyleSheet.create({
     lineHeight: 22,
   },
   section: {
-    marginBottom: 28,
+    marginBottom: 20,
   },
   sectionTitle: {
-    fontSize: 18,
+    fontSize: 17,
     fontWeight: '700',
     color: '#1e293b',
-    marginBottom: 20,
+    marginBottom: 16,
   },
   radioOption: {
     flexDirection: 'row',
@@ -444,7 +577,7 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: '#10b981',
     borderRadius: 16,
-    marginBottom: 16,
+    marginBottom: 0,
     backgroundColor: '#f0fdf4',
     shadowColor: '#10b981',
     shadowOffset: { width: 0, height: 1 },
@@ -535,16 +668,16 @@ const styles = StyleSheet.create({
   },
   footer: {
     flexDirection: 'row',
-    paddingHorizontal: 24,
-    paddingVertical: 24,
+    paddingHorizontal: 20,
+    paddingVertical: 16,
     backgroundColor: '#fff',
     borderTopWidth: 1,
     borderTopColor: '#e2e8f0',
-    gap: 16,
+    gap: 12,
   },
   cancelButton: {
     flex: 1,
-    paddingVertical: 16,
+    paddingVertical: 14,
     borderRadius: 12,
     borderWidth: 1.5,
     borderColor: '#e2e8f0',
@@ -558,7 +691,7 @@ const styles = StyleSheet.create({
   },
   submitButton: {
     flex: 1,
-    paddingVertical: 16,
+    paddingVertical: 14,
     borderRadius: 12,
     backgroundColor: '#434fa8',
     alignItems: 'center',
@@ -573,6 +706,13 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: '#fff',
   },
+  submitButtonDisabled: {
+    backgroundColor: '#9ca3af',
+    shadowOpacity: 0.1,
+  },
+  submitButtonTextDisabled: {
+    color: '#f3f4f6',
+  },
   bundleStats: {
     fontSize: 15,
     color: '#64748b',
@@ -586,8 +726,8 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   bundleOrderSelection: {
-    marginTop: 20,
-    paddingTop: 20,
+    marginTop: 16,
+    paddingTop: 16,
     borderTopWidth: 1,
     borderTopColor: '#e2e8f0',
   },
@@ -672,6 +812,144 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     marginBottom: 12,
+  },
+  pickupTimeSection: {
+    backgroundColor: '#fff',
+    padding: 16,
+    borderRadius: 16,
+    marginBottom: 16,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    elevation: 2,
+    borderWidth: 1,
+    borderColor: '#f1f5f9',
+  },
+  pickupTimeTitle: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: '#1e293b',
+    marginBottom: 6,
+    marginTop: 0,
+  },
+  pickupTimeSubtitle: {
+    fontSize: 13,
+    color: '#6b7280',
+    marginBottom: 16,
+    lineHeight: 18,
+  },
+  timeSlotsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 12,
+  },
+  timeSlotButton: {
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    borderColor: '#e2e8f0',
+    backgroundColor: '#fff',
+    minWidth: '45%',
+    alignItems: 'center',
+  },
+  selectedTimeSlot: {
+    borderColor: '#434fa8',
+    backgroundColor: '#f0f4ff',
+  },
+  timeSlotText: {
+    fontSize: 14,
+    fontWeight: '500',
+    color: '#64748b',
+  },
+  selectedTimeSlotText: {
+    color: '#434fa8',
+    fontWeight: '600',
+  },
+  selectedTimeInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 12,
+    backgroundColor: '#f0fdf4',
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#bbf7d0',
+    gap: 8,
+  },
+  selectedTimeInfoText: {
+    fontSize: 14,
+    color: '#166534',
+    fontWeight: '500',
+  },
+  dateSectionTitle: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#1e293b',
+    marginBottom: 10,
+    marginTop: 16,
+  },
+  timeSectionTitle: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#1e293b',
+    marginBottom: 10,
+    marginTop: 16,
+  },
+  datePickerContainer: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginBottom: 12,
+  },
+  dateButton: {
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    borderWidth: 1.5,
+    borderColor: '#e2e8f0',
+    backgroundColor: '#fff',
+    minWidth: '30%',
+    alignItems: 'center',
+    position: 'relative',
+  },
+  selectedDateButton: {
+    borderColor: '#434fa8',
+    backgroundColor: '#f0f4ff',
+  },
+  dateButtonText: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: '#64748b',
+  },
+  selectedDateButtonText: {
+    color: '#434fa8',
+    fontWeight: '600',
+  },
+  todayLabel: {
+    fontSize: 10,
+    fontWeight: '500',
+    color: '#6b7280',
+    marginTop: 2,
+  },
+  requiredNote: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    padding: 10,
+    backgroundColor: '#fffbeb',
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#fde68a',
+    marginTop: 12,
+    gap: 6,
+  },
+  requiredNoteText: {
+    fontSize: 13,
+    color: '#92400e',
+    fontWeight: '500',
+    lineHeight: 18,
+    flex: 1,
   }
 });
 

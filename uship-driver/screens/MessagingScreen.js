@@ -426,9 +426,6 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
           <Text style={styles.emptySubtext}>
             Conversations will appear here when you interact with customers or drivers
           </Text>
-          <TouchableOpacity style={styles.debugButton} onPress={loadConversations}>
-            <Text style={styles.debugButtonText}>Debug: Load Conversations</Text>
-          </TouchableOpacity>
         </View>
       ) : (
         <FlatList

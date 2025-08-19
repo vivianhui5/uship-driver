@@ -235,12 +235,21 @@ export const distanceFromPointToLine = (point, lineStart, lineEnd) => {
  * @param {number} maxDeviationMiles - Maximum deviation from route in miles (default: 15)
  * @returns {boolean} True if order is within reasonable range
  */
-export const isOrderWithinRouteRange = (order, userStart, userEnd, maxDeviationMiles = 15) => {
+export const isOrderWithinRouteRange = (order, userStart, userEnd, maxDeviationRatio = 0.15) => {
   const { pickupCoords, destinationCoords } = order;
   
   if (!pickupCoords || !destinationCoords) {
     return false; // Can't evaluate without coordinates
   }
+
+  // Calculate route distance in miles
+  const routeDistanceMiles = calculateHaversineDistance(
+    userStart.lat, userStart.lng,
+    userEnd.lat, userEnd.lng
+  );
+  
+  // Calculate max deviation based on route length (15% of route distance)
+  const maxDeviationMiles = Math.max(routeDistanceMiles * maxDeviationRatio, 5); // Minimum 5 miles
 
   // Calculate normalized route vector (user's direction of travel)
   const routeVector = {
@@ -292,8 +301,17 @@ export const isOrderWithinRouteRange = (order, userStart, userEnd, maxDeviationM
  * @param {number} maxDeviationMiles - Maximum deviation from route in miles
  * @returns {Array} Filtered orders with coordinates
  */
-export const preFilterOrdersByRoute = (orders, userStart, userEnd, maxDeviationMiles = 15) => {
-  console.log(`🔍 Pre-filtering ${orders.length} orders within ${maxDeviationMiles} miles...`);
+export const preFilterOrdersByRoute = (orders, userStart, userEnd, maxDeviationRatio = 0.15) => {
+  // Calculate route distance in miles
+  const routeDistanceMiles = calculateHaversineDistance(
+    userStart.lat, userStart.lng,
+    userEnd.lat, userEnd.lng
+  );
+  
+  // Calculate max deviation based on route length (15% of route distance)
+  const maxDeviationMiles = Math.max(routeDistanceMiles * maxDeviationRatio, 5); // Minimum 5 miles
+  
+  console.log(`🔍 Pre-filtering ${orders.length} orders within ${maxDeviationMiles.toFixed(1)} miles (${(maxDeviationRatio * 100).toFixed(0)}% of ${routeDistanceMiles.toFixed(1)} mile route)...`);
   
   // Validate route coordinates
   if (!userStart?.lat || !userStart?.lng || !userEnd?.lat || !userEnd?.lng) {
