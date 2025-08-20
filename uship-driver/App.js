@@ -170,14 +170,14 @@ function MainApp() {
             tabBarIcon: ({ focused, color, size }) => {
               let iconName;
 
-              if (route.name === 'Find Deliveries') {
+              if (route.name === 'Find') {
                 iconName = focused ? 'search' : 'search-outline';
                 return (
                   <View style={[styles.iconContainer, focused && styles.iconContainerActive]}>
                     <Ionicons name={iconName} size={22} color={focused ? '#fff' : '#434fa8'} />
                   </View>
                 );
-              } else if (route.name === 'My Deliveries') {
+              } else if (route.name === 'My Orders') {
                 iconName = focused ? 'cube' : 'cube-outline';
                 return (
                   <View style={[styles.iconContainer, focused && styles.iconContainerActive]}>
@@ -210,21 +210,26 @@ function MainApp() {
               borderTopWidth: 1,
               borderTopColor: '#f0f0f0',
             },
-            tabBarShowLabel: false,
+            tabBarShowLabel: true,
+            tabBarLabelStyle: {
+              fontSize: 12,
+              fontWeight: '600',
+              marginTop: 4,
+            },
             tabBarItemStyle: {
               paddingVertical: 8,
             },
           })}
         >
           <Tab.Screen 
-            name="Find Deliveries" 
+            name="Find" 
             component={DeliveryScreen}
             options={{
               headerShown: false
             }}
           />
           <Tab.Screen 
-            name="My Deliveries" 
+            name="My Orders" 
             component={MyTasksScreen}
             options={{
               headerShown: false

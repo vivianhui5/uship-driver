@@ -302,8 +302,7 @@ export default function LoginScreen() {
             <Ionicons name="car" size={18} color="#fff" />
           </View>
         </View>
-        <Text style={styles.appName}>UShip Driver</Text>
-        <Text style={styles.tagline}>Drive. Deliver. Earn.</Text>
+        <Text style={styles.appName}>BoxRides Driver</Text>
       </View>
 
       {/* Step indicator for signup */}

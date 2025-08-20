@@ -488,20 +488,37 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
 
           {/* Message Input */}
           <View style={styles.inputContainer}>
-            <TextInput
-              style={styles.messageInput}
-              placeholder="Type a message..."
-              value={newMessage}
-              onChangeText={setNewMessage}
-              multiline={true}
-              maxLength={500}
-            />
+            <View style={styles.inputWrapper}>
+              <TextInput
+                style={styles.messageInput}
+                placeholder="Type a message..."
+                placeholderTextColor="#9ca3af"
+                value={newMessage}
+                onChangeText={setNewMessage}
+                multiline={true}
+                maxLength={500}
+                textAlignVertical="top"
+              />
+              {newMessage.trim().length > 0 && (
+                <View style={styles.characterCount}>
+                  <Text style={styles.characterCountText}>
+                    {newMessage.length}/500
+                  </Text>
+                </View>
+              )}
+            </View>
             <TouchableOpacity
               style={[styles.sendButton, !newMessage.trim() && styles.sendButtonDisabled]}
               onPress={sendMessage}
               disabled={!newMessage.trim()}
+              activeOpacity={0.7}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
-              <Ionicons name="send" size={20} color={newMessage.trim() ? "#434fa8" : "#ccc"} />
+              <Ionicons 
+                name="send" 
+                size={20} 
+                color={newMessage.trim() ? "#ffffff" : "#d1d5db"} 
+              />
             </TouchableOpacity>
           </View>
         </KeyboardAvoidingView>
@@ -712,31 +729,42 @@ const styles = StyleSheet.create({
   chatHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 16,
+    paddingHorizontal: 20,
+    paddingVertical: 16,
     borderBottomWidth: 1,
-    borderBottomColor: '#eee',
+    borderBottomColor: '#f1f5f9',
     backgroundColor: '#fff',
     paddingTop: Platform.OS === 'ios' ? 60 : 16,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 4,
+    elevation: 4,
   },
   backButton: {
     padding: 8,
+    borderRadius: 20,
+    backgroundColor: '#f8fafc',
+    marginRight: 12,
   },
   chatTitle: {
     flex: 1,
     fontSize: 18,
-    fontWeight: 'bold',
+    fontWeight: '700',
     textAlign: 'center',
-    color: '#333',
+    color: '#1f2937',
+    letterSpacing: -0.5,
   },
   messagesList: {
     flex: 1,
-    backgroundColor: '#f8f9fa',
+    backgroundColor: '#ffffff',
   },
   messagesContent: {
-    padding: 16,
+    paddingHorizontal: 20,
+    paddingVertical: 16,
   },
   messageContainer: {
-    marginBottom: 12,
+    marginBottom: 16,
   },
   myMessageContainer: {
     alignItems: 'flex-end',
@@ -746,62 +774,109 @@ const styles = StyleSheet.create({
   },
   messageBubble: {
     maxWidth: '80%',
-    padding: 12,
-    borderRadius: 18,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderRadius: 20,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 2,
+    elevation: 2,
   },
   myMessageBubble: {
-    backgroundColor: '#007AFF',
-    borderBottomRightRadius: 4,
+    backgroundColor: '#434fa8',
+    borderBottomRightRadius: 6,
   },
   theirMessageBubble: {
-    backgroundColor: '#e9ecef',
-    borderBottomLeftRadius: 4,
+    backgroundColor: '#f1f5f9',
+    borderBottomLeftRadius: 6,
   },
   messageText: {
     fontSize: 16,
-    marginBottom: 4,
+    marginBottom: 6,
+    lineHeight: 22,
+    fontFamily: Platform.OS === 'ios' ? 'System' : 'Roboto',
   },
   myMessageText: {
-    color: '#fff',
+    color: '#ffffff',
+    fontWeight: '500',
   },
   theirMessageText: {
-    color: '#333',
+    color: '#1f2937',
+    fontWeight: '400',
   },
   messageTime: {
     fontSize: 11,
+    fontWeight: '500',
   },
   myMessageTime: {
-    color: 'rgba(255,255,255,0.7)',
+    color: 'rgba(255,255,255,0.8)',
     textAlign: 'right',
   },
   theirMessageTime: {
-    color: '#666',
+    color: '#6b7280',
   },
   inputContainer: {
     flexDirection: 'row',
     alignItems: 'flex-end',
-    padding: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
     borderTopWidth: 1,
-    borderTopColor: '#eee',
+    borderTopColor: '#f1f5f9',
     backgroundColor: '#fff',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: -2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
+    elevation: 8,
+  },
+  inputWrapper: {
+    flex: 1,
+    marginRight: 12,
+    position: 'relative',
   },
   messageInput: {
-    flex: 1,
-    borderWidth: 1,
-    borderColor: '#ddd',
-    borderRadius: 20,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    marginRight: 8,
-    maxHeight: 100,
+    borderWidth: 1.5,
+    borderColor: '#e2e8f0',
+    borderRadius: 24,
+    paddingHorizontal: 18,
+    paddingVertical: 12,
+    paddingTop: 12,
+    paddingBottom: 12,
+    maxHeight: 120,
+    minHeight: 48,
     fontSize: 16,
+    backgroundColor: '#f8fafc',
+    color: '#1f2937',
+    fontFamily: Platform.OS === 'ios' ? 'System' : 'Roboto',
+    lineHeight: 20,
+  },
+  characterCount: {
+    position: 'absolute',
+    bottom: -20,
+    right: 0,
+    backgroundColor: '#f1f5f9',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 10,
+  },
+  characterCountText: {
+    fontSize: 11,
+    color: '#6b7280',
+    fontWeight: '500',
   },
   sendButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     justifyContent: 'center',
     alignItems: 'center',
+    backgroundColor: '#434fa8',
+    shadowColor: '#434fa8',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 4,
+    elevation: 4,
   },
   sendButtonDisabled: {
     opacity: 0.5,

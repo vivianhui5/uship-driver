@@ -775,14 +775,14 @@ export const startBackgroundLocationUpdates = async (orderId, driverId) => {
         // distanceInterval: 25, // Every 25 meters (more battery efficient)
         // distanceInterval: 50, // Every 50 meters (most battery efficient)
         foregroundService: {
-          notificationTitle: 'UShip Driver',
+          notificationTitle: 'BoxRides Driver',
           notificationBody: 'Tracking your location for live delivery updates',
           notificationColor: '#434fa8'
         },
         // Android specific options
         ...(Platform.OS === 'android' && {
           startForeground: true,
-          notificationTitle: 'UShip Driver',
+          notificationTitle: 'BoxRides Driver',
           notificationBody: 'Tracking your location for live delivery updates',
           notificationColor: '#434fa8'
         })
