@@ -143,11 +143,47 @@ export const requestLocationPermissions = async () => {
  * @param {string} orderId - The ID of the order
  * @param {string} driverId - The ID of the driver
  */
+// Debug function to test Firebase connectivity
+export const testFirebaseConnection = async (orderId) => {
+  try {
+    console.log('🧪 Testing Firebase connection for order:', orderId);
+    
+    // Test if we can read the order
+    const orderRef = doc(db, 'orders', orderId);
+    const orderDoc = await getDoc(orderRef);
+    
+    if (orderDoc.exists()) {
+      console.log('✅ Can read order from Firebase');
+      
+      // Test if we can write to the order
+      await updateDoc(orderRef, {
+        lastTestUpdate: new Date().toISOString()
+      });
+      console.log('✅ Can write to Firebase');
+      
+      return { success: true, canRead: true, canWrite: true };
+    } else {
+      console.error('❌ Order document does not exist:', orderId);
+      return { success: false, error: 'Order not found' };
+    }
+  } catch (error) {
+    console.error('❌ Firebase connection test failed:', error);
+    return { success: false, error: error.message };
+  }
+};
+
 export const startLiveLocationSharing = async (orderId, driverId) => {
   try {
     console.log('🚀 Starting location sharing for order:', orderId);
     console.log('🧪 DEBUG: Driver ID:', driverId);
     console.log('🧪 DEBUG: Platform:', Platform.OS);
+    
+    // Test Firebase connection first
+    console.log('🧪 Testing Firebase connection...');
+    const firebaseTest = await testFirebaseConnection(orderId);
+    if (!firebaseTest.success) {
+      throw new Error(`Firebase connection failed: ${firebaseTest.error}`);
+    }
     console.log('🧪 DEBUG: Device info:', {
       platform: Platform.OS,
       version: Platform.Version,
@@ -248,12 +284,20 @@ export const startLiveLocationSharing = async (orderId, driverId) => {
       platform: Platform.OS
     };
 
-    console.log('💾 Saving location data to Firebase:', driverLocationData);
+    console.log('💾 Saving initial location data to Firebase:', driverLocationData);
 
     // Update order with initial location
-    await updateDoc(doc(db, 'orders', orderId), {
-      driverLocation: driverLocationData
-    });
+    try {
+      const orderRef = doc(db, 'orders', orderId);
+      await updateDoc(orderRef, {
+        driverLocation: driverLocationData,
+        lastLocationUpdate: new Date().toISOString()
+      });
+      console.log('✅ Initial location successfully saved to Firebase for order:', orderId);
+    } catch (firebaseError) {
+      console.error('❌ Failed to save initial location to Firebase:', firebaseError);
+      throw new Error(`Failed to save location to Firebase: ${firebaseError.message}`);
+    }
 
     console.log('🔄 Starting location watching with high accuracy...');
     
@@ -289,12 +333,21 @@ export const startLiveLocationSharing = async (orderId, driverId) => {
             platform: Platform.OS
           };
 
-          await updateDoc(doc(db, 'orders', orderId), {
-            driverLocation: locationData,
-            lastLocationUpdate: new Date().toISOString()
-          });
-
-          console.log('✅ Location updated in Firebase for order:', orderId);
+          try {
+            const orderRef = doc(db, 'orders', orderId);
+            await updateDoc(orderRef, {
+              driverLocation: locationData,
+              lastLocationUpdate: new Date().toISOString()
+            });
+            console.log('✅ Location successfully updated in Firebase for order:', orderId);
+          } catch (firebaseError) {
+            console.error('❌ Failed to update location in Firebase:', firebaseError);
+            console.error('Firebase error details:', {
+              code: firebaseError.code,
+              message: firebaseError.message,
+              orderId: orderId
+            });
+          }
         } catch (updateError) {
           console.error('❌ Error updating location in Firebase:', updateError);
         }
@@ -463,6 +516,57 @@ export const subscribeToDriverLocation = (orderId, callback) => {
   });
 
   return unsubscribe;
+};
+
+// Diagnostic function to check location sharing status
+export const debugLocationSharing = async (orderId) => {
+  try {
+    console.log('🔍 DEBUG: Checking location sharing status for order:', orderId);
+    
+    // Check if subscription exists
+    const subscription = activeSubscriptions[orderId];
+    console.log('🔍 DEBUG: Active subscription:', {
+      exists: !!subscription,
+      paused: subscription?.paused,
+      startedAt: subscription?.startedAt,
+      driverId: subscription?.driverId
+    });
+    
+    // Check Firebase order document
+    const orderRef = doc(db, 'orders', orderId);
+    const orderDoc = await getDoc(orderRef);
+    
+    if (orderDoc.exists()) {
+      const orderData = orderDoc.data();
+      console.log('🔍 DEBUG: Order data in Firebase:', {
+        hasDriverLocation: !!orderData.driverLocation,
+        lastLocationUpdate: orderData.lastLocationUpdate,
+        driverLocation: orderData.driverLocation
+      });
+    } else {
+      console.log('🔍 DEBUG: Order document does not exist in Firebase');
+    }
+    
+    // Check location permissions
+    const permissions = await Location.getForegroundPermissionsAsync();
+    console.log('🔍 DEBUG: Location permissions:', permissions);
+    
+    // Check location services
+    const isEnabled = await Location.hasServicesEnabledAsync();
+    console.log('🔍 DEBUG: Location services enabled:', isEnabled);
+    
+    return {
+      subscriptionExists: !!subscription,
+      subscriptionPaused: subscription?.paused,
+      orderExists: orderDoc.exists(),
+      hasDriverLocation: orderDoc.exists() ? !!orderDoc.data().driverLocation : false,
+      permissionGranted: permissions.granted,
+      locationServicesEnabled: isEnabled
+    };
+  } catch (error) {
+    console.error('🔍 DEBUG: Error in diagnostic:', error);
+    return { error: error.message };
+  }
 };
 
 export const getCurrentLocation = async () => {

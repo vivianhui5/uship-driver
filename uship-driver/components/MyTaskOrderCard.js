@@ -665,6 +665,7 @@ const MyTaskOrderCard = ({
         onVerificationSuccess={handleOrderIDVerificationSuccess}
         orderId={order.id}
         orderNumber={order.orderNumber || order.id}
+        verificationCode={order.verificationCode}
       />
     </View>
   );

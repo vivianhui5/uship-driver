@@ -134,20 +134,10 @@ export default function DeliveryScreen() {
 
   // Calculate distances and rank orders when start/destination changes
   useEffect(() => {
-    console.log('🔄 Route useEffect triggered:', {
-      hasStart: !!selectedStart,
-      hasDestination: !!selectedDestination,
-      ordersCount: availableOrders.length,
-      startCoords: selectedStart?.coords,
-      endCoords: selectedDestination?.coords
-    });
-
     const processOrders = async () => {
       if (selectedStart && selectedDestination && availableOrders.length > 0) {
-        console.log('🚀 Triggering distance calculation...');
         await handleCalculateDistances();
       } else {
-        console.log('📝 No route set, showing orders without distances...');
         // Convert all orders to bundle format for consistent UI
         const ordersWithBundleInfo = availableOrders.map(order => ({
           ...order,
@@ -166,15 +156,6 @@ export default function DeliveryScreen() {
           (b.bundleInfo.valueRatio) - (a.bundleInfo.valueRatio)
         );
         
-        console.log('📊 Orders without distances:', {
-          total: sortedOrders.length,
-          sample: sortedOrders.slice(0, 2).map(o => ({
-            id: o.id,
-            price: o.price || o.bidPrice,
-            bundleInfo: o.bundleInfo
-          }))
-        });
-        
         setOrdersWithDistance(sortedOrders);
       }
     };
@@ -184,42 +165,24 @@ export default function DeliveryScreen() {
 
   const loadAvailableOrders = async () => {
     try {
-      console.log('🔍 Starting to load available orders...');
       const { db } = await import('../config/firebase');
       const { collection, query, where, getDocs } = await import('firebase/firestore');
 
       // Get all pending orders with empty 'accepted' field
       const ordersRef = collection(db, 'orders');
-      console.log('📝 Creating query for orders collection...');
       
       const q = query(
         ordersRef,
         where('status', '==', 'pending')
       );
-      console.log('🔎 Executing query...');
 
       const querySnapshot = await getDocs(q);
-      console.log(`📊 Query returned ${querySnapshot.size} documents`);
       
       const orders = [];
       const now = new Date();
-      console.log('⏰ Current time:', now.toISOString());
       
       querySnapshot.forEach((doc) => {
         const orderData = doc.data();
-        console.log(`\n📦 Processing order ${doc.id}:`, {
-          status: orderData.status,
-          customerId: orderData.customerId,
-          customerName: orderData.customerName,
-          bidPrice: orderData.bidPrice,
-          deadline: orderData.deadline,
-          createdAt: orderData.createdAt?.toDate?.() || orderData.createdAt,
-          pickupAddress: orderData.pickupAddress,
-          destinationAddress: orderData.destinationAddress,
-          pickupCoords: orderData.pickupCoords,
-          destinationCoords: orderData.destinationCoords,
-          packageType: orderData.packageType
-        });
         
         // Add all pending orders and map field names correctly
         orders.push({
@@ -249,18 +212,14 @@ export default function DeliveryScreen() {
         });
       });
 
-      console.log(`\n📊 Total orders loaded: ${orders.length}`);
-      console.log('📍 Sample order coordinates:', orders.length > 0 ? {
-        firstOrder: {
-          id: orders[0].id,
-          pickup: orders[0].pickupCoords,
-          destination: orders[0].destinationCoords,
-          price: orders[0].price || orders[0].bidPrice
-        }
-      } : 'No orders');
+      // Filter out orders where the customerId matches the current driver's ID
+      const filteredOrders = orders.filter(order => {
+        const driverId = currentUser?.uid || currentUser?.id || userProfile?.id;
+        return order.customerId !== driverId;
+      });
 
       // Sort by deadline (most urgent first) then by creation date
-      orders.sort((a, b) => {
+      filteredOrders.sort((a, b) => {
         // Orders with deadlines come first
         if (a.deadline && !b.deadline) return -1;
         if (!a.deadline && b.deadline) return 1;
@@ -278,8 +237,8 @@ export default function DeliveryScreen() {
         return dateB - dateA;
       });
 
-      setAvailableOrders(orders);
-      console.log('✅ Orders loaded and sorted successfully');
+      setAvailableOrders(filteredOrders);
+      console.log(`📦 Loaded ${filteredOrders.length} available orders (filtered from ${orders.length} total)`);
     } catch (error) {
       console.error('❌ Error loading orders:', error);
       Alert.alert('Error', 'Failed to load available orders');
@@ -291,16 +250,11 @@ export default function DeliveryScreen() {
   const handleCalculateDistances = async () => {
     setLoadingDistances(true);
     try {
-      // Debug what we have before coordinate extraction
-      console.log('🔍 Debug selectedStart:', selectedStart);
-      console.log('🔍 Debug selectedDestination:', selectedDestination);
-
       // Try to geocode missing coordinates
       if (!selectedStart?.coords?.lat && userStart) {
         // Only attempt geocoding if the start text looks like a complete address
         // This prevents API calls on partial input
         if (userStart.length >= 5 && (userStart.includes(',') || userStart.length >= 10)) {
-          console.log('🔍 Attempting to geocode start address:', userStart);
           try {
             // Use secure Cloud Function instead of direct API call
             const geocodeAddress = httpsCallable(functions, 'geocodeAddress');
@@ -308,7 +262,6 @@ export default function DeliveryScreen() {
             
             if (result.data.success && result.data.coordinates) {
               const location = result.data.coordinates;
-              console.log('✅ Geocoded start coordinates via Cloud Function:', location);
               setSelectedStart({
                 address: userStart,
                 coords: { lat: location.lat, lon: location.lng }
@@ -317,8 +270,6 @@ export default function DeliveryScreen() {
           } catch (error) {
             console.error('❌ Failed to geocode start address:', error);
           }
-        } else {
-          console.log('🔍 Skipping geocoding for incomplete start address:', userStart);
         }
       }
 
@@ -326,7 +277,6 @@ export default function DeliveryScreen() {
         // Only attempt geocoding if the destination text looks like a complete address
         // This prevents API calls on partial input like "Phil" instead of "Philadelphia, PA"
         if (userDestination.length >= 5 && (userDestination.includes(',') || userDestination.length >= 10)) {
-          console.log('🔍 Attempting to geocode destination address:', userDestination);
           try {
             // Use secure Cloud Function instead of direct API call
             const geocodeAddress = httpsCallable(functions, 'geocodeAddress');
@@ -334,7 +284,6 @@ export default function DeliveryScreen() {
             
             if (result.data.success && result.data.coordinates) {
               const location = result.data.coordinates;
-              console.log('✅ Geocoded destination coordinates via Cloud Function:', location);
               setSelectedDestination({
                 address: userDestination,
                 coords: { lat: location.lat, lon: location.lng }
@@ -343,8 +292,6 @@ export default function DeliveryScreen() {
           } catch (error) {
             console.error('❌ Failed to geocode destination address:', error);
           }
-        } else {
-          console.log('🔍 Skipping geocoding for incomplete destination address:', userDestination);
         }
       }
 
@@ -353,13 +300,7 @@ export default function DeliveryScreen() {
       const hasDestCoords = selectedDestination?.coords?.lat;
       
       if (!hasStartCoords || !hasDestCoords) {
-        console.warn('⚠️ Missing coordinates after geocoding attempts, skipping distance calculation');
-        console.log('Missing coords details:', {
-          selectedStart: selectedStart?.coords,
-          selectedDestination: selectedDestination?.coords,
-          hasStartCoords,
-          hasDestCoords
-        });
+        console.warn('⚠️ Missing coordinates, skipping distance calculation');
         return;
       }
 
@@ -373,11 +314,7 @@ export default function DeliveryScreen() {
         lng: selectedDestination.coords.lon || selectedDestination.coords.lng
       };
 
-      // Debug log the coordinates
-      console.log('🚗 Route coordinates:', {
-        start: startCoords,
-        end: endCoords
-      });
+
 
       // Calculate distances for all orders
       const ordersWithDistances = await calculateOrderDistances(availableOrders, startCoords, endCoords);
@@ -397,7 +334,6 @@ export default function DeliveryScreen() {
   };
 
   const handleStartAddressSelect = (address) => {
-    console.log('📍 Start address selected:', address);
     const formattedAddress = address.formatted_address || address.display_name;
     setUserStart(formattedAddress);
     setSelectedStart({
@@ -419,7 +355,6 @@ export default function DeliveryScreen() {
   };
 
   const handleDestinationAddressSelect = async (address, location) => {
-    console.log('🎯 Destination address selected:', address);
     setUserDestination(address);
     setSelectedDestination(location);
     
@@ -629,10 +564,6 @@ export default function DeliveryScreen() {
     setTempDestLocation(null);
     
     // Calculate distances will be triggered by useEffect
-    console.log('✅ Route set successfully:', {
-      start: tempStartLocation,
-      destination: tempDestLocation
-    });
   };
 
   // Store temporary locations for modal
@@ -681,29 +612,22 @@ export default function DeliveryScreen() {
   // Add effect to monitor state changes
   useEffect(() => {
     if (userStart && userDestination) {
-      console.log('🔄 Route set:', userStart, '→', userDestination);
+      // Route set, ready for distance calculations
     }
   }, [userStart, userDestination]);
 
   // Monitor ordersWithDistance changes
   useEffect(() => {
     if (ordersWithDistance.length > 0) {
-      console.log('📦 Orders updated:', ordersWithDistance.length, 'orders with detour times');
+      // Orders updated with distance calculations
     }
   }, [ordersWithDistance]);
 
   const handleNegotiateOrder = async (order) => {
     // Check Stripe payment status before allowing order acceptance
     try {
-      console.log('🔍 Checking Stripe status before order acceptance...');
-      console.log('🔍 currentUser:', currentUser);
-      console.log('🔍 userProfile:', userProfile);
-      console.log('🔍 currentUser?.uid:', currentUser?.uid);
-      console.log('🔍 userProfile?.id:', userProfile?.id);
-      
       // Check if auth context is fully loaded
       if (!currentUser && !userProfile) {
-        console.log('❌ Auth context not fully loaded yet');
         setPendingOrder(order);
         setShowPaymentSetupModal(true);
         return;
@@ -712,39 +636,21 @@ export default function DeliveryScreen() {
       // Check if we have a valid user ID - try multiple sources
       const driverId = currentUser?.uid || currentUser?.id || userProfile?.id;
       if (!driverId) {
-        console.log('❌ No valid driver ID found');
-        console.log('❌ currentUser?.uid:', currentUser?.uid);
-        console.log('❌ currentUser?.id:', currentUser?.id);
-        console.log('❌ userProfile?.id:', userProfile?.id);
         setPendingOrder(order);
         setShowPaymentSetupModal(true);
         return;
       }
-      
-      console.log('🔍 Using driver ID:', driverId);
       
       // Do a Stripe-verified check to ensure account is fully verified and ready
       try {
         const getDriverStripeStatus = httpsCallable(functions, 'getDriverStripeStatus');
         const result = await getDriverStripeStatus({ driverId });
         
-        console.log('🔍 Stripe account status check result:', result.data);
-        
         // Check if account is ready to receive payments
         const isReadyForPayments = result.data.isReadyForPayments;
         
-        console.log('🔍 Stripe account payment readiness:', { 
-          isReadyForPayments, 
-          status: result.data.status,
-          chargesEnabled: result.data.chargesEnabled,
-          payoutsEnabled: result.data.payoutsEnabled,
-          detailsSubmitted: result.data.detailsSubmitted
-        });
-        
         if (!isReadyForPayments) {
           // Show payment setup required modal
-          console.log('❌ Stripe account not ready for payments - showing payment setup modal');
-          console.log('❌ Account status:', result.data.message);
           setPendingOrder(order);
           setShowPaymentSetupModal(true);
           return;
@@ -838,10 +744,6 @@ export default function DeliveryScreen() {
 
   const handleAcceptOrder = async (order) => {
     try {
-      console.log('🚀 Starting to accept order:', order);
-      console.log('👤 userProfile:', userProfile);
-      console.log('👤 currentUser:', currentUser);
-      
       const { db } = await import('../config/firebase');
       const { doc, updateDoc, setDoc } = await import('firebase/firestore');
 
@@ -851,15 +753,9 @@ export default function DeliveryScreen() {
         driverEmail: userProfile?.email,
         driverPhone: userProfile?.phoneNumber
       };
-      console.log('🚚 driverInfo to be written:', driverInfo);
 
       // If this is a bundle, accept all orders in the bundle
       if (order.isBundle && order.bundleOrders) {
-        console.log('📦 Processing bundle acceptance:', {
-          bundleSize: order.bundleOrders.length,
-          totalPrice: order.totalPrice,
-          valueRatio: order.valueRatio
-        });
 
         // Generate a unique bundle key if not provided
         const bundleKey = order.bundleInfo?.bundleKey || `bundle-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
@@ -885,7 +781,7 @@ export default function DeliveryScreen() {
               bundleExtraMin: order.extraMin || 0
             }
           };
-          console.log(`📝 Updating bundled order ${bundledOrder.id} with data:`, updateData);
+
           await updateDoc(orderRef, updateData);
           
           // Create conversation for each order in bundle
@@ -959,7 +855,7 @@ export default function DeliveryScreen() {
             delete orderData[key];
           }
         });
-        console.log('📝 Writing orderData to Firestore (no undefined fields):', orderData);
+
         // Use setDoc with merge option to create or update the document
         await setDoc(orderRef, orderData, { merge: true });
 
@@ -1073,15 +969,7 @@ export default function DeliveryScreen() {
     // Sort by value ratio
     processedItems.sort((a, b) => b.valueRatio - a.valueRatio);
 
-    console.log('📊 Final processed orders for rendering:', {
-      total: processedItems.length,
-      sample: processedItems.slice(0, 3).map(o => ({
-        id: o.id,
-        originalId: o.id.replace('individual-', ''),
-        price: o.price || o.bidPrice,
-        valuePerHour: o.detourTime && o.detourTime < 999999 ? `$${Math.round(o.valueRatio)}/hr` : `$${o.price || o.bidPrice} (no route)`
-      }))
-    });
+
 
     return [
       processedItems,

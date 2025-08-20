@@ -28,10 +28,10 @@ service cloud.firestore {
     
     // Messages - only conversation participants can access
     match /conversations/{conversationId} {
-      // Allow reading conversations where user is a participant
+      // Allow reading conversations where user is a participant (driver or customer)
       allow read: if request.auth != null && 
-        (request.auth.uid == resource.data.participant1Id || 
-         request.auth.uid == resource.data.participant2Id ||
+        (request.auth.uid == resource.data.customerId || 
+         request.auth.uid == resource.data.driverId ||
          request.auth.uid in resource.data.participants);
       
       // Allow listing conversations for authenticated users (needed for getUserConversations)
@@ -39,14 +39,14 @@ service cloud.firestore {
       
       // Allow creating conversations where user is one of the participants
       allow create: if request.auth != null && 
-        (request.auth.uid == request.resource.data.participant1Id || 
-         request.auth.uid == request.resource.data.participant2Id ||
+        (request.auth.uid == request.resource.data.customerId || 
+         request.auth.uid == request.resource.data.driverId ||
          request.auth.uid in request.resource.data.participants);
          
       // Allow updating conversations where user is a participant in existing conversation
       allow update: if request.auth != null && 
-        (request.auth.uid == resource.data.participant1Id || 
-         request.auth.uid == resource.data.participant2Id ||
+        (request.auth.uid == resource.data.customerId || 
+         request.auth.uid == resource.data.driverId ||
          request.auth.uid in resource.data.participants);
     }
     

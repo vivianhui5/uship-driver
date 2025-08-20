@@ -29,10 +29,7 @@ export default function BundleCard({ bundle, onPress, onNavigateToProfile, drive
 
   const [showMapModal, setShowMapModal] = useState(false);
 
-  // Debug logging for coordinate data
-  console.log('🗺️ BundleCard received driverRoute:', driverRoute);
-  console.log('🗺️ BundleCard received packages:', packages?.[0]?.pickupCoords, packages?.[0]?.destinationCoords);
-
+ 
   const isBundle = type === 'bundle';
   const safeValueRatio = Number(valueRatio) || 0;
   const safeExtraMin = Number(extraMin) || 0;
@@ -40,7 +37,6 @@ export default function BundleCard({ bundle, onPress, onNavigateToProfile, drive
   const formattedExtraMin = Math.round(safeExtraMin);
 
   const handlePress = () => {
-    console.log('🔘 Action button pressed - handling order acceptance');
     if (isBundle) {
       // For bundles, create a proper bundle object with all required fields
       const bundleData = {
@@ -106,7 +102,6 @@ export default function BundleCard({ bundle, onPress, onNavigateToProfile, drive
       // Format: start -> pickup -> dropoff -> end
       const mapsUrl = `http://maps.apple.com/?saddr=${startLat},${startLng}&daddr=${pickupLat},${pickupLng}&daddr=${dropoffLat},${dropoffLng}&daddr=${endLat},${endLng}&dirflg=d`;
       
-      console.log('🗺️ Opening Apple Maps with route:', mapsUrl);
       
       Linking.canOpenURL(mapsUrl).then(supported => {
         if (supported) {
@@ -196,11 +191,9 @@ export default function BundleCard({ bundle, onPress, onNavigateToProfile, drive
         longitudeDelta: lngDelta
       };
       
-      console.log('🗺️ Map region calculated:', region);
       return region;
       
     } catch (error) {
-      console.error('❌ Error calculating map region:', error);
       // Return default region on error
       return {
         latitude: 37.7749,
@@ -231,8 +224,8 @@ export default function BundleCard({ bundle, onPress, onNavigateToProfile, drive
           <Text style={styles.typeText}>
             {isBundle ? `${packages.length} Orders` : 'Single Order'}
           </Text>
-          {packages[0]?.customerName && (
-            <Text style={styles.customerName}> • {packages[0].customerName}</Text>
+          {packages[0]?.customerId && (
+            <Text style={styles.customerName}> • {packages[0].customerId}</Text>
           )}
         </View>
         <View style={styles.valueRatioBadge}>
@@ -267,7 +260,6 @@ export default function BundleCard({ bundle, onPress, onNavigateToProfile, drive
       <TouchableOpacity 
         style={styles.routeSection}
         onPress={() => {
-          console.log('🗺️ Route section clicked - opening map modal');
           openMapModal();
         }}
         activeOpacity={0.7}
@@ -348,7 +340,6 @@ export default function BundleCard({ bundle, onPress, onNavigateToProfile, drive
           {/* Close Button - Absolute top layer */}
           <Pressable 
             onPress={() => {
-              console.log('🔴 Top close button pressed');
               closeMapModal();
             }} 
             style={({ pressed }) => [
@@ -406,7 +397,6 @@ export default function BundleCard({ bundle, onPress, onNavigateToProfile, drive
                 const lat = pickupCoords.lat || pickupCoords.latitude;
                 const lon = pickupCoords.lon || pickupCoords.lng || pickupCoords.longitude;
                 if (lat != null && lon != null && !isNaN(lat) && !isNaN(lon)) {
-                  console.log('🗺️ Adding pickup marker:', { lat, lon });
                   return (
                     <Marker
                       coordinate={{ latitude: lat, longitude: lon }}
@@ -417,7 +407,6 @@ export default function BundleCard({ bundle, onPress, onNavigateToProfile, drive
                   );
                 }
               }
-              console.log('🗺️ No valid pickup coordinates:', pickupCoords);
               return null;
             })()}
 
@@ -428,7 +417,6 @@ export default function BundleCard({ bundle, onPress, onNavigateToProfile, drive
                 const lat = destCoords.lat || destCoords.latitude;
                 const lon = destCoords.lon || destCoords.lng || destCoords.longitude;
                 if (lat != null && lon != null && !isNaN(lat) && !isNaN(lon)) {
-                  console.log('🗺️ Adding dropoff marker:', { lat, lon });
                   return (
                     <Marker
                       coordinate={{ latitude: lat, longitude: lon }}
@@ -439,7 +427,6 @@ export default function BundleCard({ bundle, onPress, onNavigateToProfile, drive
                   );
                 }
               }
-              console.log('🗺️ No valid dropoff coordinates:', destCoords);
               return null;
             })()}
           </MapView>

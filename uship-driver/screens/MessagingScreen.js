@@ -297,17 +297,12 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
   };
 
   const getOtherParticipant = (conversation) => {
-    return conversation.participant1Id === userProfile.id 
-      ? {
-          id: conversation.participant2Id,
-          name: conversation.participant2Name,
-          email: conversation.participant2Email
-        }
-      : {
-          id: conversation.participant1Id,
-          name: conversation.participant1Name,
-          email: conversation.participant1Email
-        };
+    // Since this is a driver app, the "other participant" is always the customer
+    return {
+      id: conversation.customerId,
+      name: conversation.customerName,
+      email: conversation.customerEmail
+    };
   };
 
   const onRefresh = () => {
@@ -325,8 +320,10 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
       id: conversation.id,
       unreadCount: conversation.unreadCount,
       hasUnread,
-      participant1Id: conversation.participant1Id,
-      participant2Id: conversation.participant2Id
+      customerId: conversation.customerId,
+      customerName: conversation.customerName,
+      driverId: conversation.driverId,
+      driverName: conversation.driverName
     });
     
     return (
@@ -788,8 +785,10 @@ const styles = StyleSheet.create({
     borderBottomRightRadius: 6,
   },
   theirMessageBubble: {
-    backgroundColor: '#f1f5f9',
+    backgroundColor: '#f8f9fa',
     borderBottomLeftRadius: 6,
+    borderWidth: 1,
+    borderColor: '#e5e7eb',
   },
   messageText: {
     fontSize: 16,
@@ -802,8 +801,8 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   theirMessageText: {
-    color: '#1f2937',
-    fontWeight: '400',
+    color: '#111827',
+    fontWeight: '500',
   },
   messageTime: {
     fontSize: 11,
@@ -814,7 +813,8 @@ const styles = StyleSheet.create({
     textAlign: 'right',
   },
   theirMessageTime: {
-    color: '#6b7280',
+    color: '#4b5563',
+    fontWeight: '500',
   },
   inputContainer: {
     flexDirection: 'row',

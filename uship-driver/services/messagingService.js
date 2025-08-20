@@ -13,31 +13,24 @@ import {
 } from 'firebase/firestore';
 
 /**
- * Get all conversations for a user with unread counts
- * @param {string} userId - User ID
+ * Get all conversations for a driver
+ * @param {string} driverId - Driver ID
  * @returns {Promise<Array>} Array of conversations with unread counts
  */
-export const getUserConversations = async (userId) => {
+export const getUserConversations = async (driverId) => {
   try {
     const conversationsRef = collection(db, 'conversations');
     
-    // CORRECT: Query for conversations where user is participant1
-    const q1 = query(conversationsRef, where('participant1Id', '==', userId));
-    const snapshot1 = await getDocs(q1);
+    // Query for conversations where user is the driver
+    const driverQuery = query(conversationsRef, where('driverId', '==', driverId));
+    const driverSnapshot = await getDocs(driverQuery);
     
-    // CORRECT: Query for conversations where user is participant2  
-    const q2 = query(conversationsRef, where('participant2Id', '==', userId));
-    const snapshot2 = await getDocs(q2);
-    
-    // Combine results and remove duplicates
+    // Process driver conversations
     const conversationMap = new Map();
-    
-    [snapshot1, snapshot2].forEach(snapshot => {
-      snapshot.forEach((doc) => {
-        conversationMap.set(doc.id, {
-          id: doc.id,
-          ...doc.data(),
-        });
+    driverSnapshot.forEach((doc) => {
+      conversationMap.set(doc.id, {
+        id: doc.id,
+        ...doc.data(),
       });
     });
     
@@ -49,7 +42,7 @@ export const getUserConversations = async (userId) => {
     }
 
     const conversationIds = userConversations.map(conv => conv.id);
-    const unreadCounts = await getBatchUnreadCounts(conversationIds, userId);
+    const unreadCounts = await getBatchUnreadCounts(conversationIds, driverId);
     
     // Map unread counts to conversations
     const conversationsWithUnread = userConversations.map((conversation, index) => ({
@@ -69,12 +62,11 @@ export const getUserConversations = async (userId) => {
     const seenUsers = new Set();
     
     conversationsWithUnread.forEach((conversation) => {
-      const otherUserId = conversation.participant1Id === userId 
-        ? conversation.participant2Id 
-        : conversation.participant1Id;
+      // Use customer ID as the unique identifier since this is a driver app
+      const customerId = conversation.customerId;
       
-      if (!seenUsers.has(otherUserId)) {
-        seenUsers.add(otherUserId);
+      if (!seenUsers.has(customerId)) {
+        seenUsers.add(customerId);
         uniqueConversations.push(conversation);
       }
     });
@@ -167,55 +159,51 @@ export const updateConversationLastMessage = async (conversationId, lastMessage,
 };
 
 /**
- * Create or find conversation between two users
- * @param {string} userId1 - First user ID
- * @param {string} userId2 - Second user ID
- * @param {Object} user1Info - First user info
- * @param {Object} user2Info - Second user info
+ * Create or find conversation between customer and driver
+ * @param {string} customerId - Customer user ID
+ * @param {string} driverId - Driver user ID
+ * @param {Object} customerInfo - Customer info
+ * @param {Object} driverInfo - Driver info
  * @param {string} orderId - Order ID (optional)
  * @returns {Promise<string>} Conversation ID
  */
-export const createOrFindConversation = async (userId1, userId2, user1Info, user2Info, orderId = null) => {
+export const createOrFindConversation = async (customerId, driverId, customerInfo, driverInfo, orderId = null) => {
   try {
     // Input validation
-    if (!userId1 || !userId2) {
-      throw new Error(`Missing user IDs: userId1=${userId1}, userId2=${userId2}`);
+    if (!customerId || !driverId) {
+      throw new Error(`Missing user IDs: customerId=${customerId}, driverId=${driverId}`);
     }
 
-    // Check if conversation already exists between these two users
+    // Check if conversation already exists between this customer and driver
     const conversationsRef = collection(db, 'conversations');
     const existingConvoQuery = query(
       conversationsRef,
-      where('participant1Id', 'in', [userId1, userId2]),
-      where('participant2Id', 'in', [userId1, userId2])
+      where('customerId', '==', customerId),
+      where('driverId', '==', driverId)
     );
     
     const existingSnapshot = await getDocs(existingConvoQuery);
     
-    // Filter to find conversation between these exact two users
+    // Check if conversation exists
     let existingConversation = null;
     existingSnapshot.forEach((doc) => {
-      const data = doc.data();
-      if ((data.participant1Id === userId1 && data.participant2Id === userId2) ||
-          (data.participant1Id === userId2 && data.participant2Id === userId1)) {
-        existingConversation = { id: doc.id, ...data };
-      }
+      existingConversation = { id: doc.id, ...doc.data() };
     });
     
     if (existingConversation) {
       return existingConversation.id;
     }
 
-    // Create new conversation
+    // Create new conversation with driver/customer specific fields
     const conversationData = {
       ...(orderId && { orderId }),
-      participant1Id: userId1,
-      participant1Name: user1Info.name || user1Info.username,
-      participant1Email: user1Info.email,
-      participant2Id: userId2,
-      participant2Name: user2Info.name || user2Info.username,
-      participant2Email: user2Info.email,
-      participants: [userId1, userId2], // Add participants array for Firestore rules
+      customerId,
+      customerName: customerInfo.name || customerInfo.username,
+      customerEmail: customerInfo.email,
+      driverId,
+      driverName: driverInfo.name || driverInfo.username,
+      driverEmail: driverInfo.email,
+      participants: [customerId, driverId], // For Firestore rules
       lastMessage: '',
       lastMessageAt: new Date(),
       lastMessageBy: '',
@@ -286,7 +274,7 @@ export const sendCompleteMessage = async (messageData, conversationId) => {
  */
 export const createConversationForOrder = async (orderId, customer, driver) => {
   try {
-    // Check if conversation already exists between these two users
+    // Check if conversation already exists between this customer and driver
     const existingConversationId = await createOrFindConversation(
       customer.userId, 
       driver.driverId, 
@@ -515,105 +503,74 @@ export const markConversationAsRead = async (conversationId, userId) => {
 }; 
 
 /**
- * Set up real-time listener for user conversations
- * @param {string} userId - User ID
+ * Set up real-time listener for driver conversations
+ * @param {string} driverId - Driver ID
  * @param {Function} onUpdate - Callback when conversations update
  * @returns {Function} Unsubscribe function
  */
-export const listenToUserConversations = (userId, onUpdate) => {
+export const listenToUserConversations = (driverId, onUpdate) => {
   try {
     const conversationsRef = collection(db, 'conversations');
     
-    // CORRECT: Query for conversations where user is participant1
-    const q1 = query(
+    // Query for conversations where user is the driver
+    const driverQuery = query(
       conversationsRef,
-      where('participant1Id', '==', userId)
-    );
-    
-    // CORRECT: Query for conversations where user is participant2
-    const q2 = query(
-      conversationsRef,
-      where('participant2Id', '==', userId)
+      where('driverId', '==', driverId)
     );
 
-    // Set up listener for participant1 conversations
-    const unsubscribe1 = onSnapshot(q1, (snapshot1) => {
+    // Set up listener for driver conversations
+    const unsubscribe = onSnapshot(driverQuery, async (snapshot) => {
       const conversations = [];
       
-      // Process participant1 conversations
-      snapshot1.forEach((doc) => {
+      // Process driver conversations
+      snapshot.forEach((doc) => {
         conversations.push({
           id: doc.id,
           ...doc.data(),
         });
       });
 
-      // Set up listener for participant2 conversations
-      const unsubscribe2 = onSnapshot(q2, async (snapshot2) => {
-        const allConversations = [...conversations];
+      // Get unread counts and process conversations
+      if (conversations.length > 0) {
+        const conversationIds = conversations.map(conv => conv.id);
+        const unreadCounts = await getBatchUnreadCounts(conversationIds, driverId);
         
-        // Process participant2 conversations
-        snapshot2.forEach((doc) => {
-          allConversations.push({
-            id: doc.id,
-            ...doc.data(),
-          });
+        // Map unread counts to conversations
+        const conversationsWithUnread = conversations.map((conversation, index) => ({
+          ...conversation,
+          unreadCount: unreadCounts[index] || 0
+        }));
+
+        // Sort by last message time
+        conversationsWithUnread.sort((a, b) => {
+          const dateA = a.lastMessageAt?.toDate ? a.lastMessageAt.toDate() : new Date(a.lastMessageAt || 0);
+          const dateB = b.lastMessageAt?.toDate ? b.lastMessageAt.toDate() : new Date(b.lastMessageAt || 0);
+          return dateB - dateA;
         });
 
-              // OPTIMIZATION: Get all unread counts in a single batch query instead of N+1 queries
-        if (allConversations.length > 0) {
-          const conversationIds = allConversations.map(conv => conv.id);
-          const unreadCounts = await getBatchUnreadCounts(conversationIds, userId);
+        // Keep only one conversation per unique customer (most recent one)
+        const uniqueConversations = [];
+        const seenCustomers = new Set();
+        
+        conversationsWithUnread.forEach((conversation) => {
+          const customerId = conversation.customerId;
           
-          // Map unread counts to conversations
-          const conversationsWithUnread = allConversations.map((conversation, index) => ({
-            ...conversation,
-            unreadCount: unreadCounts[index] || 0
-          }));
+          if (!seenCustomers.has(customerId)) {
+            seenCustomers.add(customerId);
+            uniqueConversations.push(conversation);
+          }
+        });
 
-          // Sort by last message time
-          conversationsWithUnread.sort((a, b) => {
-            const dateA = a.lastMessageAt?.toDate ? a.lastMessageAt.toDate() : new Date(a.lastMessageAt || 0);
-            const dateB = b.lastMessageAt?.toDate ? b.lastMessageAt.toDate() : new Date(b.lastMessageAt || 0);
-            return dateB - dateA;
-          });
-
-          // Keep only one conversation per unique user (most recent one)
-          const uniqueConversations = [];
-          const seenUsers = new Set();
-          
-          conversationsWithUnread.forEach((conversation) => {
-            const otherUserId = conversation.participant1Id === userId 
-              ? conversation.participant2Id 
-              : conversation.participant1Id;
-            
-            if (!seenUsers.has(otherUserId)) {
-              seenUsers.add(otherUserId);
-              uniqueConversations.push(conversation);
-            }
-          });
-
-          onUpdate(uniqueConversations);
-        } else {
-          onUpdate([]);
-        }
-      }, (error) => {
-        console.error('Error in participant2 listener:', error);
-      });
-
-      // Store unsubscribe2 for cleanup
-      unsubscribe1.unsubscribe2 = unsubscribe2;
+        onUpdate(uniqueConversations);
+      } else {
+        onUpdate([]);
+      }
     }, (error) => {
-      console.error('Error in participant1 listener:', error);
+      console.error('Error in driver listener:', error);
     });
 
-    // Return combined unsubscribe function
-    return () => {
-      if (unsubscribe1.unsubscribe2) {
-        unsubscribe1.unsubscribe2();
-      }
-      unsubscribe1();
-    };
+    // Return cleanup function
+    return unsubscribe;
   } catch (error) {
     console.error('Error setting up conversation listener:', error);
     throw error;

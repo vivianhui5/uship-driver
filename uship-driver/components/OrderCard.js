@@ -513,51 +513,54 @@ const OrderCard = ({
         </View>
       )}
 
-      {/* Only show the action button if showOfferButton is true AND order is not cancelled */}
-      {showOfferButton && onPress && order.status !== 'cancelled' && (
-        <TouchableOpacity
-          style={[
-            styles.actionButton,
-            (order.status === 'delivered' || startingLocationShare || processingPayment) && styles.buttonDisabled
-          ]}
-          onPress={handleOrderAction}
-          disabled={order.status === 'delivered' || startingLocationShare || processingPayment || checkingStripe}
-        >
-          {checkingStripe ? (
-            <View style={styles.loadingContainer}>
-              <ActivityIndicator size="small" color="#fff" />
-              <Text style={[styles.actionButtonText, styles.loadingText]}>Checking Stripe...</Text>
-            </View>
-          ) : (
-            <>
-              {startingLocationShare || processingPayment ? (
-                <View style={styles.loadingContainer}>
-                  <ActivityIndicator size="small" color="#fff" />
-                  <Text style={[styles.actionButtonText, styles.loadingText]}>{buttonText}</Text>
-                </View>
-              ) : (
-                <Text style={styles.actionButtonText}>{buttonText}</Text>
-              )}
-            </>
-          )}
-        </TouchableOpacity>
-      )}
+      {/* Action Buttons Container - Both buttons on same line */}
+      <View style={styles.actionButtonsContainer}>
+        {/* Message Customer Button - Left Half */}
+        {onChatPress && order.status !== 'cancelled' && (
+          <TouchableOpacity
+            style={styles.messageButtonHalf}
+            onPress={() => onChatPress({
+              orderId: order.id,
+              conversationId: null,
+              otherUserName: order.userName || 'Customer'
+            })}
+            disabled={processingPayment}
+          >
+            <Ionicons name="chatbubble-outline" size={16} color="#434fa8" style={{ marginRight: 6 }} />
+            <Text style={styles.messageButtonText}>Message Customer</Text>
+          </TouchableOpacity>
+        )}
 
-      {/* Message Customer Button */}
-      {onChatPress && order.status !== 'cancelled' && (
-        <TouchableOpacity
-          style={styles.messageButton}
-          onPress={() => onChatPress({
-            orderId: order.id,
-            conversationId: null,
-            otherUserName: order.userName || 'Customer'
-          })}
-          disabled={processingPayment}
-        >
-          <Ionicons name="chatbubble-outline" size={16} color="#fff" style={{ marginRight: 6 }} />
-          <Text style={styles.actionButtonText}>Message Customer</Text>
-        </TouchableOpacity>
-      )}
+        {/* Main Action Button - Right Half */}
+        {showOfferButton && onPress && order.status !== 'cancelled' && (
+          <TouchableOpacity
+            style={[
+              styles.actionButtonHalf,
+              (order.status === 'delivered' || startingLocationShare || processingPayment) && styles.buttonDisabled
+            ]}
+            onPress={handleOrderAction}
+            disabled={order.status === 'delivered' || startingLocationShare || processingPayment || checkingStripe}
+          >
+            {checkingStripe ? (
+              <View style={styles.loadingContainer}>
+                <ActivityIndicator size="small" color="#fff" />
+                <Text style={[styles.actionButtonText, styles.loadingText]}>Checking Stripe...</Text>
+              </View>
+            ) : (
+              <>
+                {startingLocationShare || processingPayment ? (
+                  <View style={styles.loadingContainer}>
+                    <ActivityIndicator size="small" color="#fff" />
+                    <Text style={[styles.actionButtonText, styles.loadingText]}>{buttonText}</Text>
+                  </View>
+                ) : (
+                  <Text style={styles.actionButtonText}>{buttonText}</Text>
+                )}
+              </>
+            )}
+          </TouchableOpacity>
+        )}
+      </View>
 
       {/* Cancellation Fee Redemption Button */}
       {order.status === 'cancelled' && (
@@ -1056,8 +1059,39 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
   },
+  // Side-by-side button container
+  actionButtonsContainer: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 8,
+  },
+  // Left third button (Message Customer)
+  messageButtonHalf: {
+    backgroundColor: '#f3f4f6', // Grey background
+    flex: 1, // Takes up 1/3 of the width
+    paddingVertical: 10,
+    paddingHorizontal: 8,
+    paddingLeft: 16, // Extra left padding to shift content right
+    borderRadius: 8,
+    alignItems: 'center',
+    flexDirection: 'row',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#e5e7eb', // Light grey border for definition
+  },
+  // Right two-thirds button (Package Picked Up, Complete Delivery, etc.)
+  actionButtonHalf: {
+    backgroundColor: '#434fa8', // Company blue background
+    flex: 2, // Takes up 2/3 of the width
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    alignItems: 'center',
+    flexDirection: 'row',
+    justifyContent: 'center',
+  },
   messageButton: {
-    backgroundColor: '#434fa8', // Company blue color for messaging#434fa8
+    backgroundColor: '#f3f4f6', // Grey background
     marginTop: 8, // Add space between action button and message button
     paddingVertical: 10,
     paddingHorizontal: 16,
@@ -1065,6 +1099,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     flexDirection: 'row',
     justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#e5e7eb', // Light grey border for definition
+  },
+  messageButtonText: {
+    color: '#434fa8', // Company blue text color
+    fontSize: 14,
+    fontWeight: 'bold',
   },
 });
 

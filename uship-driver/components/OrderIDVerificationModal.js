@@ -19,20 +19,21 @@ const OrderIDVerificationModal = ({
   onClose, 
   onVerificationSuccess, 
   orderId,
-  orderNumber 
+  orderNumber,
+  verificationCode
 }) => {
-  const [inputOrderId, setInputOrderId] = useState('');
+  const [inputCode, setInputCode] = useState('');
   const [isVerifying, setIsVerifying] = useState(false);
   const [attempts, setAttempts] = useState(0);
   const maxAttempts = 3;
 
-  // Get last 3 digits of order ID for verification
-  const lastThreeDigits = orderId ? orderId.slice(-3) : '';
-  const firstThreeDigits = orderId ? orderId.slice(0, 3) : '';
+  // Get last 4 digits of verification code for verification
+  const lastFourDigits = verificationCode ? verificationCode.slice(-4) : '';
+  const fullVerificationCode = verificationCode || '';
 
   const handleVerification = async () => {
-    if (!inputOrderId.trim()) {
-      Alert.alert('Error', 'Please enter the order ID from the package.');
+    if (!inputCode.trim()) {
+      Alert.alert('Error', 'Please enter the last 4 digits of the verification code.');
       return;
     }
 
@@ -41,9 +42,9 @@ const OrderIDVerificationModal = ({
     // Simulate a small delay for better UX
     await new Promise(resolve => setTimeout(resolve, 500));
 
-    if (inputOrderId.trim().toLowerCase() === lastThreeDigits.toLowerCase()) {
+    if (inputCode.trim() === lastFourDigits) {
       // Success - reset state and call success callback
-      setInputOrderId('');
+      setInputCode('');
       setAttempts(0);
       setIsVerifying(false);
       onVerificationSuccess();
@@ -51,13 +52,13 @@ const OrderIDVerificationModal = ({
       // Failed verification
       const newAttempts = attempts + 1;
       setAttempts(newAttempts);
-      setInputOrderId('');
+      setInputCode('');
       setIsVerifying(false);
 
       if (newAttempts >= maxAttempts) {
         Alert.alert(
           'Verification Failed',
-          'You have exceeded the maximum attempts. Please ensure you have the correct package and order ID. If you continue to have issues, please call BoxRides support.',
+          'You have exceeded the maximum attempts. Please ensure you have the correct package and verification code. If you continue to have issues, please call BoxRides support.',
           [
             { text: 'OK', onPress: onClose }
           ]
@@ -66,8 +67,8 @@ const OrderIDVerificationModal = ({
         setAttempts(0);
       } else {
         Alert.alert(
-          'Incorrect Order ID',
-          `The order ID you entered does not match. Please verify you have the correct package.\n\nRemaining attempts: ${maxAttempts - newAttempts}\n\nIf you continue to have issues, please call BoxRides support.`,
+          'Incorrect Verification Code',
+          `The verification code you entered does not match. Please verify you have the correct package.\n\nRemaining attempts: ${maxAttempts - newAttempts}\n\nIf you continue to have issues, please call BoxRides support.`,
           [{ text: 'OK' }]
         );
       }
@@ -75,7 +76,7 @@ const OrderIDVerificationModal = ({
   };
 
   const handleClose = () => {
-    setInputOrderId('');
+    setInputCode('');
     setAttempts(0);
     onClose();
   };
@@ -110,10 +111,10 @@ const OrderIDVerificationModal = ({
           <View style={styles.instructionsContainer}>
             <View style={styles.instructionsHeader}>
               <Ionicons name="information-circle" size={24} color="#434fa8" />
-              <Text style={styles.instructionsTitle}>Package Verification Required</Text>
+              <Text style={styles.instructionsTitle}>Verification Code Required</Text>
             </View>
             <Text style={styles.instructionsText}>
-              Look for the package starting with these 3 characters: {firstThreeDigits}. Then enter the verification code: {lastThreeDigits}.
+              Find the verification code on the package and enter the last 4 digits below.
             </Text>
           </View>
 
@@ -124,27 +125,27 @@ const OrderIDVerificationModal = ({
               <Text style={styles.orderInfoValue}>{orderId || 'N/A'}</Text>
             </View>
             <View style={styles.orderInfoRow}>
-              <Text style={styles.orderInfoLabel}>First 3 characters:</Text>
-              <Text style={styles.orderInfoValue}>{firstThreeDigits || 'N/A'}</Text>
+              <Text style={styles.orderInfoLabel}>Full Verification Code (Testing):</Text>
+              <Text style={styles.orderInfoValue}>{fullVerificationCode || 'N/A'}</Text>
             </View>
             <View style={styles.orderInfoRow}>
-              <Text style={styles.orderInfoLabel}>Verification code:</Text>
-              <Text style={styles.orderInfoValue}>{lastThreeDigits || 'N/A'}</Text>
+              <Text style={styles.orderInfoLabel}>Enter last 4 digits:</Text>
+              <Text style={styles.orderInfoValue}>{lastFourDigits || 'N/A'}</Text>
             </View>
           </View>
 
                       {/* Input Field */}
           <View style={styles.inputContainer}>
-            <Text style={styles.inputLabel}>Enter Verification Code</Text>
+            <Text style={styles.inputLabel}>Enter Last 4 Digits</Text>
             <TextInput
               style={styles.textInput}
-              value={inputOrderId}
-              onChangeText={setInputOrderId}
-              placeholder="Enter verification code"
+              value={inputCode}
+              onChangeText={setInputCode}
+              placeholder="0000"
               placeholderTextColor="#999"
-              maxLength={6}
+              maxLength={4}
               autoFocus={true}
-              autoCapitalize="characters"
+              keyboardType="numeric"
             />
           </View>
 
@@ -170,10 +171,10 @@ const OrderIDVerificationModal = ({
             <TouchableOpacity 
               style={[
                 styles.verifyButton, 
-                (!inputOrderId.trim() || isVerifying) && styles.verifyButtonDisabled
+                (!inputCode.trim() || isVerifying) && styles.verifyButtonDisabled
               ]} 
               onPress={handleVerification}
-              disabled={!inputOrderId.trim() || isVerifying}
+              disabled={!inputCode.trim() || isVerifying}
             >
               {isVerifying ? (
                 <ActivityIndicator size="small" color="#fff" />

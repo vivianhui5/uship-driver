@@ -205,7 +205,7 @@ function MainApp() {
             tabBarStyle: {
               backgroundColor: '#fff',
               height: Platform.OS === 'ios' ? 90 : 75,
-              paddingTop: 12,
+              paddingTop: 6,
               paddingBottom: Platform.OS === 'ios' ? 30 : 12,
               borderTopWidth: 1,
               borderTopColor: '#f0f0f0',
@@ -214,10 +214,10 @@ function MainApp() {
             tabBarLabelStyle: {
               fontSize: 12,
               fontWeight: '600',
-              marginTop: 4,
+              marginTop: 8,
             },
             tabBarItemStyle: {
-              paddingVertical: 8,
+              paddingVertical: 4,
             },
           })}
         >

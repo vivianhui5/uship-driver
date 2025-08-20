@@ -127,7 +127,7 @@ const MessageItem = ({
           
           <Text style={[
             styles.messageText,
-            isMyMessage ? styles.myMessageText : styles.theirMessageText
+            styles.deliveryMessageText
           ]}>
             {message.message}
           </Text>
@@ -278,8 +278,10 @@ const styles = StyleSheet.create({
     borderBottomRightRadius: 4,
   },
   theirMessageBubble: {
-    backgroundColor: '#e9ecef',
+    backgroundColor: '#f8f9fa',
     borderBottomLeftRadius: 4,
+    borderWidth: 1,
+    borderColor: '#e5e7eb',
   },
   messageText: {
     fontSize: 16,
@@ -289,7 +291,8 @@ const styles = StyleSheet.create({
     color: '#fff',
   },
   theirMessageText: {
-    color: '#333',
+    color: '#1f2937',
+    fontWeight: '500',
   },
   messageTime: {
     fontSize: 11,
@@ -299,30 +302,36 @@ const styles = StyleSheet.create({
     textAlign: 'right',
   },
   theirMessageTime: {
-    color: '#666',
+    color: '#4b5563',
+    fontWeight: '500',
   },
   systemMessageContainer: {
     alignItems: 'center',
     marginBottom: 12,
   },
   systemMessageBubble: {
-    backgroundColor: '#e9ecef',
+    backgroundColor: '#f8f9fa',
     padding: 12,
     borderRadius: 18,
     maxWidth: '80%',
+    borderWidth: 1,
+    borderColor: '#e5e7eb',
   },
   systemMessageText: {
     fontSize: 16,
     marginBottom: 4,
+    color: '#1f2937',
+    fontWeight: '500',
   },
   systemMessageTime: {
     fontSize: 11,
-    color: '#666',
+    color: '#4b5563',
+    fontWeight: '500',
   },
   senderName: {
     fontSize: 12,
     fontWeight: 'bold',
-    color: '#333',
+    color: '#1f2937',
   },
   negotiationBubble: {
     borderWidth: 2,
@@ -389,12 +398,16 @@ const styles = StyleSheet.create({
     borderColor: '#28a745',
   },
   myDeliveryBubble: {
-    backgroundColor: '#f0fff4',
+    backgroundColor: '#e8f5e8',
     borderColor: '#28a745',
   },
   theirDeliveryBubble: {
-    backgroundColor: '#f0fff4',
+    backgroundColor: '#e8f5e8',
     borderColor: '#28a745',
+  },
+  deliveryMessageText: {
+    color: '#1f2937',
+    fontWeight: '600',
   },
   deliveryPhotoContainer: {
     marginTop: 12,
