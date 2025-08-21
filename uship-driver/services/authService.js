@@ -160,7 +160,6 @@ export const createDriverAccount = async (email, password, userData) => {
       updatedAt: new Date().toISOString(),
       isAvailable: true,
       currentOrderId: null,
-      role: "",
       stripeAccountStatus: "pending",
       stripeConnectAccountId: "",
       // Link to customer profile

@@ -28,6 +28,7 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
   
   // Initialize Firebase Functions
   const functions = getFunctions(app);
+  
   // Edit profile modal states
   const [showEditProfileModal, setShowEditProfileModal] = useState(false);
   const [editingProfile, setEditingProfile] = useState(false);
@@ -35,8 +36,15 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
     username: '',
     email: '',
     phoneNumber: '',
-    role: ''
   });
+
+  // Email verification states
+  const [showVerificationModal, setShowVerificationModal] = useState(false);
+  const [verificationCode, setVerificationCode] = useState('');
+  const [sendingCode, setSendingCode] = useState(false);
+  const [verifyingCode, setVerifyingCode] = useState(false);
+  const [codeSent, setCodeSent] = useState(false);
+  const [countdown, setCountdown] = useState(0);
 
   // Stripe Connect modal state
   const [showStripeConnectModal, setShowStripeConnectModal] = useState(false);
@@ -161,7 +169,6 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
       username: currentUser.username || '',
       email: currentUser.email || '',
       phoneNumber: currentUser.phoneNumber || '',
-      role: currentUser.role || ''
     });
     setShowEditProfileModal(true);
   };
@@ -183,10 +190,7 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
       return;
     }
     
-    if (!profileForm.role?.trim()) {
-      Alert.alert('Error', 'Role is required');
-      return;
-    }
+  
 
     setEditingProfile(true);
     
@@ -199,7 +203,6 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
         username: profileForm.username.trim(),
         email: profileForm.email.trim(),
         phoneNumber: profileForm.phoneNumber.trim(),
-        role: profileForm.role.trim(),
         updatedAt: new Date()
       });
 
@@ -208,7 +211,6 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
         username: profileForm.username.trim(),
         email: profileForm.email.trim(),
         phoneNumber: profileForm.phoneNumber.trim(),
-        role: profileForm.role.trim()
       });
 
       Alert.alert('Success', 'Profile updated successfully');
@@ -227,7 +229,6 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
       username: '',
       email: '',
       phoneNumber: '',
-      role: ''
     });
   };
 
@@ -618,17 +619,6 @@ Can Request Background: ${status.canRequestBackground || false}
                   placeholder="Enter phone number"
                   placeholderTextColor="#9ca3af"
                   keyboardType="phone-pad"
-                />
-              </View>
-
-              <View style={styles.formGroup}>
-                <Text style={styles.label}>Role <Text style={styles.required}>*</Text></Text>
-                <TextInput
-                  style={[styles.input, !profileForm.role?.trim() && styles.inputError]}
-                  value={profileForm.role}
-                  onChangeText={(text) => setProfileForm({ ...profileForm, role: text })}
-                  placeholder="Enter your role"
-                  placeholderTextColor="#9ca3af"
                 />
               </View>
             </View>
