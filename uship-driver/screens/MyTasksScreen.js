@@ -710,7 +710,18 @@ export default function MyTasksScreen() {
       </View>
 
       {isEmpty ? (
-        <View style={styles.emptyContainer}>
+        <ScrollView
+          refreshControl={
+            <RefreshControl 
+              refreshing={refreshing} 
+              onRefresh={onRefresh}
+              tintColor="#434fa8"
+              colors={["#434fa8"]}
+            />
+          }
+          contentContainerStyle={styles.emptyContainer}
+          showsVerticalScrollIndicator={false}
+        >
           <View style={styles.emptyState}>
             <View style={styles.emptyIcon}>
               <Ionicons 
@@ -728,7 +739,7 @@ export default function MyTasksScreen() {
                 : 'Accept deliveries to see them here'}
             </Text>
           </View>
-        </View>
+        </ScrollView>
       ) : (
         <FlatList
           data={currentOrders}

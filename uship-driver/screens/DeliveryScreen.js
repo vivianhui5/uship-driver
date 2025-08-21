@@ -20,8 +20,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { useAuth } from '../context/AuthContext';
 import { getFunctions, httpsCallable } from 'firebase/functions';
-import { app } from '../config/firebase';
-import { Timestamp } from 'firebase/firestore';
+import { app, db } from '../config/firebase';
+import { Timestamp, collection, query, where, getDocs, doc, updateDoc, setDoc } from 'firebase/firestore';
 import { createConversationForOrder, sendCompleteMessage } from '../services/messagingService';
 import OrderCard from '../components/OrderCard';
 import BundleCard from '../components/BundleCard';
@@ -38,6 +38,7 @@ export default function DeliveryScreen() {
   const { currentUser, userProfile } = useAuth();
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [isLoadingOrders, setIsLoadingOrders] = useState(false);
   
   // Order acceptance modal states
   const [showOrderAcceptModal, setShowOrderAcceptModal] = useState(false);
@@ -164,19 +165,56 @@ export default function DeliveryScreen() {
   }, [selectedStart, selectedDestination, availableOrders]);
 
   const loadAvailableOrders = async () => {
+    console.log('🔄 loadAvailableOrders called - loading:', loading, 'refreshing:', refreshing, 'isLoadingOrders:', isLoadingOrders);
+    
+    // Prevent multiple simultaneous loading calls
+    if (isLoadingOrders) {
+      console.log('⚠️ Already loading orders, skipping duplicate call');
+      return;
+    }
+    
+    setIsLoadingOrders(true);
+    
+    // Add timeout to prevent infinite loading (increased to 30 seconds for better reliability)
+    const timeout = new Promise((_, reject) => 
+      setTimeout(() => reject(new Error('Load timeout after 30 seconds')), 30000)
+    );
+    
     try {
-      const { db } = await import('../config/firebase');
-      const { collection, query, where, getDocs } = await import('firebase/firestore');
+      console.log('📥 Starting Firebase import...');
+      
+      // Try to use already imported Firebase first, fallback to dynamic import
+      let db, collection, query, where, getDocs;
+      
+      try {
+        // Attempt dynamic import
+        const firebaseConfig = await import('../config/firebase');
+        const firestoreImport = await import('firebase/firestore');
+        db = firebaseConfig.db;
+        collection = firestoreImport.collection;
+        query = firestoreImport.query;
+        where = firestoreImport.where;
+        getDocs = firestoreImport.getDocs;
+        console.log('✅ Firebase dynamic imports completed');
+      } catch (importError) {
+        console.warn('⚠️ Dynamic import failed, trying static imports:', importError);
+        // Fallback: these might already be available if imported at the top
+        throw new Error('Firebase import failed');
+      }
 
       // Get all pending orders with empty 'accepted' field
+      console.log('🔍 Creating Firestore query...');
       const ordersRef = collection(db, 'orders');
       
       const q = query(
         ordersRef,
         where('status', '==', 'pending')
       );
+      console.log('✅ Query created, executing...');
 
-      const querySnapshot = await getDocs(q);
+      // Race between the query and timeout
+      const querySnapshot = await Promise.race([getDocs(q), timeout]);
+      console.log('✅ Query executed, got', querySnapshot.size, 'results');
       
       const orders = [];
       const now = new Date();
@@ -211,12 +249,14 @@ export default function DeliveryScreen() {
           } : null
         });
       });
+      console.log('📊 Processed', orders.length, 'orders from Firestore');
 
       // Filter out orders where the customerId matches the current driver's ID
       const filteredOrders = orders.filter(order => {
         const driverId = currentUser?.uid || currentUser?.id || userProfile?.id;
         return order.customerId !== driverId;
       });
+      console.log('🔍 Filtered to', filteredOrders.length, 'orders (excluded driver\'s own orders)');
 
       // Sort by deadline (most urgent first) then by creation date
       filteredOrders.sort((a, b) => {
@@ -236,15 +276,31 @@ export default function DeliveryScreen() {
         const dateB = b.createdAt?.toDate ? b.createdAt.toDate() : new Date(b.createdAt);
         return dateB - dateA;
       });
+      console.log('✅ Orders sorted successfully');
 
       setAvailableOrders(filteredOrders);
-      console.log(`📦 Loaded ${filteredOrders.length} available orders (filtered from ${orders.length} total)`);
+      console.log(`📦 Successfully loaded ${filteredOrders.length} available orders (filtered from ${orders.length} total)`);
     } catch (error) {
       console.error('❌ Error loading orders:', error);
-      Alert.alert('Error', 'Failed to load available orders');
+      
+      // Provide more specific error messages based on error type
+      if (error.message.includes('timeout')) {
+        console.warn('⏱️ Firebase query timed out, this may indicate network issues');
+        // Don't show alert for timeout - just log it and let the user try again
+      } else if (error.message.includes('permission') || error.message.includes('auth')) {
+        Alert.alert('Authentication Error', 'Please check your internet connection and try again');
+      } else if (error.message.includes('network') || error.message.includes('fetch')) {
+        Alert.alert('Network Error', 'Please check your internet connection and try again');
+      } else {
+        Alert.alert('Error', 'Failed to load available orders. Please try again');
+      }
+    } finally {
+      // Use finally block to ensure loading states are always reset
+      console.log('🏁 Resetting loading states - setting loading and refreshing to false');
+      setLoading(false);
+      setRefreshing(false);
+      setIsLoadingOrders(false);
     }
-    setLoading(false);
-    setRefreshing(false);
   };
 
   const handleCalculateDistances = async () => {

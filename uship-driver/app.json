@@ -17,6 +17,7 @@
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "Allow BoxRides Driver to use your location to track deliveries and navigate to pickup/delivery locations.",
         "NSLocationAlwaysUsageDescription": "Allow BoxRides Driver to use your location in the background to track deliveries and provide real-time updates.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "Allow BoxRides Driver to use your location in the background to track deliveries and provide real-time updates to customers.",
         "NSCameraUsageDescription": "Allow BoxRides Driver to access your camera to scan delivery barcodes, take package photos for verification, and document delivery conditions.",
         "NSMicrophoneUsageDescription": "Allow BoxRides Driver to access your microphone for voice messages and customer communication during deliveries.",
         "NSPhotoLibraryUsageDescription": "Allow BoxRides Driver to access your photo library to attach delivery confirmation images, package documentation, and delivery proof photos.",
@@ -49,6 +50,7 @@
       ],
       "package": "com.boxrides.driver"
     },
+
     "web": {
       "favicon": "./assets/DriverLogo.png"
     },
@@ -71,6 +73,7 @@
           "photosPermission": "Allow BoxRides Driver to access your photo library to attach delivery confirmation images and package documentation."
         }
       ],
+
       "expo-maps"
     ],
     "extra": {

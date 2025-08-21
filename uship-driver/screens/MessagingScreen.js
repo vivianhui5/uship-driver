@@ -17,6 +17,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { Ionicons } from '@expo/vector-icons';
 
+
 // Import new utilities and components
 import { formatTime, formatDate, isFutureDate } from '../utils/dateUtils';
 import MessageItem from '../components/MessageItem';
@@ -44,6 +45,8 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
   const [newMessage, setNewMessage] = useState('');
   const [messagesLoading, setMessagesLoading] = useState(false);
   const [totalUnreadCount, setTotalUnreadCount] = useState(0);
+  const [previousUnreadCount, setPreviousUnreadCount] = useState(0);
+  const [isInitialLoad, setIsInitialLoad] = useState(true);
   // Negotiation response states
   const [selectedNegotiation, setSelectedNegotiation] = useState(null);
   const [responseType, setResponseType] = useState('accept');
@@ -53,6 +56,9 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
   const conversationsUnsubscribe = useRef(null);
   const messagesUnsubscribe = useRef(null);
   const messagesListRef = useRef(null);
+
+  // Set up app state listener for background/foreground detection
+
 
   // Set up real-time listeners instead of useEffect polling
   useEffect(() => {
@@ -72,6 +78,10 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
           const unreadCount = updatedConversations.reduce((total, conv) => {
             return total + (conv.unreadCount || 0);
           }, 0);
+          
+          // Check if we should show notification for new messages
+          checkForNewMessages(unreadCount);
+          
           setTotalUnreadCount(unreadCount);
           
           // Notify parent component about unread count change
@@ -96,6 +106,19 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
       }
     };
   }, [userProfile, onUnreadCountChange]);
+
+  // Function to check for new messages (notifications removed)
+  const checkForNewMessages = async (currentUnreadCount) => {
+    // Skip check on initial load - just set the baseline
+    if (isInitialLoad) {
+      setPreviousUnreadCount(currentUnreadCount);
+      setIsInitialLoad(false);
+      return;
+    }
+
+    // Update previous count for next comparison
+    setPreviousUnreadCount(currentUnreadCount);
+  };
 
   // Handle navigation to specific conversation
   useEffect(() => {

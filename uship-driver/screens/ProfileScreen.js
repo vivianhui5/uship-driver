@@ -20,6 +20,7 @@ import { useAuth } from '../context/AuthContext';
 import StripeConnectSetup from '../components/StripeConnectSetup';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { app } from '../config/firebase';
+import { checkBackgroundLocationStatus } from '../services/locationService';
 
 
 export default function ProfileScreen({ currentUser, onLogout, navigation }) {
@@ -228,6 +229,35 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
       phoneNumber: '',
       role: ''
     });
+  };
+
+  // Debug function to check background location status
+  const handleCheckBackgroundLocation = async () => {
+    try {
+      console.log('🔍 Manual background location status check triggered');
+      const status = await checkBackgroundLocationStatus();
+      
+      // Show detailed alert with status
+      const statusText = `
+Foreground: ${status.foregroundPermission || 'unknown'}
+Background: ${status.backgroundPermission || 'unknown'}
+Task Registered: ${status.taskRegistered || false}
+Currently Running: ${status.isRunning || false}
+Active Subscriptions: ${status.activeSubscriptions || 0}
+Can Request Background: ${status.canRequestBackground || false}
+      `;
+      
+      Alert.alert(
+        'Background Location Status', 
+        statusText.trim(),
+        [{ text: 'OK', style: 'default' }]
+      );
+      
+      console.log('📊 Background location status:', status);
+    } catch (error) {
+      console.error('❌ Error checking background location:', error);
+      Alert.alert('Error', `Failed to check status: ${error.message}`);
+    }
   };
 
   const handleCashOut = async () => {
@@ -448,7 +478,7 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
             </View>
           </View>
 
-        {/* Quick Actions */}
+                {/* Quick Actions */}
         <View style={styles.quickActions}>
           <TouchableOpacity style={styles.actionButton} onPress={handleEditProfile}>
             <Ionicons name="pencil" size={20} color="#434fa8" />
@@ -472,7 +502,17 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
               }
             </Text>
               </TouchableOpacity>
-            </View>
+        </View>
+
+        {/* Debug Actions - Only show in development */}
+        {__DEV__ && (
+          <View style={styles.quickActions}>
+            <TouchableOpacity style={[styles.actionButton, styles.debugButton]} onPress={handleCheckBackgroundLocation}>
+              <Ionicons name="location" size={20} color="#e74c3c" />
+              <Text style={[styles.actionButtonText, styles.debugButtonText]}>Check Location Status</Text>
+            </TouchableOpacity>
+          </View>
+        )}
 
         {/* Balance Display - Always show, with loading state */}
         <View style={styles.balanceCard}>
@@ -968,5 +1008,14 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
     marginLeft: 8,
+  },
+  
+  // Debug button styles
+  debugButton: {
+    borderColor: '#e74c3c',
+    backgroundColor: '#fdf2f2',
+  },
+  debugButtonText: {
+    color: '#e74c3c',
   },
 }); 

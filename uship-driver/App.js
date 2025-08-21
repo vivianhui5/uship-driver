@@ -17,6 +17,7 @@ import LoginScreen from './screens/LoginScreen';
 import { getUserConversations } from './services/messagingService';
 import { AuthProvider, useAuth } from './context/AuthContext';
 
+
 const Tab = createBottomTabNavigator();
 
 function MainApp() {
@@ -72,6 +73,12 @@ function MainApp() {
       return () => clearInterval(interval);
     }
   }, [currentUser, userProfile]);
+
+
+
+
+
+
 
   const loadUnreadCount = async () => {
     if (!userProfile) return;
