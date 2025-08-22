@@ -18,33 +18,20 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
 import StripeConnectSetup from '../components/StripeConnectSetup';
-import { getFunctions, httpsCallable } from 'firebase/functions';
-import { app } from '../config/firebase';
+import { functions } from '../config/firebase';
+import { httpsCallable } from 'firebase/functions';
 import { checkBackgroundLocationStatus } from '../services/locationService';
 
 
 export default function ProfileScreen({ currentUser, onLogout, navigation }) {
   const { refreshProfile } = useAuth();
-  
-  // Initialize Firebase Functions
-  const functions = getFunctions(app);
-  
   // Edit profile modal states
   const [showEditProfileModal, setShowEditProfileModal] = useState(false);
   const [editingProfile, setEditingProfile] = useState(false);
   const [profileForm, setProfileForm] = useState({
-    username: '',
+    fullName: '',
     email: '',
-    phoneNumber: '',
   });
-
-  // Email verification states
-  const [showVerificationModal, setShowVerificationModal] = useState(false);
-  const [verificationCode, setVerificationCode] = useState('');
-  const [sendingCode, setSendingCode] = useState(false);
-  const [verifyingCode, setVerifyingCode] = useState(false);
-  const [codeSent, setCodeSent] = useState(false);
-  const [countdown, setCountdown] = useState(0);
 
   // Stripe Connect modal state
   const [showStripeConnectModal, setShowStripeConnectModal] = useState(false);
@@ -166,17 +153,16 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
 
   const handleEditProfile = () => {
     setProfileForm({
-      username: currentUser.username || '',
+      fullName: currentUser.fullName || '',
       email: currentUser.email || '',
-      phoneNumber: currentUser.phoneNumber || '',
     });
     setShowEditProfileModal(true);
   };
 
   const handleSaveProfile = async () => {
     // Validate all fields are filled
-    if (!profileForm.username?.trim()) {
-      Alert.alert('Error', 'Username is required');
+    if (!profileForm.fullName?.trim()) {
+      Alert.alert('Error', 'Full name is required');
       return;
     }
     
@@ -185,13 +171,6 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
       return;
     }
     
-    if (!profileForm.phoneNumber?.trim()) {
-      Alert.alert('Error', 'Phone number is required');
-      return;
-    }
-    
-  
-
     setEditingProfile(true);
     
     try {
@@ -200,17 +179,15 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
 
       // Update in Firestore
       await updateDoc(doc(db, 'drivers', currentUser.id), {
-        username: profileForm.username.trim(),
+        fullName: profileForm.fullName.trim(),
         email: profileForm.email.trim(),
-        phoneNumber: profileForm.phoneNumber.trim(),
         updatedAt: new Date()
       });
 
       // Update local state without navigation
       setProfileForm({
-        username: profileForm.username.trim(),
+        fullName: profileForm.fullName.trim(),
         email: profileForm.email.trim(),
-        phoneNumber: profileForm.phoneNumber.trim(),
       });
 
       Alert.alert('Success', 'Profile updated successfully');
@@ -226,9 +203,8 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
   const closeEditProfileModal = () => {
     setShowEditProfileModal(false);
     setProfileForm({
-      username: '',
+      fullName: '',
       email: '',
-      phoneNumber: '',
     });
   };
 
@@ -365,6 +341,8 @@ Can Request Background: ${status.canRequestBackground || false}
     }
   };
 
+
+
   const onRefresh = React.useCallback(async () => {
     console.log('🔄 Refreshing profile data...');
     setRefreshing(true);
@@ -408,7 +386,7 @@ Can Request Background: ${status.canRequestBackground || false}
           <View>
             <Text style={styles.headerTitle}>Profile</Text>
             <Text style={styles.headerSubtitle}>
-              {currentUser?.username || 'Driver'}
+              {currentUser?.fullName || 'Driver'}
             </Text>
           </View>
           <TouchableOpacity style={styles.settingsButton} onPress={handleEditProfile}>
@@ -434,12 +412,26 @@ Can Request Background: ${status.canRequestBackground || false}
         <View style={styles.profileDisplay}>
             <View style={styles.profileAvatar}>
               <Text style={styles.avatarText}>
-                {currentUser?.username?.charAt(0)?.toUpperCase() || 'D'}
+                {currentUser?.fullName?.charAt(0)?.toUpperCase() || 'D'}
               </Text>
             </View>
           
-              <Text style={styles.profileName}>{currentUser?.username}</Text>
+              <Text style={styles.profileName}>{currentUser?.fullName}</Text>
               <Text style={styles.profileEmail}>{currentUser?.email}</Text>
+              
+              {/* Authentication Status */}
+              <View style={styles.authStatusContainer}>
+                <View style={styles.authStatusIndicator}>
+                  <Ionicons 
+                    name="checkmark-circle" 
+                    size={16} 
+                    color="#10b981" 
+                  />
+                </View>
+                <Text style={styles.authStatusText}>
+                  Authenticated • UID: {currentUser?.id?.substring(0, 8)}...
+                </Text>
+              </View>
           
           {/* Reviews Section */}
           <View style={styles.reviewsSection}>
@@ -512,6 +504,7 @@ Can Request Background: ${status.canRequestBackground || false}
               <Ionicons name="location" size={20} color="#e74c3c" />
               <Text style={[styles.actionButtonText, styles.debugButtonText]}>Check Location Status</Text>
             </TouchableOpacity>
+
           </View>
         )}
 
@@ -587,13 +580,14 @@ Can Request Background: ${status.canRequestBackground || false}
 
             <View style={styles.modalContent}>
               <View style={styles.formGroup}>
-                <Text style={styles.label}>Username <Text style={styles.required}>*</Text></Text>
+                <Text style={styles.label}>Full Name <Text style={styles.required}>*</Text></Text>
                 <TextInput
-                  style={[styles.input, !profileForm.username?.trim() && styles.inputError]}
-                  value={profileForm.username}
-                  onChangeText={(text) => setProfileForm({ ...profileForm, username: text })}
-                  placeholder="Enter username"
+                  style={[styles.input, !profileForm.fullName?.trim() && styles.inputError]}
+                  value={profileForm.fullName}
+                  onChangeText={(text) => setProfileForm({ ...profileForm, fullName: text })}
+                  placeholder="Enter full name"
                   placeholderTextColor="#9ca3af"
+                  autoCapitalize="words"
                 />
               </View>
 
@@ -610,17 +604,7 @@ Can Request Background: ${status.canRequestBackground || false}
                 />
               </View>
 
-              <View style={styles.formGroup}>
-                <Text style={styles.label}>Phone Number <Text style={styles.required}>*</Text></Text>
-                <TextInput
-                  style={[styles.input, !profileForm.phoneNumber?.trim() && styles.inputError]}
-                  value={profileForm.phoneNumber}
-                  onChangeText={(text) => setProfileForm({ ...profileForm, phoneNumber: text })}
-                  placeholder="Enter phone number"
-                  placeholderTextColor="#9ca3af"
-                  keyboardType="phone-pad"
-                />
-              </View>
+
             </View>
 
             <View style={styles.modalFooter}>
@@ -730,7 +714,26 @@ const styles = StyleSheet.create({
   profileEmail: {
     fontSize: 16,
     color: '#6b7280',
+    marginBottom: 8,
+  },
+  authStatusContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
     marginBottom: 15,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    backgroundColor: '#f0fdf4',
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#dcfce7',
+  },
+  authStatusIndicator: {
+    marginRight: 6,
+  },
+  authStatusText: {
+    fontSize: 12,
+    color: '#166534',
+    fontWeight: '500',
   },
   reviewsSection: {
     alignItems: 'center',

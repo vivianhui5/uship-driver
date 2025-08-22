@@ -17,9 +17,10 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
-import { auth } from '../config/firebase';
-import { doc, onSnapshot } from 'firebase/firestore';
+
+import { doc, onSnapshot, setDoc, updateDoc } from 'firebase/firestore';
 import { db } from '../config/firebase';
+import { createUserWithEmailAndPassword } from 'firebase/auth';
 
 const { height: screenHeight, width: screenWidth } = Dimensions.get('window');
 
@@ -55,8 +56,6 @@ const waitForProfileAccessible = (driverId) => {
 export default function LoginScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [username, setUsername] = useState('');
-  const [phoneNumber, setPhoneNumber] = useState('');
   const [fullName, setFullName] = useState('');
   const [isSignUp, setIsSignUp] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -64,6 +63,20 @@ export default function LoginScreen() {
   const [showEmailExistsModal, setShowEmailExistsModal] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [showSignupPassword, setShowSignupPassword] = useState(false);
+  
+  // Email verification states
+  const [verificationCode, setVerificationCode] = useState(['', '', '', '', '', '']);
+  const [isVerifying, setIsVerifying] = useState(false);
+  const [verificationSent, setVerificationSent] = useState(false);
+  const [verificationError, setVerificationError] = useState('');
+  const [resendCooldown, setResendCooldown] = useState(0);
+  
+  // Validation error states
+  const [fullNameError, setFullNameError] = useState('');
+  const [emailError, setEmailError] = useState('');
+  const [passwordError, setPasswordError] = useState('');
+  
+
   
   const { login, signup, logout, currentUser, userProfile, loading: authLoading, refreshProfile, forceRefreshProfile } = useAuth();
   
@@ -75,32 +88,58 @@ export default function LoginScreen() {
       // This will be handled by the navigation logic in App.js
     }
   }, [currentUser, userProfile, authLoading]);
+
+  // Resend cooldown timer
+  React.useEffect(() => {
+    if (resendCooldown > 0) {
+      const timer = setTimeout(() => setResendCooldown(resendCooldown - 1), 1000);
+      return () => clearTimeout(timer);
+    }
+  }, [resendCooldown]);
   
   // Animation values
   const slideAnim = useRef(new Animated.Value(0)).current;
   const fadeAnim = useRef(new Animated.Value(1)).current;
+  
+  // Input refs for verification code
+  const inputRefs = useRef([]);
 
   const totalSteps = isSignUp ? 3 : 1;
 
   const nextStep = () => {
+    // Clear previous errors
+    setFullNameError('');
+    setEmailError('');
+    setPasswordError('');
+    
     if (currentStep === 1 && !fullName.trim() && isSignUp) {
-      Alert.alert('Error', 'Please enter your full legal name');
+      setFullNameError('Please enter your full legal name');
       return;
     }
     
     if (currentStep === 1 && (!email.trim() || !password.trim()) && !isSignUp) {
-      Alert.alert('Error', 'Please fill in email and password');
+      if (!email.trim()) setEmailError('Please enter your email');
+      if (!password.trim()) setPasswordError('Please enter your password');
       return;
     }
     
-    if (currentStep === 2 && isSignUp && (!email.trim() || !phoneNumber.trim())) {
-      Alert.alert('Error', 'Please fill in email and phone number');
+    if (currentStep === 2 && isSignUp && !verificationCode.every(digit => digit)) {
+      setVerificationError('Please enter the complete verification code');
       return;
     }
 
-    if (currentStep === 3 && isSignUp && (!username.trim() || !password.trim())) {
-      Alert.alert('Error', 'Please fill in username and password');
+    if (currentStep === 3 && isSignUp && !password.trim()) {
+      setPasswordError('Please enter your password');
       return;
+    }
+
+    // If moving to step 2 (email verification), automatically send the code
+    if (currentStep === 1 && isSignUp) {
+      // Clear any previous verification data
+      setVerificationCode(['', '', '', '', '', '']);
+      setVerificationError('');
+      setVerificationSent(false);
+      sendVerificationCode();
     }
 
     // Animate to next step
@@ -161,21 +200,114 @@ export default function LoginScreen() {
     });
   };
 
+
+
+  // Send verification code
+  const sendVerificationCode = async () => {
+    if (!email.trim()) {
+      setEmailError('Please enter your email first');
+      return;
+    }
+
+    setIsVerifying(true);
+    setVerificationError('');
+
+    try {
+      const response = await fetch('https://us-central1-uship-4a210.cloudfunctions.net/sendVerificationCode', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ email: email.trim() }),
+      });
+
+      const data = await response.json();
+
+      if (data.success) {
+        setVerificationSent(true);
+        setResendCooldown(60); // 60 second cooldown
+        setVerificationCode(['', '', '', '', '', '']); // Reset verification code
+        setVerificationError(''); // Clear any previous errors
+        
+        // Focus the first input after resetting
+        setTimeout(() => {
+          if (inputRefs.current[0]) {
+            inputRefs.current[0].focus();
+          }
+        }, 100);
+      } else {
+        setVerificationError(data.error || 'Failed to send verification code');
+      }
+    } catch (error) {
+      setVerificationError('Network error. Please try again.');
+    } finally {
+      setIsVerifying(false);
+    }
+  };
+
+  // Verify email code
+  const verifyEmailCode = async () => {
+    const code = verificationCode.join('');
+    if (code.length !== 6) {
+      setVerificationError('Please enter a valid 6-digit code');
+      return;
+    }
+
+    setIsVerifying(true);
+    setVerificationError('');
+
+    try {
+      const response = await fetch('https://us-central1-uship-4a210.cloudfunctions.net/verifyEmailCode', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ 
+          email: email.trim(),
+          code: code
+        }),
+      });
+
+      const data = await response.json();
+
+      if (data.success) {
+        setVerificationError('');
+        nextStep(); // Proceed to next step
+      } else {
+        setVerificationError(data.error || 'Invalid verification code');
+      }
+    } catch (error) {
+      setVerificationError('Network error. Please try again.');
+    } finally {
+      setIsVerifying(false);
+    }
+  };
+
   const handleSubmit = async () => {
     if (authLoading) {
       console.log('⏳ Auth is still loading, please wait...');
       return;
     }
+    
+
+    
+    // Clear previous errors
+    setFullNameError('');
+    setEmailError('');
+    setPasswordError('');
     if (isSignUp) {
       // For sign-up, check all fields
-      if (!fullName || !email || !phoneNumber || !username || !password) {
-        Alert.alert('Error', 'Please fill in all fields');
+      if (!fullName || !email || !password) {
+        if (!fullName) setFullNameError('Please enter your full name');
+        if (!email) setEmailError('Please enter your email');
+        if (!password) setPasswordError('Please enter your password');
         return;
       }
     } else {
       // For sign-in, only check email and password
       if (!email || !password) {
-        Alert.alert('Error', 'Please fill in email and password');
+        if (!email) setEmailError('Please enter your email');
+        if (!password) setPasswordError('Please enter your password');
         return;
       }
     }
@@ -212,35 +344,54 @@ export default function LoginScreen() {
       setLoading(true); // Show loading state during account creation
       
       const userData = {
-        username,
-        fullName,
-        phoneNumber
+        fullName
       };
 
       console.log('🔐 Creating driver account...');
-      const { createDriverAccount } = await import('../services/authService');
-      const result = await createDriverAccount(email, password, userData);
-      console.log('🔐 Driver account created successfully');
-
-      // Get the driver ID from the result or current user
-      const driverId = result?.id || auth.currentUser?.uid;
-      if (!driverId) {
-        throw new Error('Could not determine driver ID after account creation');
-      }
-      console.log('🔐 Using driver ID for profile check:', driverId);
-
-      // Wait for profile to be accessible using Firestore listener
-      console.log('🔐 Waiting for profile to be accessible...');
-      await waitForProfileAccessible(driverId);
-      console.log('🔐 Profile accessibility confirmed! Proceeding with login...');
-
-      // Auto-login after account creation
-      console.log('🔐 Logging in with new account...');
-      await login(email, password);
-      console.log('🔐 Login successful');
       
-      // Don't show success alert - let the auth context handle the redirect
-      console.log('🔐 Account creation complete - auth context will handle redirect');
+      // Step 1: Create Firebase Auth user first
+      const userCredential = await createUserWithEmailAndPassword(auth, email, password);
+      const driverId = userCredential.user.uid;
+      console.log('🔐 Firebase Auth user created:', driverId);
+      
+      // Step 2: Create basic driver and customer documents (no Stripe yet)
+      console.log('🔐 Creating basic driver and customer documents...');
+      
+      const driverData = {
+        id: driverId,
+        email: email,
+        fullName: userData.fullName,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        isAvailable: true,
+        currentOrderId: null,
+        stripeAccountStatus: "pending",
+        stripeConnectAccountId: "" // For receiving payments
+      };
+      
+      const customerData = {
+        id: driverId,
+        email: email,
+        fullName: userData.fullName,
+        createdAt: new Date().toISOString(),
+        stripeCustomerId: null, // Will be set later
+        defaultAddresses: [],
+        paymentMethods: []
+      };
+      
+      // Save both documents to Firestore
+      await Promise.all([
+        setDoc(doc(db, 'drivers', driverId), driverData),
+        setDoc(doc(db, 'customers', driverId), customerData)
+      ]);
+      console.log('🔐 Basic driver and customer documents created');
+      
+      // Step 3: Login to complete the signup process
+      console.log('🔐 Logging in to complete signup...');
+      await login(email, password);
+      console.log('🔐 Login successful, signup complete');
+      
+      console.log('🔐 Account creation complete - Basic setup (Stripe customer can be created later if needed)');
       
     } catch (error) {
       console.error('🔐 Error in account creation:', error);
@@ -322,48 +473,78 @@ export default function LoginScreen() {
         </View>
 
         {isSignUp ? (
-          // Sign-up: Show full name input
+          // Sign-up: Show full name and email inputs
+          <>
           <View style={styles.inputGroup}>
             <Text style={styles.label}>Full Legal Name</Text>
             <TextInput
-              style={styles.input}
+                style={[styles.input, fullNameError && styles.inputError]}
               placeholder="Enter your full legal name"
               placeholderTextColor="#999"
               value={fullName}
-              onChangeText={setFullName}
+                onChangeText={(text) => {
+                  setFullName(text);
+                  if (fullNameError) setFullNameError('');
+                }}
               autoCapitalize="words"
+                returnKeyType="next"
+                onSubmitEditing={() => setEmail('')}
+              />
+              {fullNameError && <Text style={styles.errorText}>{fullNameError}</Text>}
+            </View>
+                          <View style={styles.inputGroup}>
+                <Text style={styles.label}>Email Address</Text>
+                <TextInput
+                  style={[styles.input, emailError && styles.inputError]}
+                  placeholder="Enter your email"
+                  placeholderTextColor="#999"
+                  value={email}
+                  onChangeText={(text) => {
+                    setEmail(text);
+                    if (emailError) setEmailError('');
+                  }}
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  autoComplete="email"
               returnKeyType="done"
               onSubmitEditing={nextStep}
             />
+                {emailError && <Text style={styles.errorText}>{emailError}</Text>}
           </View>
+          </>
         ) : (
           // Sign-in: Show email + password inputs
+          <>
           <View style={styles.inputGroup}>
             <Text style={styles.label}>Email Address</Text>
             <TextInput
-              style={styles.input}
+                style={[styles.input, emailError && styles.inputError]}
               placeholder="Enter your email"
               placeholderTextColor="#999"
               value={email}
-              onChangeText={setEmail}
+                onChangeText={(text) => {
+                  setEmail(text);
+                  if (emailError) setEmailError('');
+                }}
               keyboardType="email-address"
               autoCapitalize="none"
               autoComplete="email"
               returnKeyType="next"
             />
+              {emailError && <Text style={styles.errorText}>{emailError}</Text>}
           </View>
-        )}
-
-        {!isSignUp && (
           <View style={styles.inputGroup}>
             <Text style={styles.label}>Password</Text>
-            <View style={styles.passwordInputContainer}>
+              <View style={[styles.passwordInputContainer, passwordError && styles.inputError]}>
               <TextInput
                 style={styles.passwordInput}
                 placeholder="Enter your password"
                 placeholderTextColor="#999"
                 value={password}
-                onChangeText={setPassword}
+                  onChangeText={(text) => {
+                    setPassword(text);
+                    if (passwordError) setPasswordError('');
+                  }}
                 secureTextEntry={!showPassword}
                 returnKeyType="done"
                 onSubmitEditing={handleSubmit}
@@ -380,20 +561,22 @@ export default function LoginScreen() {
                 />
               </TouchableOpacity>
             </View>
+              {passwordError && <Text style={styles.errorText}>{passwordError}</Text>}
           </View>
+          </>
         )}
 
         <TouchableOpacity
           style={[
             styles.nextButton, 
             isSignUp 
-              ? (!fullName.trim() && styles.buttonDisabled)
+              ? (!fullName.trim() || !email.trim()) && styles.buttonDisabled
               : (!email.trim() || !password.trim()) && styles.buttonDisabled
           ]}
           onPress={isSignUp ? nextStep : handleSubmit}
           disabled={
             isSignUp 
-              ? !fullName.trim()
+              ? !fullName.trim() || !email.trim()
               : !email.trim() || !password.trim()
           }
           activeOpacity={0.8}
@@ -415,6 +598,11 @@ export default function LoginScreen() {
             onPress={() => {
               setIsSignUp(!isSignUp);
               setCurrentStep(1); // Reset to first step when switching
+              // Clear all errors when switching modes
+              setFullNameError('');
+              setEmailError('');
+              setPasswordError('');
+              setVerificationError('');
             }}
           >
             <Text style={styles.switchText}>
@@ -435,71 +623,104 @@ export default function LoginScreen() {
     >
       <View style={styles.header}>
         <Text style={styles.appName}>UShip Driver</Text>
-        <Text style={styles.tagline}>Contact Information</Text>
+        <Text style={styles.tagline}>Email Verification</Text>
       </View>
 
       {/* Step indicator */}
       {renderStepIndicator()}
 
       <View style={styles.formContainer}>
-
-
         <View style={styles.formHeader}>
-          <Text style={styles.formTitle}>Contact Information</Text>
+          <Text style={styles.formTitle}>Verify Your Email</Text>
           <Text style={styles.formSubtitle}>
-            Set up your email and phone number
+            We've sent a 6-digit verification code to
           </Text>
+          <Text style={styles.verificationEmail}>{email}</Text>
         </View>
 
         <View style={styles.inputGroup}>
-          <Text style={styles.label}>Email Address</Text>
+          <Text style={styles.codeLabel}>Enter verification code</Text>
+          <View style={styles.codeInputs}>
+            {[0, 1, 2, 3, 4, 5].map((index) => (
           <TextInput
-            style={styles.input}
-            placeholder="Enter your email"
-            placeholderTextColor="#999"
-            value={email}
-            onChangeText={setEmail}
-            keyboardType="email-address"
-            autoCapitalize="none"
-            autoComplete="email"
-            returnKeyType="next"
-          />
+                key={index}
+                ref={(ref) => (inputRefs.current[index] = ref)}
+                style={[
+                  styles.codeInput,
+                  verificationCode[index] && styles.codeInputFilled,
+                  verificationError && styles.codeInputError
+                ]}
+                value={verificationCode[index] || ''}
+                onChangeText={(text) => {
+                  const newCode = [...verificationCode];
+                  newCode[index] = text;
+                  setVerificationCode(newCode);
+                  
+                  // Auto-focus next input
+                  if (text && index < 5) {
+                    // Use setTimeout to ensure state update completes before focusing
+                    setTimeout(() => {
+                      // Focus the next input by finding it in the refs array
+                      if (inputRefs.current[index + 1]) {
+                        inputRefs.current[index + 1].focus();
+                      }
+                    }, 100);
+                  }
+                }}
+                onKeyPress={(e) => {
+                  if (e.nativeEvent.key === 'Backspace' && !verificationCode[index] && index > 0) {
+                    // Focus previous input on backspace
+                    if (inputRefs.current[index - 1]) {
+                      inputRefs.current[index - 1].focus();
+                    }
+                  }
+                }}
+                keyboardType="number-pad"
+                maxLength={1}
+                textAlign="center"
+
+                autoFocus={index === 0}
+              />
+            ))}
+          </View>
+          {verificationError && (
+            <Text style={styles.errorText}>{verificationError}</Text>
+          )}
+          {verificationSent && (
+            <Text style={styles.sentText}>✓ Verification code sent to {email}</Text>
+          )}
         </View>
 
-        <View style={styles.inputGroup}>
-          <Text style={styles.label}>Phone Number</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="Enter your phone number"
-            placeholderTextColor="#999"
-            value={phoneNumber}
-            onChangeText={setPhoneNumber}
-            keyboardType="phone-pad"
-            autoComplete="tel"
-            returnKeyType="done"
-            onSubmitEditing={nextStep}
-          />
-        </View>
-
-        <View style={styles.buttonRow}>
           <TouchableOpacity
-            style={styles.backButton}
-            onPress={prevStep}
-          >
-            <Ionicons name="arrow-back" size={20} color="#434fa8" />
-            <Text style={styles.backButtonText}>Back</Text>
+          style={[
+            styles.verifyButton, 
+            !verificationCode.every(digit => digit) && styles.buttonDisabled
+          ]}
+          onPress={verifyEmailCode}
+          disabled={!verificationCode.every(digit => digit) || isVerifying}
+          activeOpacity={0.8}
+        >
+          {isVerifying ? (
+            <View style={styles.loadingButtonContent}>
+              <ActivityIndicator color="white" size="small" />
+              <Text style={styles.verifyButtonText}>Verifying...</Text>
+            </View>
+          ) : (
+            <Text style={styles.verifyButtonText}>Verify Email</Text>
+          )}
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={[styles.nextButton, (!email.trim() || !phoneNumber.trim()) && styles.buttonDisabled]}
-            onPress={nextStep}
-            disabled={!email.trim() || !phoneNumber.trim()}
+          style={[styles.resendButton, (isVerifying || resendCooldown > 0) && styles.buttonDisabled]}
+          onPress={sendVerificationCode}
+          disabled={isVerifying || resendCooldown > 0}
             activeOpacity={0.8}
           >
-            <Text style={styles.nextButtonText}>Continue</Text>
-            <Ionicons name="arrow-forward" size={20} color="#fff" />
+          <Text style={styles.resendButtonText}>
+            {isVerifying ? 'Sending...' : resendCooldown > 0 ? `Resend Code (${resendCooldown}s)` : 'Resend Code'}
+          </Text>
+          <Ionicons name="refresh" size={20} color="#666" />
           </TouchableOpacity>
-        </View>
 
         {/* Return to Sign In */}
         <View style={styles.switchContainer}>
@@ -508,6 +729,11 @@ export default function LoginScreen() {
             onPress={() => {
               setIsSignUp(false);
               setCurrentStep(1);
+              // Clear all errors when switching modes
+              setFullNameError('');
+              setEmailError('');
+              setPasswordError('');
+              setVerificationError('');
             }}
           >
             <Text style={styles.switchText}>Return to Sign In</Text>
@@ -533,38 +759,25 @@ export default function LoginScreen() {
       {renderStepIndicator()}
 
       <View style={styles.formContainer}>
-
-
         <View style={styles.formHeader}>
           <Text style={styles.formTitle}>Account Details</Text>
           <Text style={styles.formSubtitle}>
-            Set up your username and password
+            Set up your password
           </Text>
         </View>
 
         <View style={styles.inputGroup}>
-          <Text style={styles.label}>Username</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="Choose a username"
-            placeholderTextColor="#999"
-            value={username}
-            onChangeText={setUsername}
-            autoCapitalize="none"
-            autoComplete="username"
-            returnKeyType="next"
-          />
-        </View>
-
-        <View style={styles.inputGroup}>
           <Text style={styles.label}>Password</Text>
-          <View style={styles.passwordInputContainer}>
+          <View style={[styles.passwordInputContainer, passwordError && styles.inputError]}>
             <TextInput
               style={styles.passwordInput}
               placeholder="Create a password"
               placeholderTextColor="#999"
               value={password}
-              onChangeText={setPassword}
+              onChangeText={(text) => {
+                setPassword(text);
+                if (passwordError) setPasswordError('');
+              }}
               secureTextEntry={!showSignupPassword}
               returnKeyType="done"
               onSubmitEditing={handleSubmit}
@@ -575,12 +788,13 @@ export default function LoginScreen() {
               activeOpacity={0.7}
             >
               <Ionicons 
-                name={showSignupPassword ? "eye-off" : "eye"} 
+                name={showSignupPassword ? "eye-off" : "eye" } 
                 size={20} 
                 color="#666" 
               />
             </TouchableOpacity>
           </View>
+          {passwordError && <Text style={styles.errorText}>{passwordError}</Text>}
           <Text style={styles.passwordHint}>
             Must be at least 6 characters long
           </Text>
@@ -593,6 +807,8 @@ export default function LoginScreen() {
           </View>
         )}
 
+
+
         <View style={styles.buttonRow}>
           <TouchableOpacity
             style={[styles.backButton, loading && styles.buttonDisabled]}
@@ -604,9 +820,9 @@ export default function LoginScreen() {
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={[styles.submitButton, (!username.trim() || !password.trim()) && styles.buttonDisabled]}
+            style={[styles.submitButton, !password.trim() && styles.buttonDisabled]}
             onPress={handleSubmit}
-            disabled={!username.trim() || !password.trim() || loading}
+            disabled={!password.trim() || loading}
             activeOpacity={0.8}
           >
             {loading ? (
@@ -635,6 +851,8 @@ export default function LoginScreen() {
       </View>
     </Animated.View>
   );
+
+
 
   // Show loading state while auth is being checked
   if (authLoading) {
@@ -718,6 +936,11 @@ export default function LoginScreen() {
                 setShowEmailExistsModal(false);
                 setIsSignUp(false); // Switch to sign in mode
                 setCurrentStep(1); // Reset to first step
+                // Clear all errors when switching modes
+                setFullNameError('');
+                setEmailError('');
+                setPasswordError('');
+                setVerificationError('');
               }}
             >
               <Text style={styles.modalButtonText}>Back to Sign In</Text>
@@ -860,6 +1083,11 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     lineHeight: 22,
   },
+  formSubtitleHighlight: {
+    fontSize: 14,
+    color: '#434fa8',
+    fontWeight: '500',
+  },
 
   // Input Section
   inputGroup: {
@@ -884,6 +1112,10 @@ const styles = StyleSheet.create({
     minHeight: 50,
     textAlignVertical: 'center',
     fontFamily: Platform.OS === 'ios' ? 'System' : 'Roboto',
+  },
+  inputError: {
+    borderColor: '#dc3545',
+    borderWidth: 2,
   },
   // Special styling for password inputs to prevent iOS weirdness
   passwordInput: {
@@ -921,6 +1153,24 @@ const styles = StyleSheet.create({
     color: '#666',
     marginTop: 8,
     fontStyle: 'italic',
+  },
+  errorText: {
+    color: '#dc3545',
+    fontSize: 14,
+    marginTop: 8,
+    textAlign: 'left',
+  },
+  sentText: {
+    color: '#28a745',
+    fontSize: 14,
+    marginTop: 8,
+    textAlign: 'center',
+  },
+  cooldownText: {
+    color: '#6c757d',
+    fontSize: 14,
+    marginTop: 8,
+    textAlign: 'center',
   },
 
   // Button Section
@@ -1024,6 +1274,24 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     minWidth: 140, // Ensure consistent button width
+  },
+
+  // Resend Button
+  resendButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 24,
+    marginTop: 16,
+    backgroundColor: 'transparent',
+    borderRadius: 12,
+    gap: 8,
+  },
+  resendButtonText: {
+    color: '#434fa8',
+    fontSize: 14,
+    fontWeight: '500',
   },
 
   // Step Container
@@ -1133,5 +1401,65 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   
-
+  // New styles for verification code inputs
+  codeLabel: {
+    fontSize: 16,
+    fontWeight: '500',
+    color: '#333',
+    marginBottom: 20,
+    textAlign: 'center',
+  },
+  codeInputs: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: 20,
+    paddingHorizontal: 5,
+    width: '100%',
+  },
+  codeInput: {
+    width: 40,
+    height: 50,
+    borderRadius: 10,
+    borderWidth: 2,
+    borderColor: '#e0e0e0',
+    backgroundColor: '#ffffff',
+    fontSize: 18,
+    fontWeight: '600',
+    color: '#1a1a1a',
+    textAlign: 'center',
+    padding: 0,
+    marginHorizontal: 1,
+  },
+  codeInputFilled: {
+    borderColor: '#434fa8',
+    borderWidth: 2,
+  },
+  codeInputError: {
+    borderColor: '#dc3545',
+    borderWidth: 2,
+  },
+  verifyButton: {
+    backgroundColor: '#434fa8',
+    paddingVertical: 16,
+    paddingHorizontal: 40,
+    borderRadius: 12,
+    width: '100%',
+    alignItems: 'center',
+    marginBottom: 20,
+    shadowColor: '#434fa8',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.2,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  verifyButtonText: {
+    color: '#fff',
+    fontSize: 16,
+  },
+  verificationEmail: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#434fa8',
+    marginBottom: 40,
+  },
 }); 
