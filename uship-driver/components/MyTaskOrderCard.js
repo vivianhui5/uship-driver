@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Alert, ActivityIndicator, Modal } from 'react-native';
+import { View, Text, StyleSheet, Alert, ActivityIndicator, Modal } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import OrderCard from './OrderCard';
 import { updateOrderStatus } from '../services/orderService';
@@ -33,8 +33,6 @@ const MyTaskOrderCard = ({
   const [deliveryPhoto, setDeliveryPhoto] = useState(null);
   const [showOrderIDModal, setShowOrderIDModal] = useState(false);
   const [currentLocation, setCurrentLocation] = useState(null);
-
-
 
   // Ensure we have valid order data
   if (!order) {
@@ -79,42 +77,6 @@ const MyTaskOrderCard = ({
       default:
         return '#666';
     }
-  };
-
-  // Helper function to extract destination coordinates from order data
-  const getDestinationCoordinates = (order) => {
-    console.log('🔍 Extracting destination coordinates from order:', {
-      orderKeys: Object.keys(order),
-      destinationCoords: order.destinationCoords,
-      destinationAddress: order.destinationAddress
-    });
-
-    // Check multiple possible coordinate formats
-    const possibleCoords = [
-      order.destinationCoords,
-      order.destinationCoordinates,
-      order.destination_coords,
-      order.delivery_coords,
-      order.deliveryCoords
-    ];
-
-    for (const coords of possibleCoords) {
-      if (coords && typeof coords === 'object') {
-        // Check lat/lon format
-        if (typeof coords.lat === 'number' && typeof coords.lon === 'number') {
-          console.log('✅ Found coordinates in lat/lon format:', coords);
-          return { lat: coords.lat, lon: coords.lon };
-        }
-        // Check latitude/longitude format
-        if (typeof coords.latitude === 'number' && typeof coords.longitude === 'number') {
-          console.log('✅ Found coordinates in latitude/longitude format:', coords);
-          return { lat: coords.latitude, lon: coords.longitude };
-        }
-      }
-    }
-
-    console.warn('❌ No valid coordinates found in any format');
-    return null;
   };
 
   // Update pause state when order data changes
@@ -245,7 +207,6 @@ const MyTaskOrderCard = ({
 
     // If completing delivery, show camera directly
     if (order.status === 'on-the-way' && newStatus === 'delivered') {
-      console.log('🔍 DELIVERY COMPLETION DETECTED - Showing camera...');
       setShowCamera(true);
       return; // Don't proceed with normal flow, wait for photo
     }
@@ -289,15 +250,12 @@ const MyTaskOrderCard = ({
         // Update UI immediately
         setStartingLocationShare(true);
         setLocationSharingActive(true);
-        
-        console.log('🚀 Starting location sharing for order:', order.id);
-        
+
         // Start location sharing in the background with better error handling
         try {
           await startLiveLocationSharing(order.id, currentUser.id);
-          console.log('✅ Location sharing started successfully');
         } catch (locationError) {
-          console.error('❌ Error starting location sharing:', locationError);
+          console.error('Error starting location sharing:', locationError);
           setLocationSharingActive(false);
           
           // Show more specific error messages
@@ -330,9 +288,8 @@ const MyTaskOrderCard = ({
           // Stop location sharing in the background
           try {
             await stopLiveLocationSharing(order.id);
-            console.log('✅ Location sharing stopped successfully');
           } catch (error) {
-            console.error('❌ Error stopping location sharing:', error);
+            console.error('Error stopping location sharing:', error);
           }
           setLocationSharingActive(false);
           setLocationSharingPaused(false);
@@ -344,7 +301,7 @@ const MyTaskOrderCard = ({
         onStatusUpdate?.(order.id, newStatus);
       }
     } catch (error) {
-      console.error('❌ Error updating order status:', error);
+      console.error('Error updating order status:', error);
       Alert.alert('Error', 'Failed to update order status. Please try again.');
       // Revert UI state on error
       if (order.status === 'accepted' && newStatus === 'on-the-way') {
@@ -383,14 +340,6 @@ const MyTaskOrderCard = ({
   // Camera handlers for delivery completion
   const handlePhotoTaken = async (photoData) => {
     try {
-      console.log('📸 Photo taken, data:', {
-        hasUri: !!photoData.uri,
-        hasBase64: !!photoData.base64,
-        width: photoData.width,
-        height: photoData.height,
-        hasLocation: !!photoData.location,
-        location: photoData.location
-      });
 
       setDeliveryPhoto(photoData);
       setShowCamera(false);
@@ -406,20 +355,12 @@ const MyTaskOrderCard = ({
         }
       }
 
-      // Log photo location if available
-      if (photoData.location) {
-        console.log('📍 Photo location detected:', photoData.location);
-        console.log('🎯 Delivery destination:', order.destinationAddress);
-      }
-
       // Upload photo to Firebase Storage first
-      console.log('📤 Uploading photo to Firebase Storage...');
       let uploadedPhotoData;
       try {
         uploadedPhotoData = await uploadDeliveryPhoto(photoData, order.id, currentUser.id);
-        console.log('✅ Photo uploaded successfully:', uploadedPhotoData);
       } catch (uploadError) {
-        console.error('❌ Photo upload failed:', uploadError);
+        console.error('Photo upload failed:', uploadError);
         Alert.alert('Error', 'Failed to upload photo. Please try again.');
         setCompletingDelivery(false);
         return;
@@ -460,8 +401,7 @@ const MyTaskOrderCard = ({
       // Send delivery completion message with uploaded photo data
       if (conversationId) {
         try {
-          console.log('📤 Sending delivery completion message with photo...');
-          const messageId = await sendDeliveryCompletionMessage(
+          await sendDeliveryCompletionMessage(
             order.id,
             conversationId,
             currentUser.id,
@@ -470,13 +410,12 @@ const MyTaskOrderCard = ({
             uploadedPhotoData,
             flagReason
           );
-          console.log('✅ Delivery completion message sent successfully:', messageId);
         } catch (messageError) {
-          console.error('❌ Error sending delivery completion message:', messageError);
+          console.error('Error sending delivery completion message:', messageError);
           Alert.alert('Warning', 'Delivery completed but photo message failed to send.');
         }
       } else {
-        console.warn('⚠️ No conversation ID found, trying to create one...');
+        console.warn('No conversation ID found, trying to create one...');
         try {
           // Try to create a conversation if one doesn't exist
           const newConversationId = await createOrFindConversation(
@@ -496,9 +435,8 @@ const MyTaskOrderCard = ({
           );
           
           if (newConversationId) {
-            console.log('✅ Created new conversation:', newConversationId);
             // Now send the delivery completion message
-            const messageId = await sendDeliveryCompletionMessage(
+            await sendDeliveryCompletionMessage(
               order.id,
               newConversationId,
               currentUser.id,
@@ -507,13 +445,12 @@ const MyTaskOrderCard = ({
               uploadedPhotoData,
               flagReason
             );
-            console.log('✅ Delivery completion message sent successfully:', messageId);
           } else {
-            console.error('❌ Failed to create conversation');
+            console.error('Failed to create conversation');
             Alert.alert('Warning', 'Delivery completed but could not send photo message.');
           }
         } catch (conversationError) {
-          console.error('❌ Error creating conversation:', conversationError);
+          console.error('Error creating conversation:', conversationError);
           Alert.alert('Warning', 'Delivery completed but could not send photo message.');
         }
       }

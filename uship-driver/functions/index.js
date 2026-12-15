@@ -130,14 +130,6 @@ exports.getDriverStripeStatus = functions.https.onCall(async (data, context) => 
 
     // Get the actual Stripe account details to check verification status
     const account = await stripe.accounts.retrieve(driverData.stripeConnectAccountId);
-    
-    console.log('Stripe account status check:', {
-      accountId: account.id,
-      status: account.status,
-      chargesEnabled: account.charges_enabled,
-      payoutsEnabled: account.payouts_enabled,
-      detailsSubmitted: account.details_submitted
-    });
 
     // Check if account is ready to receive payments and get payouts
     // An account is ready for payments as long as charges and payouts are enabled
@@ -388,12 +380,10 @@ exports.createConnectAccount = functions.https.onCall(async (data, context) => {
 
     // Check if driver already has a Stripe account
     if (driverData.stripeConnectAccountId) {
-      console.log('Driver already has Stripe account:', driverData.stripeConnectAccountId);
       
       // Verify the existing account still exists in Stripe
       try {
         const existingAccount = await stripe.accounts.retrieve(driverData.stripeConnectAccountId);
-        console.log('Existing Stripe account found:', existingAccount.id);
         
         // Update the status in our database
         await db.collection('drivers').doc(driverId).update({
@@ -403,13 +393,11 @@ exports.createConnectAccount = functions.https.onCall(async (data, context) => {
         
         return { accountId: existingAccount.id, existing: true };
       } catch (stripeError) {
-        console.log('Existing account not found in Stripe, creating new one');
         // Account doesn't exist in Stripe, so we'll create a new one
       }
     }
 
     // Create new Stripe Connect account
-    console.log('Creating new Stripe Connect account for driver:', driverId);
     const account = await stripe.accounts.create({
       country: 'US',
       email: driverData.email,
@@ -425,8 +413,6 @@ exports.createConnectAccount = functions.https.onCall(async (data, context) => {
         }
       }
     });
-
-    console.log('New Stripe account created:', account.id);
 
     // Update driver document with Connect account ID
     await db.collection('drivers').doc(driverId).update({
@@ -579,42 +565,32 @@ exports.geocodeAddress = functions.https.onCall(async (data, context) => {
 
   // Check if API key is configured
   if (!GOOGLE_MAPS_API_KEY) {
-    console.error('❌ GOOGLE_MAPS_API_KEY not configured');
+    console.error('GOOGLE_MAPS_API_KEY not configured');
     throw new functions.https.HttpsError('internal', 'Google Maps API key not configured');
   }
 
-  console.log('📍 Geocoding address:', address);
-
   try {
     const url = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(address)}&key=${GOOGLE_MAPS_API_KEY}`;
-    console.log('📍 Calling Google Geocoding API...');
     
     const response = await fetch(url);
     const result = await response.json();
-
-    console.log('📍 Google API response status:', result.status);
-    console.log('📍 Google API response:', JSON.stringify(result, null, 2));
 
     if (result.status === 'OK' && result.results.length > 0) {
       const coordinates = {
         lat: result.results[0].geometry.location.lat,
         lng: result.results[0].geometry.location.lng
       };
-      
-      console.log('✅ Successfully geocoded address:', address, 'to coordinates:', coordinates);
-      
+
       return {
         success: true,
         coordinates,
         formatted_address: result.results[0].formatted_address
       };
     } else {
-      console.log('❌ Google API returned status:', result.status, 'for address:', address);
-      console.log('❌ Error message:', result.error_message);
       throw new functions.https.HttpsError('not-found', `Address not found: ${result.status} - ${result.error_message || 'Unknown error'}`);
     }
   } catch (error) {
-    console.error('❌ Geocoding error for address:', address, error);
+    console.error('Geocoding error for address:', address, error);
     
     if (error.code === 'functions/https') {
       // Re-throw Firebase Functions errors
@@ -777,7 +753,6 @@ exports.onOrderCompleted = functionsV1.firestore
           paymentCompletedAt: admin.firestore.FieldValue.serverTimestamp()
         });
 
-        console.log(`Payment processed for order ${context.params.orderId}`);
       } catch (error) {
         console.error('Auto-payment failed:', error);
       }

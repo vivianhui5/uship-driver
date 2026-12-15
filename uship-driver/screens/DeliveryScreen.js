@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   View, 
   Text, 
@@ -10,26 +10,20 @@ import {
   SafeAreaView,
   ActivityIndicator,
   Modal,
-  KeyboardAvoidingView,
-  Platform,
   ScrollView,
-  Animated,
   TextInput
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { useAuth } from '../context/AuthContext';
 import { getFunctions, httpsCallable } from 'firebase/functions';
-import { app, db } from '../config/firebase';
-import { Timestamp, collection, query, where, getDocs, doc, updateDoc, setDoc } from 'firebase/firestore';
+import { app } from '../config/firebase';
+import { Timestamp } from 'firebase/firestore';
 import { createConversationForOrder, sendCompleteMessage } from '../services/messagingService';
-import OrderCard from '../components/OrderCard';
 import BundleCard from '../components/BundleCard';
-import BundleSwiper from '../components/BundleSwiper';
 import NegotiationModal from '../components/NegotiationModal';
 import PaymentSetupRequiredModal from '../components/PaymentSetupRequiredModal';
 import { calculateOrderDistances } from '../utils/distanceUtils';
-import { optimizeDeliveryBundles } from '../utils/deliveryOptimizer';
 import { RecentAddressesService } from '../services/recentAddressesService';
 
 export default function DeliveryScreen() {
@@ -55,7 +49,6 @@ export default function DeliveryScreen() {
   const [selectedDestination, setSelectedDestination] = useState(null);
   const [ordersWithDistance, setOrdersWithDistance] = useState([]);
   const [loadingDistances, setLoadingDistances] = useState(false);
-  const [filteringStats, setFilteringStats] = useState({ processed: 0, total: 0 });
   const [isRouteExpanded, setIsRouteExpanded] = useState(true);
   
   // Route planning modal state
@@ -65,7 +58,6 @@ export default function DeliveryScreen() {
   
   // Multi-step form state
   const [currentStep, setCurrentStep] = useState(1);
-  const [slideAnim] = useState(new Animated.Value(0));
   
   // Address suggestions state
   const [startSuggestions, setStartSuggestions] = useState([]);
@@ -76,14 +68,7 @@ export default function DeliveryScreen() {
   const [recentDestAddresses, setRecentDestAddresses] = useState([]);
   const [showRecentStart, setShowRecentStart] = useState(false);
   const [showRecentDest, setShowRecentDest] = useState(false);
-  
-  // Refs for input fields
-  const startInputRef = useRef(null);
-  const destinationInputRef = useRef(null);
-  
-  // Cache for coordinates to avoid repeated API calls
-  const [coordinateCache, setCoordinateCache] = useState({});
-  
+
   // Initialize Firebase Functions
   const functions = getFunctions(app);
   
@@ -165,11 +150,9 @@ export default function DeliveryScreen() {
   }, [selectedStart, selectedDestination, availableOrders]);
 
   const loadAvailableOrders = async () => {
-    console.log('🔄 loadAvailableOrders called - loading:', loading, 'refreshing:', refreshing, 'isLoadingOrders:', isLoadingOrders);
     
     // Prevent multiple simultaneous loading calls
     if (isLoadingOrders) {
-      console.log('⚠️ Already loading orders, skipping duplicate call');
       return;
     }
     
@@ -181,7 +164,6 @@ export default function DeliveryScreen() {
     );
     
     try {
-      console.log('📥 Starting Firebase import...');
       
       // Try to use already imported Firebase first, fallback to dynamic import
       let db, collection, query, where, getDocs;
@@ -195,29 +177,24 @@ export default function DeliveryScreen() {
         query = firestoreImport.query;
         where = firestoreImport.where;
         getDocs = firestoreImport.getDocs;
-        console.log('✅ Firebase dynamic imports completed');
       } catch (importError) {
-        console.warn('⚠️ Dynamic import failed, trying static imports:', importError);
+        console.warn('Dynamic import failed, trying static imports:', importError);
         // Fallback: these might already be available if imported at the top
         throw new Error('Firebase import failed');
       }
 
       // Get all pending orders with empty 'accepted' field
-      console.log('🔍 Creating Firestore query...');
       const ordersRef = collection(db, 'orders');
       
       const q = query(
         ordersRef,
         where('status', '==', 'pending')
       );
-      console.log('✅ Query created, executing...');
 
       // Race between the query and timeout
       const querySnapshot = await Promise.race([getDocs(q), timeout]);
-      console.log('✅ Query executed, got', querySnapshot.size, 'results');
       
       const orders = [];
-      const now = new Date();
       
       querySnapshot.forEach((doc) => {
         const orderData = doc.data();
@@ -249,14 +226,12 @@ export default function DeliveryScreen() {
           } : null
         });
       });
-      console.log('📊 Processed', orders.length, 'orders from Firestore');
 
       // Filter out orders where the customerId matches the current driver's ID
       const filteredOrders = orders.filter(order => {
         const driverId = currentUser?.uid || currentUser?.id || userProfile?.id;
         return order.customerId !== driverId;
       });
-      console.log('🔍 Filtered to', filteredOrders.length, 'orders (excluded driver\'s own orders)');
 
       // Sort by deadline (most urgent first) then by creation date
       filteredOrders.sort((a, b) => {
@@ -276,16 +251,14 @@ export default function DeliveryScreen() {
         const dateB = b.createdAt?.toDate ? b.createdAt.toDate() : new Date(b.createdAt);
         return dateB - dateA;
       });
-      console.log('✅ Orders sorted successfully');
 
       setAvailableOrders(filteredOrders);
-      console.log(`📦 Successfully loaded ${filteredOrders.length} available orders (filtered from ${orders.length} total)`);
     } catch (error) {
-      console.error('❌ Error loading orders:', error);
+      console.error('Error loading orders:', error);
       
       // Provide more specific error messages based on error type
       if (error.message.includes('timeout')) {
-        console.warn('⏱️ Firebase query timed out, this may indicate network issues');
+        console.warn('Firebase query timed out, this may indicate network issues');
         // Don't show alert for timeout - just log it and let the user try again
       } else if (error.message.includes('permission') || error.message.includes('auth')) {
         Alert.alert('Authentication Error', 'Please check your internet connection and try again');
@@ -296,7 +269,6 @@ export default function DeliveryScreen() {
       }
     } finally {
       // Use finally block to ensure loading states are always reset
-      console.log('🏁 Resetting loading states - setting loading and refreshing to false');
       setLoading(false);
       setRefreshing(false);
       setIsLoadingOrders(false);
@@ -324,7 +296,7 @@ export default function DeliveryScreen() {
               });
             }
           } catch (error) {
-            console.error('❌ Failed to geocode start address:', error);
+            console.error('Failed to geocode start address:', error);
           }
         }
       }
@@ -346,7 +318,7 @@ export default function DeliveryScreen() {
               });
             }
           } catch (error) {
-            console.error('❌ Failed to geocode destination address:', error);
+            console.error('Failed to geocode destination address:', error);
           }
         }
       }
@@ -356,7 +328,7 @@ export default function DeliveryScreen() {
       const hasDestCoords = selectedDestination?.coords?.lat;
       
       if (!hasStartCoords || !hasDestCoords) {
-        console.warn('⚠️ Missing coordinates, skipping distance calculation');
+        console.warn('Missing coordinates, skipping distance calculation');
         return;
       }
 
@@ -370,8 +342,6 @@ export default function DeliveryScreen() {
         lng: selectedDestination.coords.lon || selectedDestination.coords.lng
       };
 
-
-
       // Calculate distances for all orders
       const ordersWithDistances = await calculateOrderDistances(availableOrders, startCoords, endCoords);
       setOrdersWithDistance(ordersWithDistances);
@@ -382,42 +352,11 @@ export default function DeliveryScreen() {
       }, 1000);
       
     } catch (error) {
-      console.error('❌ Error calculating distances:', error);
+      console.error('Error calculating distances:', error);
       Alert.alert('Error', 'Failed to calculate route distances. Please try again.');
     } finally {
       setLoadingDistances(false);
     }
-  };
-
-  const handleStartAddressSelect = (address) => {
-    const formattedAddress = address.formatted_address || address.display_name;
-    setUserStart(formattedAddress);
-    setSelectedStart({
-      address: formattedAddress,
-      coords: {
-        lat: address.geometry?.location?.lat || address.lat || 0,
-        lng: address.geometry?.location?.lng || address.lon || 0
-      }
-    });
-    
-    // Automatically expand route section and move to destination input
-    setIsRouteExpanded(true);
-    setTimeout(() => {
-      // Focus the destination input
-      if (destinationInputRef.current) {
-        destinationInputRef.current.focus();
-      }
-    }, 100);
-  };
-
-  const handleDestinationAddressSelect = async (address, location) => {
-    setUserDestination(address);
-    setSelectedDestination(location);
-    
-    // Automatically calculate distances and collapse keyboard
-    setTimeout(() => {
-      handleCalculateDistances();
-    }, 500);
   };
 
   // Route modal functions
@@ -626,28 +565,6 @@ export default function DeliveryScreen() {
   const [tempStartLocation, setTempStartLocation] = useState(null);
   const [tempDestLocation, setTempDestLocation] = useState(null);
 
-  const handleModalStartAddressSelect = (addressData) => {
-    setTempStart(addressData.formatted_address);
-    setTempStartLocation({
-      address: addressData.formatted_address,
-      coords: { 
-        lat: addressData.geometry?.location?.lat || addressData.lat, 
-        lng: addressData.geometry?.location?.lng || addressData.lon 
-      }
-    });
-  };
-
-  const handleModalDestAddressSelect = (addressData) => {
-    setTempDestination(addressData.formatted_address);
-    setTempDestLocation({
-      address: addressData.formatted_address,
-      coords: { 
-        lat: addressData.geometry?.location?.lat || addressData.lat, 
-        lng: addressData.geometry?.location?.lng || addressData.lon 
-      }
-    });
-  };
-
   // Function to summarize addresses for display
   const summarizeAddress = (fullAddress) => {
     if (!fullAddress) return '';
@@ -664,20 +581,6 @@ export default function DeliveryScreen() {
       return `${parts[0]}, ${parts[parts.length - 2]}, ${parts[parts.length - 1]}`;
     }
   };
-
-  // Add effect to monitor state changes
-  useEffect(() => {
-    if (userStart && userDestination) {
-      // Route set, ready for distance calculations
-    }
-  }, [userStart, userDestination]);
-
-  // Monitor ordersWithDistance changes
-  useEffect(() => {
-    if (ordersWithDistance.length > 0) {
-      // Orders updated with distance calculations
-    }
-  }, [ordersWithDistance]);
 
   const handleNegotiateOrder = async (order) => {
     // Check Stripe payment status before allowing order acceptance
@@ -711,11 +614,8 @@ export default function DeliveryScreen() {
           setShowPaymentSetupModal(true);
           return;
         }
-        
-        console.log('✅ Stripe account ready to receive payments');
-        
+
       } catch (stripeError) {
-        console.log('❌ Stripe verification failed:', stripeError.message);
         
         // Show payment setup required modal for any Stripe errors
         setPendingOrder(order);
@@ -746,7 +646,7 @@ export default function DeliveryScreen() {
       setShowOrderAcceptModal(true);
       
     } catch (error) {
-      console.error('❌ Error checking Stripe status:', error);
+      console.error('Error checking Stripe status:', error);
       
       // If we can't verify Stripe status, show the payment setup modal
       setPendingOrder(order);
@@ -859,7 +759,7 @@ export default function DeliveryScreen() {
               }
             );
           } catch (conversationError) {
-            console.error(`❌ Error creating conversation for bundled order ${bundledOrder.id}:`, conversationError);
+            console.error(`Error creating conversation for bundled order ${bundledOrder.id}:`, conversationError);
           }
         }
 
@@ -948,7 +848,7 @@ export default function DeliveryScreen() {
           ]
         );
       } catch (conversationError) {
-        console.error('❌ Error creating conversation:', conversationError);
+        console.error('Error creating conversation:', conversationError);
         Alert.alert(
           'Order Accepted!', 
           'Order accepted successfully! You can contact the customer manually if needed.'
@@ -960,7 +860,7 @@ export default function DeliveryScreen() {
       loadAvailableOrders();
 
     } catch (error) {
-      console.error('❌ Error accepting order:', error);
+      console.error('Error accepting order:', error);
       Alert.alert('Error', 'Failed to accept order. Please try again.');
     }
   };
@@ -1011,8 +911,6 @@ export default function DeliveryScreen() {
     loadAvailableOrders();
   };
 
-
-
   // Process orders for rendering
   const [processedOrders, bundleCounts] = React.useMemo(() => {
     // All orders are individuals now, just add unique IDs and sort
@@ -1024,8 +922,6 @@ export default function DeliveryScreen() {
 
     // Sort by value ratio
     processedItems.sort((a, b) => b.valueRatio - a.valueRatio);
-
-
 
     return [
       processedItems,

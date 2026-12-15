@@ -4,8 +4,7 @@ import {
   Text,
   Modal,
   TouchableOpacity,
-  StyleSheet,
-  Alert
+  StyleSheet
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 

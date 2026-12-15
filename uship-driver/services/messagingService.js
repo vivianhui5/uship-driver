@@ -7,7 +7,6 @@ import {
   updateDoc, 
   query, 
   where,
-  orderBy,
   onSnapshot,
   limit
 } from 'firebase/firestore';
@@ -244,11 +243,9 @@ export const updateMessageStatus = async (messageId, status) => {
  */
 export const sendCompleteMessage = async (messageData, conversationId) => {
   try {
-    console.log('📤 sendCompleteMessage called with:', { messageData, conversationId });
     
     // Send the message
     const messageId = await sendMessage(messageData);
-    console.log('📤 Message sent successfully with ID:', messageId);
     
     // Update conversation
     await updateConversationLastMessage(
@@ -256,7 +253,6 @@ export const sendCompleteMessage = async (messageData, conversationId) => {
       messageData.message, 
       messageData.senderId
     );
-    console.log('📤 Conversation updated successfully');
     
     return messageId;
   } catch (error) {
@@ -495,7 +491,6 @@ export const markConversationAsRead = async (conversationId, userId) => {
     });
 
     await Promise.all(updatePromises);
-    console.log(`Marked ${updatePromises.length} messages as read for user ${userId} in conversation ${conversationId}`);
   } catch (error) {
     console.error('Error marking conversation as read:', error);
     throw error;
@@ -576,8 +571,6 @@ export const listenToUserConversations = (driverId, onUpdate) => {
     throw error;
   }
 };
-
-
 
 /**
  * Set up real-time listener for conversation messages

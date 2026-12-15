@@ -23,9 +23,7 @@ export const checkDriverStripeStatus = async (driverId) => {
 
     // Use the existing service to get full Stripe account status
     const stripeStatus = await getConnectAccountStatus(driverId);
-    
-    console.log('🔍 Full Stripe status from service:', stripeStatus);
-    
+
     // Return the full status object with all fields
     return {
       isConnected: stripeStatus.isConnected || false,
@@ -52,20 +50,3 @@ export const checkDriverStripeStatus = async (driverId) => {
   }
 };
 
-/**
- * Get a user-friendly message for Stripe account status
- * @param {Object} stripeStatus - The result from checkDriverStripeStatus
- * @returns {string}
- */
-export const getStripeStatusMessage = (stripeStatus) => {
-  switch (stripeStatus.status) {
-    case 'not_connected':
-      return 'You need to set up a payment account to receive payments for deliveries.';
-    case 'driver_not_found':
-      return 'Driver account not found. Please contact support.';
-    case 'error':
-      return 'Unable to verify your payment account. Please check your profile settings.';
-    default:
-      return 'Please set up your payment account in your profile before accepting orders.';
-  }
-};

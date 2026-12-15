@@ -1,10 +1,8 @@
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Alert, ActivityIndicator, Modal } from 'react-native';
-import { formatDate, formatDeadline, getDeadlineUrgency } from '../utils/dateUtils';
+import { getDeadlineUrgency } from '../utils/dateUtils';
 import { Ionicons } from '@expo/vector-icons';
 import { updateOrderStatus } from '../services/orderService';
-import { startLiveLocationSharing, stopLiveLocationSharing, pauseLiveLocationSharing, resumeLiveLocationSharing } from '../services/locationService';
-import { sendCompleteMessage, createOrFindConversation } from '../services/messagingService';
 import { processCustomerPayment, transferFundsToDriver } from '../services/paymentService';
 import { checkDriverStripeStatus } from '../utils/stripeUtils';
 import LiveLocationTracker from './LiveLocationTracker';
@@ -41,7 +39,6 @@ const OrderCard = ({
   const [processingCancellationFee, setProcessingCancellationFee] = useState(false);
 
   if (!order) {
-    console.log('⚠️ OrderCard received null order');
     return null;
   }
 
@@ -51,10 +48,8 @@ const OrderCard = ({
   const width = Number(order.width || 0);
   const height = Number(order.height || 0);
   const weight = Number(order.weight || 0);
-  const extraTime = Number(order.extraTime ?? 0);
   
   const deadline = order.deadline?.toDate?.() || order.deadline;
-  const createdAt = order.createdAt?.toDate?.() || order.createdAt;
 
   const deadlineDate = deadline ? new Date(deadline) : null;
   const deadlineInfo = deadline ? getDeadlineUrgency(deadlineDate) : null;
@@ -67,9 +62,7 @@ const OrderCard = ({
       try {
         const status = await checkDriverStripeStatus(currentUser.id);
         setStripeStatus(status);
-        
-        console.log('🔍 Stripe account status:', status);
-        
+
         if (!status.isConnected) {
           // Show Stripe setup modal
           setShowStripeModal(true);
@@ -78,11 +71,6 @@ const OrderCard = ({
         
         // Also check if the account is ready for payments
         if (!status.isReadyForPayments) {
-          console.log('⚠️ Stripe account connected but not ready for payments:', {
-            chargesEnabled: status.chargesEnabled,
-            payoutsEnabled: status.payoutsEnabled,
-            detailsSubmitted: status.detailsSubmitted
-          });
           
           // Show Stripe setup modal to complete account setup
           setShowStripeModal(true);
@@ -132,14 +120,14 @@ const OrderCard = ({
         }
         
         // Process the cancellation fee payment using existing payment service
-        const customerPayment = await processCustomerPayment(
+        await processCustomerPayment(
           order.id,
           order.userId,
           cancellationFee
         );
         
         // Transfer the cancellation fee to the driver
-        const driverTransfer = await transferFundsToDriver(
+        await transferFundsToDriver(
           currentUser?.id,
           cancellationFee,
           order.id
@@ -161,163 +149,6 @@ const OrderCard = ({
       console.error('Error handling cancellation fee redemption:', error);
       setShowCancellationFeeModal(false);
       setProcessingCancellationFee(false);
-    }
-  };
-
-  const sendOrderUpdateMessage = async (message) => {
-    try {
-      const conversationId = await createOrFindConversation(
-        order.userId,
-        currentUser.id,
-        {
-          name: order.customerName || 'Customer',
-          username: order.customerName || 'Customer',
-          email: order.customerEmail || ''
-        },
-        {
-          name: currentUser.username,
-          username: currentUser.username,
-          email: currentUser.email
-        },
-        order.id
-      );
-
-      await sendCompleteMessage({
-        conversationId,
-        senderId: currentUser.id,
-        senderName: currentUser.username,
-        message,
-        type: 'system'
-      }, conversationId);
-    } catch (error) {
-      console.error('Error sending order update message:', error);
-    }
-  };
-
-  const handleStatusUpdate = async () => {
-    let title, message, newStatus, notificationMessage;
-
-    switch (order.status) {
-      case 'accepted':
-        title = 'Start Delivery Route';
-        message = 'Are you ready to start the delivery route?\n\nThis will begin sharing your live location with the customer so they can track your progress.';
-        newStatus = 'on-the-way';
-        notificationMessage = '📍 Your delivery is now on the way! You can track the driver\'s location in real-time.';
-        break;
-
-      case 'on-the-way':
-        title = 'Complete Delivery';
-        message = 'Have you successfully delivered the package to the customer?';
-        newStatus = 'delivered';
-        notificationMessage = '✅ Your package has been delivered! Thank you for using UShip.';
-        break;
-
-      default:
-        return;
-    }
-
-    Alert.alert(title, message, [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Confirm',
-        onPress: async () => {
-          try {
-            if (order.status === 'accepted' && newStatus === 'on-the-way') {
-              startingLocationShare(true);
-              try {
-                await startLiveLocationSharing(order.id, currentUser.id);
-                locationSharingActive(true);
-              } catch (error) {
-                console.error('Error starting location sharing:', error);
-                Alert.alert(
-                  'Location Sharing Error',
-                  'Could not start live location sharing. The route will still begin, but location tracking may not be available.',
-                  [
-                    { text: 'Continue Anyway' },
-                    { text: 'Cancel', style: 'cancel' }
-                  ]
-                );
-                return;
-              }
-            }
-
-            if (order.status === 'on-the-way' && locationSharingActive) {
-              await stopLiveLocationSharing(order.id);
-              locationSharingActive(false);
-              locationSharingPaused(false);
-            }
-
-            await updateOrderStatus(order.id, newStatus, currentUser.id);
-            await sendOrderUpdateMessage(notificationMessage);
-            onStatusUpdate?.();
-          } catch (error) {
-            console.error('Error updating order status:', error);
-            Alert.alert('Error', 'Failed to update order status');
-          } finally {
-            startingLocationShare(false);
-          }
-        }
-      }
-    ]);
-  };
-
-  const handlePauseLocationSharing = async () => {
-    try {
-      await pauseLiveLocationSharing(order.id);
-      locationSharingPaused(true);
-      Alert.alert('Paused', 'Location sharing has been paused. You can resume it anytime.');
-    } catch (error) {
-      console.error('Error pausing location sharing:', error);
-      Alert.alert('Error', 'Failed to pause location sharing. Please try again.');
-    }
-  };
-
-  const handleResumeLocationSharing = async () => {
-    try {
-      await resumeLiveLocationSharing(order.id, currentUser.id);
-      locationSharingPaused(false);
-      Alert.alert('Resumed', 'Location sharing has been resumed.');
-    } catch (error) {
-      console.error('Error resuming location sharing:', error);
-      Alert.alert('Error', 'Failed to resume location sharing. Please try again.');
-    }
-  };
-
-  const handleStopLocationSharing = async () => {
-    Alert.alert(
-      'Stop Location Sharing',
-      'Are you sure you want to stop sharing your live location with the customer?\n\nThey will no longer be able to track your progress.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Stop Sharing',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await stopLiveLocationSharing(order.id);
-              locationSharingActive(false);
-              locationSharingPaused(false);
-              Alert.alert('Success', 'Location sharing has been stopped.');
-            } catch (error) {
-              console.error('Error stopping location sharing:', error);
-              Alert.alert('Error', 'Failed to stop location sharing. Please try again.');
-            }
-          }
-        }
-      ]
-    );
-  };
-
-  const getButtonText = () => {
-    if (startingLocationShare) return 'Starting Route...';
-    
-    switch (order.status) {
-      case 'accepted':
-        return 'Package Picked Up';
-      case 'on-the-way':
-        return 'Complete Delivery';
-      default:
-        return 'View Details';
     }
   };
 
@@ -402,8 +233,6 @@ const OrderCard = ({
         </View>
       </View>
 
-
-      
       <View style={styles.routeContainer}>
         <View style={styles.routePoint}>
           <Ionicons name="location" size={14} color="#434fa8" />
@@ -793,8 +622,6 @@ const styles = StyleSheet.create({
     flex: 1,
     fontWeight: '500',
   },
-
-
 
   locationControls: {
     marginTop: 10,

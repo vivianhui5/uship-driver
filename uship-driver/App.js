@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Ionicons } from '@expo/vector-icons';
-import { View, Text, Platform, Dimensions, SafeAreaView, StatusBar } from 'react-native';
+import { View, Text, Platform, StatusBar } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 // Import screens
@@ -12,11 +12,9 @@ import MessagingScreen from './screens/MessagingScreen';
 import ProfileScreen from './screens/ProfileScreen';
 import LoginScreen from './screens/LoginScreen';
 
-
 // Import messaging service to get unread count
 import { getUserConversations } from './services/messagingService';
 import { AuthProvider, useAuth } from './context/AuthContext';
-
 
 const Tab = createBottomTabNavigator();
 
@@ -73,12 +71,6 @@ function MainApp() {
       return () => clearInterval(interval);
     }
   }, [currentUser, userProfile]);
-
-
-
-
-
-
 
   const loadUnreadCount = async () => {
     if (!userProfile) return;

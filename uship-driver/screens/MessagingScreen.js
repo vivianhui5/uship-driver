@@ -11,15 +11,13 @@ import {
   Modal,
   KeyboardAvoidingView,
   Platform,
-  ScrollView,
   SafeAreaView
 } from 'react-native';
 import { useAuth } from '../context/AuthContext';
 import { Ionicons } from '@expo/vector-icons';
 
-
 // Import new utilities and components
-import { formatTime, formatDate, isFutureDate } from '../utils/dateUtils';
+import { formatTime } from '../utils/dateUtils';
 import MessageItem from '../components/MessageItem';
 import { 
   sendCompleteMessage,
@@ -30,7 +28,6 @@ import {
   getConversationMessages
 } from '../services/messagingService';
 import { 
-  getOrdersBetweenUsers, 
   updateOrder,
   resetOrderToUnfulfilled 
 } from '../services/orderService';
@@ -59,18 +56,14 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
 
   // Set up app state listener for background/foreground detection
 
-
   // Set up real-time listeners instead of useEffect polling
   useEffect(() => {
     if (userProfile) {
-      console.log('🔍 Setting up conversation listener for user:', userProfile.id);
       
       // Set up real-time conversation listener
       conversationsUnsubscribe.current = listenToUserConversations(
         userProfile.id,
         (updatedConversations) => {
-          console.log('📱 Conversations updated via listener:', updatedConversations.length);
-          console.log('📱 Conversations data:', updatedConversations);
           
           setConversations(updatedConversations);
           
@@ -92,8 +85,6 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
           setLoading(false);
         }
       );
-    } else {
-      console.log('❌ No userProfile available for conversation listener');
     }
 
     // Cleanup function
@@ -134,17 +125,13 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
     }
   }, [route?.params?.conversationId, conversations, showChatModal]);
 
-
-
   // With inverted FlatList, no need to manually scroll - newest messages appear at bottom naturally
 
   const loadConversations = async () => {
     // Fallback to old method for debugging
     try {
-      console.log('🔄 Fallback: Loading conversations manually...');
       const { getUserConversations } = await import('../services/messagingService');
       const conversations = await getUserConversations(userProfile.id);
-      console.log('🔄 Fallback: Loaded conversations:', conversations.length);
       setConversations(conversations);
       
       // Calculate total unread count
@@ -160,7 +147,7 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
       
       setLoading(false);
     } catch (error) {
-      console.error('❌ Fallback: Error loading conversations:', error);
+      console.error('Fallback: Error loading conversations:', error);
     }
     setRefreshing(false);
   };
@@ -216,14 +203,8 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
     }
   };
 
-  // Scroll function no longer needed with inverted FlatList approach
-
-
-
   const sendMessage = async () => {
     if (!newMessage.trim() || !selectedConversation) return;
-
-
 
     try {
       const messageData = {
@@ -233,9 +214,7 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
         message: newMessage.trim(),
       };
 
-      console.log('📤 Message data:', messageData);
-      const messageId = await sendCompleteMessage(messageData, selectedConversation.id);
-      console.log('📤 Message sent successfully with ID:', messageId);
+      await sendCompleteMessage(messageData, selectedConversation.id);
 
       setNewMessage('');
       // Messages and conversations are now updated in real-time via listeners
@@ -337,18 +316,7 @@ export default function MessagingScreen({ onUnreadCountChange, route, navigation
     const otherParticipant = getOtherParticipant(conversation);
     const isLastMessageMine = conversation.lastMessageBy === userProfile.id;
     const hasUnread = conversation.unreadCount > 0;
-    
-    // Debug logging
-    console.log('🔍 Rendering conversation:', {
-      id: conversation.id,
-      unreadCount: conversation.unreadCount,
-      hasUnread,
-      customerId: conversation.customerId,
-      customerName: conversation.customerName,
-      driverId: conversation.driverId,
-      driverName: conversation.driverName
-    });
-    
+
     return (
       <TouchableOpacity
         style={[

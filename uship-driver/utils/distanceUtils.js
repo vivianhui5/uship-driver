@@ -26,13 +26,9 @@ export const calculateHaversineDistance = (lat1, lon1, lat2, lon2) => {
  * @returns {Array} Orders with time information
  */
 export const calculateOrderDistances = async (orders, startCoords, endCoords) => {
-  console.log('🚗 Calculating detour times for orders...');
-  console.log('📍 Route:', startCoords, '→', endCoords);
-  console.log('📦 Orders to process:', orders.length);
   
   // Simple validation
   if (!startCoords?.lat || !startCoords?.lng || !endCoords?.lat || !endCoords?.lng) {
-    console.log('❌ Invalid route coordinates, returning orders without times');
     return orders.map(order => ({
       ...order,
       extraTime: 999999,
@@ -45,19 +41,15 @@ export const calculateOrderDistances = async (orders, startCoords, endCoords) =>
   const filteredOrders = preFilterOrdersByRoute(orders, startCoords, endCoords, 15);
   
   if (filteredOrders.length === 0) {
-    console.log('❌ No orders within route range, returning empty array');
     return [];
   }
-  
-  console.log(`📊 Processing ${filteredOrders.length} filtered orders...`);
-  
+
   // Process each filtered order
   const ordersWithTimes = await Promise.all(filteredOrders.map(async (order) => {
     try {
       // Check if order has coordinates
       if (!order.pickupCoords?.lat || !order.pickupCoords?.lon || 
           !order.destinationCoords?.lat || !order.destinationCoords?.lon) {
-        console.log(`❌ Order ${order.id} missing coordinates`);
         return {
           ...order,
           extraTime: 999999,
@@ -85,20 +77,13 @@ export const calculateOrderDistances = async (orders, startCoords, endCoords) =>
       const directTime = directRoute?.duration || 0;
       const detourTime = (startToPickup?.duration || 0) + (pickupToDest?.duration || 0) + (destToEnd?.duration || 0);
       const extraTime = detourTime - directTime;
-      
-      console.log(`📊 Detour calculation for order ${order.id}:`);
-      console.log(`   Direct route: ${Math.round(directTime)} min`);
-      console.log(`   With package: ${Math.round(detourTime)} min (${Math.round(startToPickup?.duration || 0)} + ${Math.round(pickupToDest?.duration || 0)} + ${Math.round(destToEnd?.duration || 0)})`);
-      console.log(`   Extra time: ${Math.round(extraTime)} min`);
-      
+
       // Calculate value ratio (price per hour for the extra time)
       const orderPrice = order.price || order.bidPrice || 0;
       // Convert detour time from minutes to hours, then calculate $/hour
       const detourTimeHours = extraTime / 60; // Convert minutes to hours
       const valueRatio = extraTime > 0 ? (orderPrice / detourTimeHours) : 0; // $/hour
-      
-      console.log(`✅ Order ${order.id}: ${Math.round(extraTime)}min extra, $${valueRatio.toFixed(2)}/hr`);
-      
+
       return {
         ...order,
         extraTime: Math.round(extraTime),
@@ -118,7 +103,6 @@ export const calculateOrderDistances = async (orders, startCoords, endCoords) =>
       };
       
     } catch (error) {
-      console.log(`❌ Cannot calculate detour time for order ${order.id}: ${error.message}`);
       return {
         ...order,
         extraTime: 999999,
@@ -135,7 +119,6 @@ export const calculateOrderDistances = async (orders, startCoords, endCoords) =>
   // Filter out orders that couldn't get real API data
   const validOrders = ordersWithTimes.filter(order => !order.skipOrder);
   
-  console.log(`✅ Processed ${ordersWithTimes.length} orders, ${validOrders.length} with valid detour times`);
   return validOrders;
 };
 
@@ -164,8 +147,6 @@ export const getDrivingDistanceAndTime = async (origin, destination) => {
       const element = data.rows[0].elements[0];
       
       if (element.status === 'OK') {
-        console.log(`📍 Real route: ${element.distance.text} in ${element.duration.text}`);
-        console.log(`📍 Raw API values: distance=${element.distance.value} meters, duration=${element.duration.value} seconds`);
         
         const result = {
           distance: element.distance.value / 1609.34, // Convert meters to miles
@@ -174,57 +155,17 @@ export const getDrivingDistanceAndTime = async (origin, destination) => {
           durationText: element.duration.text
         };
         
-        console.log(`📍 Converted values: distance=${result.distance.toFixed(1)} mi, duration=${result.duration.toFixed(1)} min`);
         return result;
       } else {
-        console.log(`📍 API error: ${element.status} - cannot calculate detour time`);
         throw new Error(`Google Maps API error: ${element.status}`);
       }
     } else {
-      console.log('📍 API response invalid - cannot calculate detour time');
       throw new Error('Invalid API response structure');
     }
     
   } catch (error) {
-    console.log('📍 API call failed - cannot calculate detour time');
     throw error; // Re-throw so the calling function knows this order failed
   }
-};
-
-/**
- * Calculate the perpendicular distance from a point to a line segment
- * @param {Object} point - Point coordinates {lat, lon}
- * @param {Object} lineStart - Line start coordinates {lat, lon}
- * @param {Object} lineEnd - Line end coordinates {lat, lon}
- * @returns {number} Distance in miles
- */
-export const distanceFromPointToLine = (point, lineStart, lineEnd) => {
-  // Convert to projected coordinates for better accuracy over shorter distances
-  const toRadians = (deg) => deg * Math.PI / 180;
-  const toDegrees = (rad) => rad * 180 / Math.PI;
-  
-  const lat1 = toRadians(lineStart.lat);
-  const lon1 = toRadians(lineStart.lon);
-  const lat2 = toRadians(lineEnd.lat);
-  const lon2 = toRadians(lineEnd.lon);
-  const lat3 = toRadians(point.lat);
-  const lon3 = toRadians(point.lon);
-  
-  // Use cross-track distance formula for spherical geometry
-  const dLon13 = lon3 - lon1;
-  const y = Math.sin(dLon13) * Math.cos(lat3);
-  const x = Math.cos(lat1) * Math.sin(lat3) - Math.sin(lat1) * Math.cos(lat3) * Math.cos(dLon13);
-  const bearing13 = Math.atan2(y, x);
-  
-  const dLon12 = lon2 - lon1;
-  const y2 = Math.sin(dLon12) * Math.cos(lat2);
-  const x2 = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon12);
-  const bearing12 = Math.atan2(y2, x2);
-  
-  const dBearing = Math.abs(bearing13 - bearing12);
-  const crossTrackDistance = Math.asin(Math.sin(calculateHaversineDistance(lineStart.lat, lineStart.lon, point.lat, point.lon) / 3959) * Math.sin(dBearing)) * 3959;
-  
-  return Math.abs(crossTrackDistance);
 };
 
 /**
@@ -310,12 +251,9 @@ export const preFilterOrdersByRoute = (orders, userStart, userEnd, maxDeviationR
   
   // Calculate max deviation based on route length (15% of route distance)
   const maxDeviationMiles = Math.max(routeDistanceMiles * maxDeviationRatio, 5); // Minimum 5 miles
-  
-  console.log(`🔍 Pre-filtering ${orders.length} orders within ${maxDeviationMiles.toFixed(1)} miles (${(maxDeviationRatio * 100).toFixed(0)}% of ${routeDistanceMiles.toFixed(1)} mile route)...`);
-  
+
   // Validate route coordinates
   if (!userStart?.lat || !userStart?.lng || !userEnd?.lat || !userEnd?.lng) {
-    console.log('⚠️ Invalid route coordinates - showing all orders');
     return orders;
   }
   
@@ -323,9 +261,6 @@ export const preFilterOrdersByRoute = (orders, userStart, userEnd, maxDeviationR
   const filteredOrders = orders.filter(order => 
     isOrderWithinRouteRange(order, userStart, userEnd, maxDeviationMiles)
   );
-  
-  const filterPercentage = (filteredOrders.length / orders.length * 100).toFixed(1);
-  console.log(`✅ ${filteredOrders.length}/${orders.length} orders within range (${filterPercentage}%)`);
   
   return filteredOrders;
 };

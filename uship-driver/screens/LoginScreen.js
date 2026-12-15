@@ -18,40 +18,11 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
 
-import { doc, onSnapshot, setDoc, updateDoc } from 'firebase/firestore';
+import { doc, setDoc } from 'firebase/firestore';
 import { db } from '../config/firebase';
 import { createUserWithEmailAndPassword } from 'firebase/auth';
 
-const { height: screenHeight, width: screenWidth } = Dimensions.get('window');
-
-// Helper function to wait for profile to be accessible using Firestore listener
-const waitForProfileAccessible = (driverId) => {
-  return new Promise((resolve) => {
-    console.log('🔐 Setting up Firestore listener for profile:', driverId);
-    
-    const unsubscribe = onSnapshot(
-      doc(db, 'drivers', driverId),
-      (doc) => {
-        if (doc.exists()) {
-          console.log('🔐 Profile detected via Firestore listener:', doc.id);
-          unsubscribe(); // Clean up listener
-          resolve(); // Profile is accessible
-        }
-      },
-      (error) => {
-        console.log('🔐 Firestore listener error:', error.message);
-        // Don't resolve on error - keep waiting
-      }
-    );
-    
-    // Fallback timeout (in case listener never fires)
-    setTimeout(() => {
-      console.log('🔐 Firestore listener timeout, checking manually...');
-      unsubscribe();
-      resolve(); // Proceed anyway
-    }, 10000); // 10 second timeout
-  });
-};
+const { width: screenWidth } = Dimensions.get('window');
 
 export default function LoginScreen() {
   const [email, setEmail] = useState('');
@@ -75,20 +46,9 @@ export default function LoginScreen() {
   const [fullNameError, setFullNameError] = useState('');
   const [emailError, setEmailError] = useState('');
   const [passwordError, setPasswordError] = useState('');
-  
 
+  const { login, currentUser, userProfile, loading: authLoading } = useAuth();
   
-  const { login, signup, logout, currentUser, userProfile, loading: authLoading, refreshProfile, forceRefreshProfile } = useAuth();
-  
-  // Check if user is already authenticated and has a profile
-  React.useEffect(() => {
-    if (currentUser && userProfile && !authLoading) {
-      console.log('✅ User already authenticated with profile, redirecting...');
-      // User is already logged in and has a profile, redirect to main app
-      // This will be handled by the navigation logic in App.js
-    }
-  }, [currentUser, userProfile, authLoading]);
-
   // Resend cooldown timer
   React.useEffect(() => {
     if (resendCooldown > 0) {
@@ -200,8 +160,6 @@ export default function LoginScreen() {
     });
   };
 
-
-
   // Send verification code
   const sendVerificationCode = async () => {
     if (!email.trim()) {
@@ -285,12 +243,9 @@ export default function LoginScreen() {
 
   const handleSubmit = async () => {
     if (authLoading) {
-      console.log('⏳ Auth is still loading, please wait...');
       return;
     }
-    
 
-    
     // Clear previous errors
     setFullNameError('');
     setEmailError('');
@@ -347,15 +302,11 @@ export default function LoginScreen() {
         fullName
       };
 
-      console.log('🔐 Creating driver account...');
-      
       // Step 1: Create Firebase Auth user first
       const userCredential = await createUserWithEmailAndPassword(auth, email, password);
       const driverId = userCredential.user.uid;
-      console.log('🔐 Firebase Auth user created:', driverId);
       
       // Step 2: Create basic driver and customer documents (no Stripe yet)
-      console.log('🔐 Creating basic driver and customer documents...');
       
       const driverData = {
         id: driverId,
@@ -384,17 +335,12 @@ export default function LoginScreen() {
         setDoc(doc(db, 'drivers', driverId), driverData),
         setDoc(doc(db, 'customers', driverId), customerData)
       ]);
-      console.log('🔐 Basic driver and customer documents created');
       
       // Step 3: Login to complete the signup process
-      console.log('🔐 Logging in to complete signup...');
       await login(email, password);
-      console.log('🔐 Login successful, signup complete');
-      
-      console.log('🔐 Account creation complete - Basic setup (Stripe customer can be created later if needed)');
-      
+
     } catch (error) {
-      console.error('🔐 Error in account creation:', error);
+      console.error('Error in account creation:', error);
       throw error;
     } finally {
       setLoading(false); // Hide loading state
@@ -447,7 +393,6 @@ export default function LoginScreen() {
       {/* Header Section */}
       <View style={styles.header}>
 
-
         <View style={styles.logoContainer}>
           <View style={styles.logoIcon}>
             <Ionicons name="car" size={18} color="#fff" />
@@ -461,7 +406,6 @@ export default function LoginScreen() {
 
       {/* Form Section */}
       <View style={styles.formContainer}>
-
 
         <View style={styles.formHeader}>
           <Text style={styles.formTitle}>
@@ -807,8 +751,6 @@ export default function LoginScreen() {
           </View>
         )}
 
-
-
         <View style={styles.buttonRow}>
           <TouchableOpacity
             style={[styles.backButton, loading && styles.buttonDisabled]}
@@ -852,8 +794,6 @@ export default function LoginScreen() {
     </Animated.View>
   );
 
-
-
   // Show loading state while auth is being checked
   if (authLoading) {
     return (
@@ -880,7 +820,6 @@ export default function LoginScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-
 
       <KeyboardAvoidingView 
         style={styles.keyboardView}

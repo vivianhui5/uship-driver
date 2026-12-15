@@ -4,9 +4,6 @@ import {
   Text,
   StyleSheet,
   TouchableOpacity,
-  ScrollView,
-  Platform,
-  Dimensions,
   Modal,
   Pressable,
   Linking,
@@ -14,9 +11,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import MapView from 'react-native-maps';
-import { Marker, Polyline } from 'react-native-maps';
-
-const SCREEN_WIDTH = Dimensions.get('window').width;
+import { Marker } from 'react-native-maps';
 
 export default function BundleCard({ bundle, onPress, onNavigateToProfile, driverRoute }) {
   const {
@@ -29,7 +24,6 @@ export default function BundleCard({ bundle, onPress, onNavigateToProfile, drive
 
   const [showMapModal, setShowMapModal] = useState(false);
 
- 
   const isBundle = type === 'bundle';
   const safeValueRatio = Number(valueRatio) || 0;
   const safeExtraMin = Number(extraMin) || 0;
@@ -101,8 +95,7 @@ export default function BundleCard({ bundle, onPress, onNavigateToProfile, drive
       // Create Apple Maps URL with multiple waypoints
       // Format: start -> pickup -> dropoff -> end
       const mapsUrl = `http://maps.apple.com/?saddr=${startLat},${startLng}&daddr=${pickupLat},${pickupLng}&daddr=${dropoffLat},${dropoffLng}&daddr=${endLat},${endLng}&dirflg=d`;
-      
-      
+
       Linking.canOpenURL(mapsUrl).then(supported => {
         if (supported) {
           Linking.openURL(mapsUrl);
@@ -490,7 +483,6 @@ export default function BundleCard({ bundle, onPress, onNavigateToProfile, drive
                 <Text style={styles.acceptOrderText}>Accept Order</Text>
               </TouchableOpacity>
             </View>
-            
 
           </View>
         </View>

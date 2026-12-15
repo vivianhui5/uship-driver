@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   View, 
   Text, 
@@ -7,10 +7,7 @@ import {
   Alert,
   RefreshControl,
   TouchableOpacity,
-  Platform,
   ScrollView,
-  Dimensions,
-  Animated,
   SafeAreaView,
   ActivityIndicator
 } from 'react-native';
@@ -20,13 +17,11 @@ import { Ionicons } from '@expo/vector-icons';
 import Swipeable from 'react-native-gesture-handler/Swipeable';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import MyTaskOrderCard from '../components/MyTaskOrderCard';
-import { getDriverActiveOrders, updateOrderStatus } from '../services/orderService';
-import { startLiveLocationSharing, stopLiveLocationSharing, pauseLiveLocationSharing, resumeLiveLocationSharing } from '../services/locationService';
-import { sendCompleteMessage, createOrFindConversation } from '../services/messagingService';
+import { updateOrderStatus } from '../services/orderService';
+import { createOrFindConversation } from '../services/messagingService';
 import { transferFundsToDriver, processCustomerPayment } from '../services/paymentService';
 import { collection, query, where, getDocs } from 'firebase/firestore';
 import { db } from '../config/firebase';
-import { formatDate } from '../utils/dateUtils';
 
 export default function MyTasksScreen() {
   const navigation = useNavigation();
@@ -36,21 +31,8 @@ export default function MyTasksScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [activeTab, setActiveTab] = useState('current'); // 'current' or 'delivered'
-  const [expandedBundles, setExpandedBundles] = useState(new Set());
   const [currentOrderIndexes, setCurrentOrderIndexes] = useState({});
   const [processingPayments, setProcessingPayments] = useState(new Set());
-
-  const toggleBundle = (bundleId) => {
-    setExpandedBundles(prev => {
-      const newSet = new Set(prev);
-      if (newSet.has(bundleId)) {
-        newSet.delete(bundleId);
-      } else {
-        newSet.add(bundleId);
-      }
-      return newSet;
-    });
-  };
 
   // Group orders by bundle
   const currentOrders = React.useMemo(() => {
@@ -115,8 +97,6 @@ export default function MyTasksScreen() {
 
   const loadOrders = async () => {
     try {
-      console.log('🔍 Starting to load orders...');
-      console.log('�� Current user ID:', userProfile.id);
 
       // Direct query to get all orders for this driver
       const ordersQuery = query(
@@ -130,8 +110,6 @@ export default function MyTasksScreen() {
         ...doc.data()
       }));
 
-      console.log('📦 ALL DRIVER ORDERS:', JSON.stringify(allDriverOrders, null, 2));
-      
       // Separate current and delivered orders
       // Include cancelled orders in current (active) tab, but exclude them if cancellation fee was processed
       const current = allDriverOrders.filter(order => 
@@ -139,14 +117,6 @@ export default function MyTasksScreen() {
         !(order.status === 'cancelled' && order.cancellationFeeProcessed)
       );
       const delivered = allDriverOrders.filter(order => order.status === 'delivered');
-
-      console.log('📊 Order filtering results:', {
-        total: allDriverOrders.length,
-        current: current.length,
-        delivered: delivered.length,
-        currentStatuses: current.map(o => o.status),
-        deliveredStatuses: delivered.map(o => o.status)
-      });
 
       // Sort current orders by status priority
       const sortedCurrent = current.sort((a, b) => {
@@ -165,22 +135,10 @@ export default function MyTasksScreen() {
         return timeB - timeA; // Most recent first
       });
 
-      console.log('📅 Sorted delivered orders:', sortedDelivered.map(o => ({
-        id: o.id,
-        status: o.status,
-        actualDeliveryTime: o.actualDeliveryTime?.toDate?.() || o.actualDeliveryTime,
-        updatedAt: o.updatedAt?.toDate?.() || o.updatedAt
-      })));
-      
       setAcceptedOrders(sortedCurrent);
       setDeliveredOrders(sortedDelivered);
-      console.log('✅ Orders set to state:', {
-        current: sortedCurrent.length,
-        delivered: sortedDelivered.length,
-        activeTab: activeTab
-      });
     } catch (error) {
-      console.error('❌ Error loading orders:', error);
+      console.error('Error loading orders:', error);
       Alert.alert('Error', 'Failed to load your tasks');
     }
     setLoading(false);
@@ -189,10 +147,6 @@ export default function MyTasksScreen() {
 
   const handleOpenChat = async (chatInfo) => {
     try {
-      // Log the chat info to see its structure
-      console.log('Chat info:', chatInfo);
-      console.log('Current user:', userProfile);
-
       // If we already have a conversationId, just navigate to it
       if (chatInfo.conversationId) {
         navigation.navigate('Messages', { 
@@ -213,32 +167,11 @@ export default function MyTasksScreen() {
       const customerId = order.userId || order.customerId || order.user?.id;
       const driverId = order.driverId || order.driver?.id || userProfile?.id;
 
-      // Debug logging to see actual order structure
-      console.log('Order structure debug:', {
-        orderKeys: Object.keys(order),
-        userId: order.userId,
-        customerId: order.customerId,
-        driverId: order.driverId,
-        userProfileId: userProfile?.id,
-        selectedCustomerId: customerId,
-        selectedDriverId: driverId
-      });
-
       // Validate required fields with more detailed error
       if (!customerId) {
-        console.error('Missing customer ID in order:', {
-          order,
-          availableFields: Object.keys(order),
-          userProfile
-        });
         throw new Error('Missing customer ID - check order data structure');
       }
       if (!driverId) {
-        console.error('Missing driver ID in order:', {
-          order,
-          availableFields: Object.keys(order),
-          userProfile
-        });
         throw new Error('Missing driver ID - check order data structure');
       }
 
@@ -254,14 +187,6 @@ export default function MyTasksScreen() {
         username: order.driverName || 'Driver',
         email: order.driverEmail || 'driver@example.com'
       };
-
-      console.log('Creating conversation with:', {
-        customerId,
-        driverId,
-        customerInfo,
-        driverInfo,
-        orderId: order.id
-      });
 
       const conversationId = await createOrFindConversation(
         customerId,
@@ -284,128 +209,38 @@ export default function MyTasksScreen() {
 
   const handleOrderStatusUpdate = async (orderId, newStatus, flagReason = null, cancellationFeeProcessed = false) => {
     try {
-      console.log('🔄 Starting order status update:', {
-        orderId,
-        newStatus,
-        currentUser: userProfile?.id,
-        acceptedOrdersCount: acceptedOrders?.length,
-        timestamp: new Date().toISOString()
-      });
 
-      // Find the order first and log its details
+      // Find the order first
       const order = acceptedOrders.find(o => o.id === orderId);
-      console.log('📦 Found order:', {
-        orderId,
-        orderExists: !!order,
-        orderDetails: order ? {
-          id: order.id,
-          status: order.status,
-          price: order.price,
-          bidPrice: order.bidPrice,
-          driverId: order.driverId,
-          userId: order.userId,
-          customerName: order.userName,
-          driverName: order.driverName,
-          pickupAddress: order.pickupAddress,
-          destinationAddress: order.destinationAddress,
-          createdAt: order.createdAt?.toDate?.() || order.createdAt,
-          updatedAt: order.updatedAt?.toDate?.() || order.updatedAt
-        } : null
-      });
 
       if (!order) {
         throw new Error('Order not found in accepted orders');
       }
 
       // Update order status
-      console.log('📝 Calling updateOrderStatus...');
       await updateOrderStatus(orderId, newStatus, userProfile.id);
-      console.log('✅ Order status updated successfully');
 
       // If order is marked as delivered, process payments
       if (newStatus === 'delivered') {
-        console.log('💰 Starting payment processing for delivered order:', {
-          orderId,
-          customerId: order.userId,
-          driverId: userProfile.id,
-          timestamp: new Date().toISOString()
-        });
         
         // Get the correct price (bidPrice or price)
         const transferAmount = Number(order.bidPrice || order.price);
         
         if (!transferAmount || isNaN(transferAmount) || transferAmount <= 0) {
-          console.error('❌ Invalid transfer amount:', {
-            orderId,
-            bidPrice: order.bidPrice,
-            price: order.price,
-            convertedAmount: transferAmount,
-            orderDetails: {
-              status: order.status,
-              customerId: order.userId,
-              driverId: order.driverId
-            }
-          });
           throw new Error('Invalid transfer amount: must be a positive number');
         }
-
-        console.log('💵 Payment amount determined:', {
-          orderId,
-          amount: transferAmount,
-          originalBidPrice: order.bidPrice,
-          originalPrice: order.price,
-          source: order.bidPrice ? 'bidPrice' : 'price',
-          timestamp: new Date().toISOString()
-        });
 
         try {
           // Set processing state to show loading UI
           setProcessingPayments(prev => new Set(prev).add(orderId));
           
           // First, process customer payment to business
-          console.log('💳 Initiating customer payment process:', {
-            orderId,
-            customerId: order.userId,
-            amount: transferAmount,
-            timestamp: new Date().toISOString()
-          });
 
-          const customerPayment = await processCustomerPayment(orderId, order.userId, transferAmount);
-          console.log('✅ Customer payment processed successfully:', {
-            orderId,
-            paymentIntentId: customerPayment.id,
-            status: customerPayment.status,
-            amount: transferAmount,
-            timestamp: new Date().toISOString()
-          });
+          await processCustomerPayment(orderId, order.userId, transferAmount);
 
           // Then, transfer funds to driver
-          console.log('💸 Initiating driver transfer:', {
-            orderId,
-            driverId: userProfile.id,
-            amount: transferAmount,
-            timestamp: new Date().toISOString()
-          });
 
-          const driverTransfer = await transferFundsToDriver(userProfile.id, transferAmount, orderId);
-          console.log('✅ Driver transfer completed successfully:', {
-            orderId,
-            transferId: driverTransfer.id,
-            amount: transferAmount,
-            driverId: userProfile.id,
-            timestamp: new Date().toISOString()
-          });
-
-          // Log complete payment flow
-          console.log('🎉 Complete payment flow successful:', {
-            orderId,
-            customerId: order.userId,
-            driverId: userProfile.id,
-            amount: transferAmount,
-            customerPaymentId: customerPayment.id,
-            driverTransferId: driverTransfer.id,
-            timestamp: new Date().toISOString()
-          });
+          await transferFundsToDriver(userProfile.id, transferAmount, orderId);
 
           // Clear processing state on success
           setProcessingPayments(prev => {
@@ -415,20 +250,7 @@ export default function MyTasksScreen() {
           });
 
         } catch (paymentError) {
-          console.error('❌ Payment processing error:', {
-            error: paymentError.message,
-            stack: paymentError.stack,
-            orderId,
-            driverId: userProfile.id,
-            amount: transferAmount,
-            customerId: order.userId,
-            timestamp: new Date().toISOString(),
-            errorDetails: {
-              name: paymentError.name,
-              code: paymentError.code,
-              type: paymentError.type
-            }
-          });
+          console.error('Payment processing error:', paymentError);
           Alert.alert(
             'Payment Error',
             'The order was marked as delivered, but there was an error processing the payments. Please contact support.'
@@ -445,80 +267,27 @@ export default function MyTasksScreen() {
 
       // Handle cancellation fee processing
       if (cancellationFeeProcessed) {
-        console.log('💰 Cancellation fee processed, updating order:', {
-          orderId,
-          timestamp: new Date().toISOString()
-        });
         
         // Update order to mark cancellation fee as processed
         await updateOrderStatus(orderId, 'cancelled', userProfile.id, null, true);
-        console.log('✅ Order marked with cancellation fee processed');
       }
       
       // Reload orders to reflect the new status
-      console.log('🔄 Reloading orders after status update:', {
-        orderId,
-        newStatus,
-        timestamp: new Date().toISOString()
-      });
       await loadOrders();
-      console.log('✅ Orders reloaded successfully');
     } catch (error) {
-      console.error('❌ Error in order status update:', {
-        error: error.message,
-        stack: error.stack,
-        orderId,
-        newStatus,
-        currentUser: userProfile?.id,
-        acceptedOrdersCount: acceptedOrders?.length,
-        timestamp: new Date().toISOString(),
-        errorDetails: {
-          name: error.name,
-          code: error.code,
-          type: error.type
-        }
-      });
+      console.error('Error in order status update:', error);
       Alert.alert('Error', 'Failed to update order status');
     }
   };
 
   const onRefresh = () => {
-    console.log('🔄 Starting refresh...', {
-      activeTab,
-      currentOrdersCount: acceptedOrders.length,
-      deliveredOrdersCount: deliveredOrders.length
-    });
     setRefreshing(true);
     loadOrders();
   };
 
-  const renderTabBar = () => (
-    <View style={styles.tabBarWrapper}>
-      <View style={styles.tabBar}>
-        <TouchableOpacity
-          style={[styles.tab, activeTab === 'current' && styles.activeTab]}
-          onPress={() => setActiveTab('current')}
-        >
-          <Text style={[styles.tabText, activeTab === 'current' && styles.activeTabText]}>
-            Current Deliveries
-          </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.tab, activeTab === 'delivered' && styles.activeTab]}
-          onPress={() => setActiveTab('delivered')}
-        >
-          <Text style={[styles.tabText, activeTab === 'delivered' && styles.activeTabText]}>
-            Delivered
-          </Text>
-        </TouchableOpacity>
-      </View>
-    </View>
-  );
-
   const renderOrderItem = ({ item: orderGroup }) => {
     if (!orderGroup) return null;
 
-    const isBundle = orderGroup.isBundle;
     const orders = orderGroup.orders;
     const currentIndex = currentOrderIndexes[orderGroup.id] || 0;
     const currentOrder = orders[currentIndex];

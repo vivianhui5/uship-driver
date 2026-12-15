@@ -2,8 +2,6 @@ import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Modal, ScrollView, ActivityIndicator, Alert, Linking } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { getFunctions, httpsCallable } from 'firebase/functions';
-import { getAuth } from 'firebase/auth';
-import { getFirestore, doc, getDoc } from 'firebase/firestore';
 import { app } from '../config/firebase';
 
 const StripeConnectSetup = ({ visible, onClose, currentUser, stripeStatus: propStripeStatus, checkingStripe: propCheckingStripe, onEditBankAccount }) => {
@@ -28,30 +26,11 @@ const StripeConnectSetup = ({ visible, onClose, currentUser, stripeStatus: propS
 
   const checkAccountStatus = async () => {
     try {
-      console.log('Checking account status for user:', currentUser.id);
       const getConnectAccountStatus = httpsCallable(functions, 'getConnectAccountStatus');
       const result = await getConnectAccountStatus({ driverId: currentUser.id });
-      console.log('Account status response:', JSON.stringify(result.data, null, 2));
       setAccountStatus(result.data);
-      
-      // Debug logging for conditional logic
-      console.log('🔍 Debug - Account Status Analysis:', {
-        rawData: result.data,
-        isConnected: result.data?.isConnected,
-        accountId: result.data?.accountId,
-        status: result.data?.status,
-        chargesEnabled: result.data?.chargesEnabled,
-        payoutsEnabled: result.data?.payoutsEnabled,
-        needsSetup: !result.data || !result.data.isConnected || !result.data.accountId,
-        isPending: result.data?.isConnected && result.data?.status === 'pending',
-        isComplete: result.data?.isConnected && result.data?.status === 'enabled' && result.data?.chargesEnabled && result.data?.payoutsEnabled
-      });
     } catch (error) {
-      console.error('Error checking account status:', {
-        error: error.message,
-        stack: error.stack,
-        userId: currentUser.id
-      });
+      console.error('Error checking account status:', error);
       setError('Failed to check account status');
       // Set accountStatus to null when there's an error to ensure needsSetup is true
       setAccountStatus(null);
@@ -65,16 +44,12 @@ const StripeConnectSetup = ({ visible, onClose, currentUser, stripeStatus: propS
     try {
       // Create Connect account
       const createConnectAccount = httpsCallable(functions, 'createConnectAccount');
-      const accountResult = await createConnectAccount({ driverId: currentUser.id, driverInfo: currentUser });
-      
-      console.log('🔗 Stripe account result:', accountResult.data);
-      
+      await createConnectAccount({ driverId: currentUser.id, driverInfo: currentUser });
+
       // Create onboarding link
       const createConnectOnboardingLink = httpsCallable(functions, 'createConnectOnboardingLink');
       const result = await createConnectOnboardingLink({ driverId: currentUser.id });
-      
-      console.log('🔗 Stripe onboarding URL:', result.data.url);
-      
+
       // Open the onboarding URL
       const supported = await Linking.canOpenURL(result.data.url);
       if (supported) {
@@ -102,32 +77,6 @@ const StripeConnectSetup = ({ visible, onClose, currentUser, stripeStatus: propS
       setError(error.message);
     } finally {
       setLoading(false);
-    }
-  };
-
-  const getStatusColor = (status) => {
-    switch (status) {
-      case 'enabled':
-        return '#10b981'; // Green
-      case 'pending':
-        return '#f59e0b'; // Amber
-      case 'not_connected':
-        return '#ef4444'; // Red
-      default:
-        return '#6b7280'; // Grey
-    }
-  };
-
-  const getStatusText = (status) => {
-    switch (status) {
-      case 'enabled':
-        return 'Account Enabled';
-      case 'pending':
-        return 'Setup Pending';
-      case 'not_connected':
-        return 'Not Connected';
-      default:
-        return 'Unknown Status';
     }
   };
 
@@ -166,7 +115,6 @@ const StripeConnectSetup = ({ visible, onClose, currentUser, stripeStatus: propS
             ) : accountStatus ? (
               <>
 
-
                 {isComplete ? (
                   <View style={styles.successContainer}>
                     <Ionicons name="checkmark-circle" size={48} color="#10b981" />
@@ -198,7 +146,6 @@ const StripeConnectSetup = ({ visible, onClose, currentUser, stripeStatus: propS
                       <TouchableOpacity 
                         style={styles.setupButton}
                         onPress={() => {
-                          console.log('🔴 Setup button pressed');
                           handleSetupAccount();
                         }}
                         disabled={loading}
@@ -226,7 +173,6 @@ const StripeConnectSetup = ({ visible, onClose, currentUser, stripeStatus: propS
                   <TouchableOpacity 
                     style={styles.setupButton}
                     onPress={() => {
-                      console.log('🔴 Start Setup button pressed');
                       handleSetupAccount();
                     }}
                     disabled={loading}
@@ -244,7 +190,6 @@ const StripeConnectSetup = ({ visible, onClose, currentUser, stripeStatus: propS
               </View>
             )}
           </ScrollView>
-
 
         </View>
       </View>

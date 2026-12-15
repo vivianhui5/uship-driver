@@ -7,7 +7,6 @@ import {
   Alert,
   ActivityIndicator,
   SafeAreaView,
-  Platform,
   Modal,
   Image
 } from 'react-native';
@@ -76,7 +75,6 @@ export default function DeliveryPhotoCamera({ visible, onPhotoTaken, onCancel, o
           exif: true
         });
       } catch (cameraError) {
-        console.log('Camera not available, trying photo library:', cameraError.message);
         // Fallback to photo library
         result = await ImagePicker.launchImageLibraryAsync({
           mediaTypes: ImagePicker.MediaTypeOptions.Images,
@@ -427,7 +425,6 @@ export default function DeliveryPhotoCamera({ visible, onPhotoTaken, onCancel, o
               )}
             </TouchableOpacity>
           )}
-
 
         </View>
       </SafeAreaView>

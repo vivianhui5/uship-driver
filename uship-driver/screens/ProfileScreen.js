@@ -8,7 +8,6 @@ import {
   ScrollView, 
   Modal,
   TextInput,
-  KeyboardAvoidingView,
   Platform,
   ActivityIndicator,
   Linking,
@@ -16,15 +15,12 @@ import {
   SafeAreaView
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useAuth } from '../context/AuthContext';
 import StripeConnectSetup from '../components/StripeConnectSetup';
 import { functions } from '../config/firebase';
 import { httpsCallable } from 'firebase/functions';
 import { checkBackgroundLocationStatus } from '../services/locationService';
 
-
 export default function ProfileScreen({ currentUser, onLogout, navigation }) {
-  const { refreshProfile } = useAuth();
   // Edit profile modal states
   const [showEditProfileModal, setShowEditProfileModal] = useState(false);
   const [editingProfile, setEditingProfile] = useState(false);
@@ -45,7 +41,6 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
   const [refreshing, setRefreshing] = useState(false);
   const [transactions, setTransactions] = useState([]);
   const [loadingTransactions, setLoadingTransactions] = useState(false);
-  const [activePaymentTab, setActivePaymentTab] = useState('setup'); // 'setup' or 'history'
   const [hasStripeAccount, setHasStripeAccount] = useState(false); // Track Stripe Connect account status
   
   // Reviews state - get from currentUser object
@@ -54,7 +49,6 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
 
   useEffect(() => {
     if (currentUser?.id) {
-      console.log('🔄 ProfileScreen useEffect triggered for user:', currentUser.id);
       loadBalance();
       loadTransactions();
       loadReviews();
@@ -79,35 +73,26 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
   const checkStripeAccountStatus = async () => {
     try {
       setCheckingStripe(true);
-      console.log('🔍 Checking Stripe account status for driver:', currentUser.id);
       
       // Call Firebase Function to get real-time Stripe account verification status
       const getDriverStripeStatus = httpsCallable(functions, 'getDriverStripeStatus');
       const result = await getDriverStripeStatus({ driverId: currentUser.id });
-      
-      console.log('🔍 Stripe account status check result:', result.data);
-      
+
       // Store the full Stripe status
       setStripeStatus(result.data);
       
       // Check if the user has a fully verified Stripe Connect account
       if (result.data.isConnected && result.data.isReadyForPayments) {
-        console.log('✅ Stripe Connect account fully verified and ready');
         setHasStripeAccount(true);
-        console.log('✅ hasStripeAccount set to true');
       } else {
-        console.log('❌ Stripe Connect account not fully verified:', result.data.message);
         setHasStripeAccount(false);
-        console.log('❌ hasStripeAccount set to false');
       }
       
     } catch (error) {
-      console.log('❌ Error checking Stripe account status:', error.message);
       
       // For any errors, assume account is not ready
       setHasStripeAccount(false);
       setStripeStatus(null);
-      console.log('❌ hasStripeAccount set to false due to error');
     } finally {
       setCheckingStripe(false);
     }
@@ -211,7 +196,6 @@ export default function ProfileScreen({ currentUser, onLogout, navigation }) {
   // Debug function to check background location status
   const handleCheckBackgroundLocation = async () => {
     try {
-      console.log('🔍 Manual background location status check triggered');
       const status = await checkBackgroundLocationStatus();
       
       // Show detailed alert with status
@@ -230,25 +214,15 @@ Can Request Background: ${status.canRequestBackground || false}
         [{ text: 'OK', style: 'default' }]
       );
       
-      console.log('📊 Background location status:', status);
     } catch (error) {
-      console.error('❌ Error checking background location:', error);
+      console.error('Error checking background location:', error);
       Alert.alert('Error', `Failed to check status: ${error.message}`);
     }
   };
 
   const handleCashOut = async () => {
-    console.log('💵 Starting cash out process:', {
-      driverId: currentUser.id,
-      availableBalance: balance?.available,
-      timestamp: new Date().toISOString()
-    });
 
     if (!balance || balance.available <= 0) {
-      console.error('❌ No available balance:', {
-        balance,
-        driverId: currentUser.id
-      });
       Alert.alert('Error', 'No available balance to cash out');
       return;
     }
@@ -261,45 +235,28 @@ Can Request Background: ${status.canRequestBackground || false}
           text: 'Cancel',
           style: 'cancel',
           onPress: () => {
-            console.log('❌ Cash out cancelled by user');
           }
         },
         {
           text: 'Cash Out',
           onPress: async () => {
             try {
-              console.log('✅ User confirmed cash out');
               setProcessingPayout(true);
-              
-              console.log('🔄 Initiating payout...', {
-                amount: balance.available,
-                driverId: currentUser.id
-              });
-              
+
               const createDriverPayout = httpsCallable(functions, 'createDriverPayout');
-              const result = await createDriverPayout({ 
+              await createDriverPayout({ 
                 driverId: currentUser.id, 
                 amount: balance.available 
               });
               
-              console.log('✅ Payout initiated successfully:', result.data);
               Alert.alert('Success', 'Your payout has been initiated. It may take 2-3 business days to appear in your bank account.');
               
-              console.log('🔄 Refreshing balance...');
               await loadBalance();
-              console.log('✅ Balance refreshed');
             } catch (error) {
-              console.error('❌ Error processing payout:', {
-                error: error.message,
-                stack: error.stack,
-                driverId: currentUser.id,
-                amount: balance.available,
-                timestamp: new Date().toISOString()
-              });
+              console.error('Error processing payout:', error);
               Alert.alert('Error', error.message || 'Failed to process payout. Please try again.');
             } finally {
               setProcessingPayout(false);
-              console.log('🏁 Cash out process completed');
             }
           }
         }
@@ -309,28 +266,19 @@ Can Request Background: ${status.canRequestBackground || false}
 
   const handleUpdateBankAccount = async () => {
     try {
-      console.log('🔄 Starting bank account update process');
       setUpdatingBankAccount(true);
       
       const updateDriverBankAccount = httpsCallable(functions, 'updateDriverBankAccount');
       const result = await updateDriverBankAccount({ driverId: currentUser.id });
-      
-      console.log('🔗 Stripe account update URL:', result.data.url);
-      
+
       // Open the Stripe Connect account update URL in the device's browser
       await Linking.openURL(result.data.url);
       
-      console.log('✅ Bank account update URL opened');
     } catch (error) {
-      console.error('❌ Error updating bank account:', {
-        error: error.message,
-        stack: error.stack,
-        driverId: currentUser.id
-      });
+      console.error('Error updating bank account:', error);
       
       // If no Stripe account found, redirect to setup instead
       if (error.message && error.message.includes('No Stripe Connect account found')) {
-        console.log('🔄 No Stripe account found, redirecting to setup...');
         setHasStripeAccount(false);
         setShowStripeConnectModal(true);
       } else {
@@ -341,10 +289,7 @@ Can Request Background: ${status.canRequestBackground || false}
     }
   };
 
-
-
   const onRefresh = React.useCallback(async () => {
-    console.log('🔄 Refreshing profile data...');
     setRefreshing(true);
     try {
       await Promise.all([
@@ -353,21 +298,12 @@ Can Request Background: ${status.canRequestBackground || false}
         loadReviews(),
         checkStripeAccountStatus()
       ]);
-      console.log('✅ Profile data refreshed');
     } catch (error) {
-      console.error('❌ Error refreshing profile:', error);
+      console.error('Error refreshing profile:', error);
     } finally {
       setRefreshing(false);
     }
   }, []);
-
-  const formatDate = (date) => {
-    return new Date(date).toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric'
-    });
-  };
 
   const handleStripeModalClose = () => {
     setShowStripeConnectModal(false);
@@ -603,7 +539,6 @@ Can Request Background: ${status.canRequestBackground || false}
                   autoCapitalize="none"
                 />
               </View>
-
 
             </View>
 
@@ -902,7 +837,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     marginLeft: 8,
   },
-
 
   // Modal Styles
   modalOverlay: {

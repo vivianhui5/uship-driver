@@ -3,7 +3,6 @@ import {
   View,
   Text,
   Modal,
-  TextInput,
   TouchableOpacity,
   ScrollView,
   Alert,
@@ -12,8 +11,6 @@ import {
   StyleSheet
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-// AddressInput no longer needed - simplified to accept only
-// Firebase Functions no longer needed - simplified to accept only
 
 const NegotiationModal = ({
   visible,
@@ -35,7 +32,6 @@ const NegotiationModal = ({
 
   useEffect(() => {
     if (order && visible) {
-      console.log('🔍 Initializing NegotiationModal with order:', order);
       // Reset all selections when modal opens
       setSelectedBundleOrder(null);
       setSelectedPickupDate(null);
@@ -48,17 +44,10 @@ const NegotiationModal = ({
   // No coordinates needed - simplified to accept only
 
   const handleSubmit = async () => {
-    console.log('📝 Starting handleSubmit...');
-    console.log('👤 user:', user);
-    console.log('👤 currentUser:', currentUser);
-    console.log('👤 userProfile:', userProfile);
-    console.log('📦 order:', order);
-    console.log('🎯 selectedBundleOrder:', selectedBundleOrder);
-    console.log('⏰ selectedPickupTime:', selectedPickupTime);
     
     // Check if user is defined
     if (!user) {
-      console.error('❌ user is undefined!');
+      console.error('user is undefined!');
       Alert.alert('Error', 'User information not available. Please try again.');
       return;
     }
@@ -86,8 +75,6 @@ const NegotiationModal = ({
       }
     };
 
-    console.log('📝 Created negotiationData:', negotiationData);
-
     // If this is a bundle, include the selected order
     if (order.isBundle) {
       if (selectedBundleOrder) {
@@ -110,15 +97,11 @@ const NegotiationModal = ({
       negotiationData.originalPrice = order.bidPrice;
     }
 
-    console.log('📝 Final negotiationData:', negotiationData);
-    console.log('📤 About to call onSubmit...');
-
     try {
       await onSubmit(negotiationData);
-      console.log('✅ onSubmit completed successfully');
       onClose();
     } catch (error) {
-      console.error('❌ Error submitting negotiation:', error);
+      console.error('Error submitting negotiation:', error);
       Alert.alert('Error', 'Failed to submit offer. Please try again.');
     }
   };
