@@ -17,5 +17,6 @@ The driver side of BoxRides, a package delivery app. Customers use [UShip](https
 ## Run locally
 
 - `cd uship-driver && npm install`
-- Add your Firebase, Stripe and Google keys to a `.env` file
-- `npx expo start`
+- Put your Firebase web config in `config/firebase.js`
+- Set the Cloud Functions keys: `firebase functions:config:set stripe.secret_key=... google.maps_api_key=...`
+- `npx expo run:ios` or `npx expo run:android` (generates the native projects and builds a dev client)
